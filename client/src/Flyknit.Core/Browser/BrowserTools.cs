@@ -11,9 +11,13 @@ namespace Flyknit.Core.Browser;
 
 /// <summary>
 /// 浏览器操作的风险判定：
-/// - 打开内网 / 当前站点：直接打开；外部网站先问。只认 http / https。
+/// - 打开内网 / 当前站点：直接打开；外部网站先问（完全权限下只是打开来看，不问）。只认 http / https。
+///   问的时候可以选「以后打开这个网站不再问」（按网站记成规则）。
 /// - 点击：看起来会提交、保存、删除、付款的按钮先问；只读权限下这类按钮不能点。
 /// - 填写：密码、验证码一律不代填（员工自己在浏览器里输入）；身份证、银行卡号先问；填完直接回车提交的先问。
+/// - 「本任务内不再询问」按网站算：在 A 网站点过，这个任务里 A 网站不再问，换到 B 网站照样问。
+///   身份证、银行卡号这类单独算，点过「提交」不等于同意代填个人信息。
+/// - 预先授权的网站（定时任务里员工列的，见 ToolContext.TrustedSites）：打开、提交不再问；个人信息照样问，密码照样不代填。
 /// </summary>
 public static partial class BrowserRisk
 {
@@ -26,18 +30,48 @@ public static partial class BrowserRisk
     [GeneratedRegex(@"身份证|银行卡|卡号|card ?number|id ?number|社保", RegexOptions.IgnoreCase)]
     private static partial Regex Personal();
 
-    public static PolicyDecision Open(string url, BrowserPage? current)
+    /// <param name="networkAllowed">IT 的网络白名单开着时传进来：不在名单里的网站不自动打开（照旧问员工，不拦——浏览器以前不查白名单）。</param>
+    public static PolicyDecision Open(string url, BrowserPage? current, PermissionMode permission = PermissionMode.Workspace,
+        IReadOnlySet<string>? trustedSites = null, Func<string, bool>? networkAllowed = null)
     {
         if (!Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
         {
             return PolicyDecision.Blocked("只能打开 http / https 网址");
         }
-        if (current is not null && Uri.TryCreate(current.Url, UriKind.Absolute, out var now) && string.Equals(now.Host, uri.Host, StringComparison.OrdinalIgnoreCase))
+        var host = uri.Host.ToLowerInvariant();
+        if (current is not null && string.Equals(HostOf(current.Url), host, StringComparison.OrdinalIgnoreCase))
         {
             return PolicyDecision.Auto();
         }
-        return IsIntranet(uri.Host) ? PolicyDecision.Auto() : PolicyDecision.Confirm($"打开外部网站 {uri.Host}");
+        if (IsIntranet(host))
+        {
+            return PolicyDecision.Auto();
+        }
+        var listed = networkAllowed?.Invoke(host) ?? true;
+        if (listed && Trusted(host, trustedSites))
+        {
+            return PolicyDecision.Auto($"预先授权的网站 {host}");
+        }
+        if (listed && permission == PermissionMode.Full)
+        {
+            return PolicyDecision.Auto($"完全权限：只是打开 {host} 来看");
+        }
+        // 「以后打开这个网站不再问」：按网站（完整的主机名）记成规则，a.com 不会匹配到 a.com.evil.net
+        return PolicyDecision.Confirm($"打开外部网站 {host}") with
+        {
+            Rule = new ApprovalCandidate("browser_open", "*", host, host, "*", $"打开网站 {host}"),
+            SessionKey = SiteKey(host),
+        };
     }
+
+    /// <summary>「本任务内不再询问」的键：按网站。</summary>
+    public static string SiteKey(string host) => "browser:" + host.ToLowerInvariant();
+
+    public static string HostOf(string? url) =>
+        Uri.TryCreate(url ?? "", UriKind.Absolute, out var u) ? u.Host.ToLowerInvariant() : "";
+
+    private static bool Trusted(string host, IReadOnlySet<string>? sites) =>
+        host.Length > 0 && sites is { Count: > 0 } && sites.Contains(host);
 
     /// <summary>公司内网：私有 IP、没有点的主机名、常见的内网后缀。</summary>
     public static bool IsIntranet(string host)
@@ -59,7 +93,7 @@ public static partial class BrowserRisk
         return !h.Contains('.') || h.EndsWith(".local") || h.EndsWith(".lan") || h.EndsWith(".corp") || h.EndsWith(".internal") || h.EndsWith(".intranet");
     }
 
-    public static PolicyDecision Click(BrowserElement? el, PermissionMode permission)
+    public static PolicyDecision Click(BrowserElement? el, PermissionMode permission, string host = "", IReadOnlySet<string>? trustedSites = null)
     {
         if (el is null)
         {
@@ -71,12 +105,17 @@ public static partial class BrowserRisk
         {
             return PolicyDecision.Auto();
         }
-        return permission == PermissionMode.ReadOnly
-            ? PolicyDecision.Blocked("当前是「仅可查看」权限，不能点会提交或修改数据的按钮")
-            : PolicyDecision.Confirm($"点击「{(el.Label.Length > 0 ? el.Label : el.Name)}」可能会提交或修改数据");
+        if (permission == PermissionMode.ReadOnly)
+        {
+            return PolicyDecision.Blocked("当前是「仅可查看」权限，不能点会提交或修改数据的按钮");
+        }
+        var label = el.Label.Length > 0 ? el.Label : el.Name;
+        return Trusted(host, trustedSites)
+            ? PolicyDecision.Auto($"预先授权的网站 {host}：点击「{label}」")
+            : PolicyDecision.Confirm($"点击「{label}」可能会提交或修改数据") with { SessionKey = host.Length > 0 ? SiteKey(host) : null };
     }
 
-    public static PolicyDecision Type(BrowserElement? el, bool submit, PermissionMode permission)
+    public static PolicyDecision Type(BrowserElement? el, bool submit, PermissionMode permission, string host = "", IReadOnlySet<string>? trustedSites = null)
     {
         if (permission == PermissionMode.ReadOnly)
         {
@@ -91,10 +130,17 @@ public static partial class BrowserRisk
             }
             if (Personal().IsMatch(text))
             {
-                return PolicyDecision.Confirm($"要在「{el.Label}」里填写个人敏感信息");
+                // 预先授权的网站也问；「本任务内不再询问」和提交分开记
+                return PolicyDecision.Confirm($"要在「{el.Label}」里填写个人敏感信息") with { SessionKey = "browser-personal:" + host.ToLowerInvariant() };
             }
         }
-        return submit ? PolicyDecision.Confirm("填完会直接回车提交") : PolicyDecision.Auto();
+        if (!submit)
+        {
+            return PolicyDecision.Auto();
+        }
+        return Trusted(host, trustedSites)
+            ? PolicyDecision.Auto($"预先授权的网站 {host}：填完提交")
+            : PolicyDecision.Confirm("填完会直接回车提交") with { SessionKey = host.Length > 0 ? SiteKey(host) : null };
     }
 
     public static PolicyDecision Select(PermissionMode permission) =>
@@ -157,7 +203,9 @@ public sealed class BrowserOpenTool : BrowserToolBase
     public override string Name => "browser_open";
     public override string Description => "在 AI 浏览器窗口里打开一个网址（员工能看着），返回页面内容和能操作的元素编号。适合公司内部的网页系统（ERP、OA、报表），外部网站会先问员工。";
     public override JsonObject Parameters => ToolArgs.Schema(("url", "string", "完整网址，http 或 https 开头", true));
-    public override PolicyDecision Assess(JsonElement args, ToolContext ctx) => BrowserRisk.Open(args.Str("url"), Driver(ctx)?.LastPage);
+    public override PolicyDecision Assess(JsonElement args, ToolContext ctx) =>
+        BrowserRisk.Open(args.Str("url"), Driver(ctx)?.LastPage, ctx.EffectivePermission, ctx.TrustedSites,
+            ctx.NetworkAllowlist ? ctx.Policy.Network.IsAllowed : null);
     public override string Describe(JsonElement args) => $"打开网页 {args.Str("url")}";
 
     public override async Task<ToolResult> ExecuteAsync(JsonElement args, ToolContext ctx, CancellationToken ct)
@@ -189,7 +237,7 @@ public sealed class BrowserClickTool : BrowserToolBase
     public override string Description => "点击页面上编号为 index 的元素（链接、按钮、勾选框）。提交、保存、删除这类按钮会先问员工。";
     public override JsonObject Parameters => ToolArgs.Schema(("index", "integer", "元素编号（browser_read 结果里方括号中的数字）", true));
     public override PolicyDecision Assess(JsonElement args, ToolContext ctx) =>
-        BrowserRisk.Click(Driver(ctx)?.LastPage?.Element(args.Int("index", -1)), ctx.EffectivePermission);
+        BrowserRisk.Click(Driver(ctx)?.LastPage?.Element(args.Int("index", -1)), ctx.EffectivePermission, BrowserRisk.HostOf(Driver(ctx)?.LastPage?.Url), ctx.TrustedSites);
     public override string Describe(JsonElement args) => $"点击网页元素 [{args.Int("index", -1)}]";
 
     public override Task<ToolResult> ExecuteAsync(JsonElement args, ToolContext ctx, CancellationToken ct)
@@ -209,7 +257,8 @@ public sealed class BrowserTypeTool : BrowserToolBase
         ("text", "string", "要填的内容", true),
         ("submit", "boolean", "填完是否回车提交，默认否", false));
     public override PolicyDecision Assess(JsonElement args, ToolContext ctx) =>
-        BrowserRisk.Type(Driver(ctx)?.LastPage?.Element(args.Int("index", -1)), args.Bool("submit", false), ctx.EffectivePermission);
+        BrowserRisk.Type(Driver(ctx)?.LastPage?.Element(args.Int("index", -1)), args.Bool("submit", false), ctx.EffectivePermission,
+            BrowserRisk.HostOf(Driver(ctx)?.LastPage?.Url), ctx.TrustedSites);
     public override string Describe(JsonElement args) => $"在网页元素 [{args.Int("index", -1)}] 填写「{args.Str("text")}」{(args.Bool("submit", false) ? "并提交" : "")}";
 
     public override Task<ToolResult> ExecuteAsync(JsonElement args, ToolContext ctx, CancellationToken ct)

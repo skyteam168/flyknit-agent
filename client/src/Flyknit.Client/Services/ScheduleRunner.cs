@@ -24,6 +24,9 @@ public sealed class ScheduleRunner : IDisposable
 
     private readonly AgentHost _host;
     private readonly Timer _timer;
+
+    /// <summary>预先授权的定时运行：对话 → 这次运行里跳过了哪些（跑完写进结果）。</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, UnattendedConfirmation> _unattended = new(StringComparer.Ordinal);
     private int _ticking;
 
     /// <summary>文件夹触发的任务：任务 ID → 这个文件夹看到哪了（程序这次打开期间）。</summary>
@@ -203,9 +206,24 @@ public sealed class ScheduleRunner : IDisposable
             events.Post(new { type = "conversation.updated", conversation = Bridge.ConversationDto.From(_host.Store.Get(conv.Id)!) });
             events.Post(new { type = "schedules.changed" });
 
-            var confirm = manual && _host.Confirm is { } live
-                ? live
-                : new TimedConfirmation(_host.Confirm, ConfirmTimeout);
+            // 预先授权（ScheduleAuthorization）：范围里的在判定时就放行了；到点自动跑时范围外的立刻跳过、记进结果，不再等 5 分钟。
+            // 员工点「立即运行」时人在电脑前：预授权照样生效，范围外的照常弹确认
+            _host.SetRunAuthorization(conv.Id, task.Authorization);
+            IConfirmationHandler confirm;
+            if (manual && _host.Confirm is { } live)
+            {
+                confirm = live;
+            }
+            else if (task.Authorization.Enabled)
+            {
+                var unattended = new UnattendedConfirmation();
+                _unattended[conv.Id] = unattended;
+                confirm = unattended;
+            }
+            else
+            {
+                confirm = new TimedConfirmation(_host.Confirm, ConfirmTimeout);
+            }
 
             // 带上「定时任务」：这次运行里的模型调用在后台用量统计里单独算一块
             using (Flyknit.Core.Gateway.UsageSource.Use(Flyknit.Core.Gateway.UsageSource.Schedule))
@@ -232,6 +250,8 @@ public sealed class ScheduleRunner : IDisposable
     {
         try
         {
+            _host.ClearRunAuthorization(info.ConversationId);
+            _unattended.TryRemove(info.ConversationId, out var unattended);
             var task = Store.List().FirstOrDefault(t => t.LastConversationId == info.ConversationId);
             if (task is null || task.LastStatus != "running")
             {
@@ -245,6 +265,10 @@ public sealed class ScheduleRunner : IDisposable
                 _ => "failed",
             };
             task.LastSummary = info.Answer.Length > 300 ? info.Answer[..300] : info.Answer;
+            if (unattended?.Report() is { Length: > 0 } skipped)
+            {
+                task.LastSummary = skipped + (task.LastSummary.Length > 0 ? "\n" + task.LastSummary : "");
+            }
             Store.Save(task);
             Changed?.Invoke();
         }

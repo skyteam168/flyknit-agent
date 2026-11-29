@@ -1065,7 +1065,9 @@ public sealed partial class AgentHost : IDisposable
                 Workspace = workspace,
                 Permission = permission,
                 // 员工把工作区标成了 AI 专用文件夹：IT 也允许时，里面的普通操作不再逐个确认（ToolContext.TrustedWorkspace）
-                WorkspaceMarkedTrusted = TrustedFolders.Store.Contains(workspace),
+                WorkspaceMarkedTrusted = TrustedFolders.Store.Contains(workspace) || RunTrustsWorkspace(id, workspace),
+                // 定时任务预先授权的网站（只在那一次定时运行里）
+                TrustedSites = RunTrustedSites(id),
                 GrantId = grant?.Id ?? "",
                 TaskId = ticket?.TaskId ?? "",
                 RunId = runId,

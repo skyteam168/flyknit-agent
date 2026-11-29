@@ -358,6 +358,11 @@ export interface ScheduledTask {
   rehearsal: boolean
   /** 交给哪个团队做（空 = 普通办事）；到点后分工计划自动开始 */
   teamId?: string | null
+  /**
+   * 预先授权：到点自动跑时这些操作不再等人确认（宿主 Core/Scheduling/ScheduleAuthorization）。
+   * workspace = 工作区按 AI 专用文件夹算；sites = 可以操作的网站（主机名）。范围外的到点时跳过、写进结果
+   */
+  authorization?: { enabled: boolean; workspace: boolean; sites: string[] }
   nextRunAt: string | null
   lastRunAt: string | null
   /** ok / rehearsed / failed / stopped / running */
