@@ -1,11 +1,17 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   CalendarClock,
   Check,
   ChevronDown,
   LayoutTemplate,
+  ClipboardCheck,
+  Mail,
+  Package,
+  ShieldAlert,
+  Sparkles,
+  Wrench,
   Pause,
   Search,
   SquareCheck,
@@ -23,6 +29,7 @@ import {
 import { bridge } from '../bridge'
 import { errorText, fail, loadSchedules, openConversation, state, toast } from '../store'
 import BrandLoader from './BrandLoader.vue'
+import KnitMark from './KnitMark.vue'
 import { loadTeams, teams } from '../features/teams/store'
 import type { Permission, ScheduledTask, ScheduleKind } from '../types'
 
@@ -72,6 +79,13 @@ function closeSearch() {
 /** 批量管理：勾选几个，一起启用 / 暂停 / 删除 */
 const batch = ref(false)
 const picked = ref<Set<string>>(new Set())
+// 全部删完了：退出批量管理（按钮已经不显示了，操作条不该留着）
+watch(() => state.schedules.length, (n) => {
+  if (!n) {
+    batch.value = false
+    picked.value = new Set()
+  }
+})
 function toggleBatch() {
   batch.value = !batch.value
   picked.value = new Set()
@@ -135,6 +149,11 @@ const templates: { key: string; icon: typeof FolderTree; kind: ScheduleKind; hou
   { key: 'report', icon: FileSpreadsheet, kind: 'weekly' as ScheduleKind, hour: 16, minute: 0, weekday: 5 },
   { key: 'cleanup', icon: Clock, kind: 'monthly' as ScheduleKind, hour: 9, minute: 0, dayOfMonth: 1 },
   { key: 'translate', icon: Languages, kind: 'daily' as ScheduleKind, hour: 17, minute: 0 },
+  { key: 'attendance', icon: ClipboardCheck, kind: 'weekdays' as ScheduleKind, hour: 9, minute: 0 },
+  { key: 'mail', icon: Mail, kind: 'weekdays' as ScheduleKind, hour: 8, minute: 0 },
+  { key: 'maintenance', icon: Wrench, kind: 'weekly' as ScheduleKind, hour: 8, minute: 30, weekday: 1 },
+  { key: 'inventory', icon: Package, kind: 'monthly' as ScheduleKind, hour: 16, minute: 0, dayOfMonth: 28 },
+  { key: 'safety', icon: ShieldAlert, kind: 'weekdays' as ScheduleKind, hour: 7, minute: 45 },
 ]
 
 const form = reactive({
@@ -547,15 +566,26 @@ onMounted(() => {
         </div>
 
         <template v-else>
-          <p class="empty"><CalendarClock :size="20" /> {{ t('ui.schedules.empty') }}</p>
-          <h3>{{ t('ui.schedules.templatesTitle') }}</h3>
-          <div class="templates">
-            <button v-for="x in templates" :key="x.key" type="button" class="template" @click="openNew(x)">
-              <span class="ico"><component :is="x.icon" :size="16" /></span>
-              <span class="text">
+          <!-- 空状态：吉祥物 + 闹钟角标，轻轻浮动（参照 WorkBuddy，动画淡入下落） -->
+          <div class="empty-state">
+            <div class="art" aria-hidden="true">
+              <span class="halo" />
+              <KnitMark :size="64" class="mascot" />
+              <span class="clock"><CalendarClock :size="18" /></span>
+              <Sparkles :size="14" class="spark s1" />
+              <Sparkles :size="10" class="spark s2" />
+            </div>
+            <strong>{{ t('ui.schedules.emptyTitle') }}</strong>
+            <small>{{ t('ui.schedules.emptyHint') }}</small>
+          </div>
+          <h3 class="try-title">{{ t('ui.schedules.templatesTitle') }}</h3>
+          <div class="try-grid">
+            <button v-for="(x, i) in templates" :key="x.key" type="button" class="try" :style="{ animationDelay: 120 + i * 45 + 'ms' }" @click="openNew(x)">
+              <span class="try-head">
+                <span class="try-ico"><component :is="x.icon" :size="16" /></span>
                 <strong>{{ t(`ui.schedules.templates.${x.key}.name`) }}</strong>
-                <small>{{ t(`ui.schedules.templates.${x.key}.instructions`) }}</small>
               </span>
+              <small>{{ t(`ui.schedules.templates.${x.key}.instructions`) }}</small>
             </button>
           </div>
         </template>
@@ -672,6 +702,206 @@ h3 {
   padding: 10px 2px;
 }
 /* 任务卡片网格（同专家页）：有多宽排多少列 */
+/* ---------- 空状态 + 试试这些常用任务 ---------- */
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 28px 0 20px;
+  animation: fade-down 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.empty-state strong {
+  margin-top: 10px;
+  color: var(--ink-soft);
+  font-size: var(--t-md, 15px);
+}
+.empty-state small {
+  color: var(--ink-faint);
+  font-size: var(--t-xs);
+}
+.art {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 112px;
+  height: 112px;
+}
+.art .halo {
+  position: absolute;
+  inset: 8px;
+  border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--indigo) 22%, transparent) 0%, transparent 70%);
+  animation: breathe 3.2s ease-in-out infinite;
+}
+.art .mascot {
+  position: relative;
+  animation: float 3.2s ease-in-out infinite;
+}
+.art .clock {
+  position: absolute;
+  right: 10px;
+  bottom: 14px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 2px solid var(--cloth);
+  border-radius: 50%;
+  background: var(--indigo);
+  color: #fff;
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--indigo) 40%, transparent);
+  animation: tick 3.2s ease-in-out infinite;
+}
+.art .spark {
+  position: absolute;
+  color: var(--amber, #e5a50a);
+  animation: twinkle 2.4s ease-in-out infinite;
+}
+.art .s1 {
+  top: 10px;
+  left: 14px;
+}
+.art .s2 {
+  top: 26px;
+  right: 14px;
+  animation-delay: 1.2s;
+}
+.try-title {
+  margin: 8px 0 12px;
+  color: var(--ink);
+  font-size: var(--t-md, 15px);
+  animation: fade-up 360ms ease-out 80ms both;
+}
+.try-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+}
+.try {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--loom);
+  text-align: left;
+  transition: transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease, background 160ms ease;
+  animation: fade-up 380ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.try:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--indigo) 55%, var(--line));
+  background: var(--cloth);
+  box-shadow: 0 8px 22px color-mix(in srgb, var(--ink) 10%, transparent);
+}
+.try:active {
+  transform: translateY(0) scale(0.99);
+}
+.try-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.try-ico {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--indigo-wash);
+  color: var(--indigo);
+  transition: transform 160ms ease;
+}
+.try:hover .try-ico {
+  transform: rotate(-8deg) scale(1.06);
+}
+.try strong {
+  overflow: hidden;
+  color: var(--ink);
+  font-size: var(--t-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.try small {
+  overflow: hidden;
+  color: var(--ink-faint);
+  font-size: var(--t-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 列表卡片、分类切换也带一点进场动画 */
+.grid .card {
+  animation: fade-up 300ms ease-out both;
+}
+.tpl {
+  animation: fade-up 300ms ease-out both;
+}
+.tpl-dialog,
+.new-menu {
+  animation: fade-down 200ms ease-out both;
+}
+@keyframes fade-down {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+}
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+@keyframes float {
+  50% {
+    transform: translateY(-5px);
+  }
+}
+@keyframes breathe {
+  50% {
+    transform: scale(1.08);
+    opacity: 0.7;
+  }
+}
+@keyframes tick {
+  0%,
+  70%,
+  100% {
+    transform: rotate(0);
+  }
+  76% {
+    transform: rotate(-14deg);
+  }
+  82% {
+    transform: rotate(12deg);
+  }
+  88% {
+    transform: rotate(-6deg);
+  }
+}
+@keyframes twinkle {
+  50% {
+    opacity: 0.25;
+    transform: scale(0.7);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .empty-state,
+  .try,
+  .try-title,
+  .grid .card,
+  .tpl,
+  .tpl-dialog,
+  .new-menu,
+  .art * {
+    animation: none !important;
+  }
+}
 .tools {
   display: flex;
   align-items: center;
