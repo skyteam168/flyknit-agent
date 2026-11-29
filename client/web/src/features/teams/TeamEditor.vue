@@ -327,21 +327,32 @@ async function save() {
 </template>
 
 <style scoped>
+/* 居中的对话框：比原来的右侧抽屉宽、不顶着窗口上下边；高度固定，切换步骤时不跳 */
 .scrim {
   position: fixed;
   inset: 0;
   z-index: 50;
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: center;
+  padding: 40px 24px;
   background: rgba(10, 10, 14, 0.35);
 }
 .drawer {
   display: flex;
   flex-direction: column;
-  width: min(860px, 100%);
-  height: 100%;
+  width: min(1040px, 100%);
+  height: min(720px, 100%);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 14px;
   background: var(--cloth);
   box-shadow: var(--shadow-pop);
+}
+@media (max-width: 760px), (max-height: 560px) {
+  .scrim {
+    padding: 12px;
+  }
 }
 header {
   display: flex;

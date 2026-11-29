@@ -11,12 +11,14 @@
         Background="#F4F6F9"
         Icon="/Assets/flyknitbuddy.png"
         ShowInTaskbar="True">
-    <!-- 无边框窗口：标题栏由网页绘制（app-region: drag），这里只保留可调整大小的边框 -->
+    <!-- 无边框窗口：标题栏由网页绘制（app-region: drag），这里只保留可调整大小的边框。
+         圆角和外阴影交给系统（DWM）画：GlassFrameThickness=1 留住系统窗口阴影，Win11 再要圆角（MainWindow.xaml.cs UseSystemCorners）。
+         不能用 WindowChrome 的 CornerRadius：它是给窗口裁一个区域，边缘没有抗锯齿（圆角有缺口），而且裁过的窗口系统不给画阴影。 -->
     <WindowChrome.WindowChrome>
         <WindowChrome CaptionHeight="0"
                       ResizeBorderThickness="6"
-                      GlassFrameThickness="0"
-                      CornerRadius="8"
+                      GlassFrameThickness="1"
+                      CornerRadius="0"
                       UseAeroCaptionButtons="False" />
     </WindowChrome.WindowChrome>
     <Grid>

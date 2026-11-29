@@ -59,6 +59,7 @@ public partial class MainWindow : Window, IWindowActions
             // 把标题栏和最小化/最大化按钮的样式补回去：WindowChrome 已经把整个窗口当作客户区，补回来也不会画出系统标题栏。
             var style = GetWindowLong(handle, GwlStyle);
             SetWindowLong(handle, GwlStyle, style | WsCaption | WsSysMenu | WsMinimizeBox | WsMaximizeBox);
+            UseSystemCorners(handle);
         };
         StateChanged += (_, _) =>
         {
@@ -679,6 +680,25 @@ public partial class MainWindow : Window, IWindowActions
     }
 
     private const int DwmwaCloak = 13;
+    private const int DwmwaWindowCornerPreference = 33;
+    private const int DwmwcpRound = 2;
+
+    /// <summary>
+    /// Win11：让系统画圆角（抗锯齿、跟着圆角走的柔和外阴影，最大化时自动变直角）。
+    /// Win10 没有这个属性，调用失败就保持直角 + 系统阴影。
+    /// </summary>
+    private static void UseSystemCorners(IntPtr handle)
+    {
+        var value = DwmwcpRound;
+        try
+        {
+            _ = DwmSetWindowAttribute(handle, DwmwaWindowCornerPreference, ref value, sizeof(int));
+        }
+        catch (Exception)
+        {
+            // 老系统没有 dwmapi 的这个属性：不影响使用
+        }
+    }
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
