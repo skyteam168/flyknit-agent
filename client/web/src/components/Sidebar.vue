@@ -990,6 +990,8 @@ onBeforeUnmount(() => {
 .nav {
   display: flex;
   flex-direction: column;
+  /* 菜单之间留一点缝：鼠标经过的和选中的背景不会连成一片 */
+  gap: 2px;
   padding: 0 12px;
 }
 .nav button {
@@ -1017,6 +1019,10 @@ onBeforeUnmount(() => {
 .nav button:hover {
   background: color-mix(in srgb, var(--ink) 6%, transparent);
   color: var(--ink);
+}
+/* 选中的那一项悬停时更深一点（以前反而变浅，和旁边悬停的分不清） */
+.nav button.on:hover {
+  background: color-mix(in srgb, var(--ink) 11%, transparent);
 }
 /* 「项目」一行：右边悬停才出现的「+」 */
 .nav-row {
@@ -1333,6 +1339,9 @@ onBeforeUnmount(() => {
   color: var(--ink-faint);
 }
 .more-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   position: fixed;
   z-index: 50;
   width: 216px;
