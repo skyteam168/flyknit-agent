@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Activity, Archive, ArrowDown, Brain, Info, Check, ChevronRight, ChevronUp, Clock, FilePen, GitBranch, ListChecks, Copy, Cpu, FileText, ImageIcon, OctagonAlert, Pencil, RefreshCw, RotateCcw, ThumbsDown, ThumbsUp } from '@lucide/vue'
+import { Activity, Archive, ArrowDown, Brain, Info, Check, ChevronRight, ChevronUp, Clock, FilePen, GitBranch, ListChecks, Copy, Cpu, FileText, ImageIcon, OctagonAlert, Pencil, RefreshCw, RotateCcw, Square, ThumbsDown, ThumbsUp, Volume2 } from '@lucide/vue'
+import { readAloud, readAloudSupported, toggleReading } from '../features/readaloud/store'
 import { renderMarkdown, stripToolMarkup } from '../markdown'
 import { useRichBlocks } from '../render/useRichBlocks'
 import { changesForAnswer, current, currentState, editAndResend, forkConversation, mcpToolLabel, openChanges, openAttachment, openConversation, openTrace, regenerate, setFeedback, state } from '../store'
@@ -564,6 +565,18 @@ const isImage = (mime: string) => mime.startsWith('image/')
           <div v-if="isAnswer(m) && !(busy && m.id === lastAnswerId)" class="actions" :class="{ pinned: m.id === lastAnswerId }">
             <button type="button" class="icon-btn" :title="t('message.copy')" @click.stop="copy(m)">
               <component :is="copiedId === m.id ? Check : Copy" :size="15" />
+            </button>
+            <!-- 朗读（features/readaloud）：用这台电脑的系统语音念这条回答，再点一下停 -->
+            <button
+              v-if="readAloudSupported"
+              type="button"
+              class="icon-btn"
+              :class="{ on: readAloud.id === m.id }"
+              :title="readAloud.id === m.id ? t('ui.readAloud.stop') : t('ui.readAloud.start')"
+              :aria-pressed="readAloud.id === m.id"
+              @click.stop="toggleReading(m.id, m.content)"
+            >
+              <component :is="readAloud.id === m.id ? Square : Volume2" :size="15" />
             </button>
             <button
               type="button"
