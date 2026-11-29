@@ -263,6 +263,12 @@ public sealed class ToolContext
     /// </summary>
     public bool WorkspaceMarkedTrusted { get; init; }
 
+    /// <summary>
+    /// 预先授权的网站（主机名，小写）：定时任务里员工列的，到点自动跑时这些网站的打开、提交不再问（个人信息照样问）。
+    /// 为空 = 没有。只在那一次定时运行里有，员工自己发的任务没有。
+    /// </summary>
+    public IReadOnlySet<string>? TrustedSites { get; init; }
+
     /// <summary>工作区里的普通操作不再逐个确认（员工标了、IT 也允许）。只放宽工作区里面。</summary>
     public bool TrustedWorkspace =>
         WorkspaceMarkedTrusted && (Security?.On(Flyknit.Core.Security.SecuritySettings.TrustedFolders, fallback: false) ?? false);
@@ -306,6 +312,7 @@ public sealed class ToolContext
         Workspace = Workspace,
         Permission = (PermissionMode)Math.Min((int)Permission, (int)permission),
         WorkspaceMarkedTrusted = WorkspaceMarkedTrusted,
+        TrustedSites = TrustedSites,
         GrantId = GrantId,
         TaskId = TaskId,
         IsolatedBranch = IsolatedBranch,

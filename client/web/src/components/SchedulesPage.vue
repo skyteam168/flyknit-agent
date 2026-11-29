@@ -70,6 +70,11 @@ const form = reactive({
   enabled: true,
   /** 交给哪个团队（空 = 普通办事） */
   teamId: '',
+  /** 预先授权：到点自动跑时不等人确认的范围 */
+  preAuth: false,
+  preAuthWorkspace: true,
+  /** 可以操作的网站，一行一个（网址或域名都行，宿主换成主机名） */
+  preAuthSites: '',
 })
 
 /** 团队模式开着、有能用的团队时，定时任务可以交给团队做 */
@@ -98,6 +103,9 @@ function openNew(template?: (typeof templates)[number]) {
     rehearsal: false,
     enabled: true,
     teamId: '',
+    preAuth: false,
+    preAuthWorkspace: true,
+    preAuthSites: '',
   })
   editing.value = form
 }
@@ -120,6 +128,9 @@ function openEdit(task: ScheduledTask) {
     rehearsal: task.rehearsal ?? false,
     enabled: task.enabled,
     teamId: task.teamId ?? '',
+    preAuth: task.authorization?.enabled ?? false,
+    preAuthWorkspace: task.authorization?.enabled ? task.authorization.workspace : true,
+    preAuthSites: (task.authorization?.sites ?? []).join('\n'),
   })
   editing.value = form
 }
@@ -134,10 +145,16 @@ async function save() {
   if (!canSave.value) return
   busy.value = 'save'
   try {
+    const { preAuth, preAuthWorkspace, preAuthSites, ...rest } = form
     await bridge.saveSchedule({
-      ...form,
+      ...rest,
       at: form.kind === 'once' && form.at ? new Date(form.at).toISOString() : null,
       teamId: form.teamId || null,
+      authorization: {
+        enabled: preAuth,
+        workspace: preAuth && preAuthWorkspace,
+        sites: preAuth ? preAuthSites.split(/[\s,，;；]+/).map((x) => x.trim()).filter(Boolean) : [],
+      },
     } as Partial<ScheduledTask>)
     editing.value = null
     await loadSchedules()
@@ -323,6 +340,29 @@ onMounted(() => {
           </span>
         </label>
 
+        <!-- 预先授权：到点自动跑时，这个范围里的操作不再等人点「允许」；范围外的跳过并写进结果 -->
+        <label class="check">
+          <input v-model="form.preAuth" type="checkbox" />
+          <span>
+            <strong>{{ t('ui.schedules.preAuth') }}</strong>
+            <small>{{ t('ui.schedules.preAuthHint') }}</small>
+          </span>
+        </label>
+        <div v-if="form.preAuth" class="pre-auth">
+          <label class="check">
+            <input v-model="form.preAuthWorkspace" type="checkbox" />
+            <span>
+              <strong>{{ t('ui.schedules.preAuthWorkspace') }}</strong>
+              <small>{{ t('ui.schedules.preAuthWorkspaceHint') }}</small>
+            </span>
+          </label>
+          <label class="field">
+            <span>{{ t('ui.schedules.preAuthSites') }}</span>
+            <textarea v-model="form.preAuthSites" rows="3" :placeholder="t('ui.schedules.preAuthSitesPlaceholder')" />
+            <small class="hint">{{ t('ui.schedules.preAuthSitesHint') }}</small>
+          </label>
+        </div>
+
         <div class="actions">
           <button type="button" class="btn" @click="editing = null">{{ t('ui.fullAccess.cancel') }}</button>
           <button type="button" class="btn primary" :disabled="!canSave || busy === 'save'" @click="save">
@@ -344,7 +384,7 @@ onMounted(() => {
             <div class="row-main">
               <span class="ico"><CalendarClock :size="16" /></span>
               <span class="main">
-                <strong>{{ task.name }}<span v-if="task.rehearsal" class="rehearsal">{{ t('ui.schedules.rehearsalBadge') }}</span><span v-if="teamName(task.teamId)" class="rehearsal">{{ t('ui.schedules.teamBadge', { name: teamName(task.teamId) }) }}</span></strong>
+                <strong>{{ task.name }}<span v-if="task.rehearsal" class="rehearsal">{{ t('ui.schedules.rehearsalBadge') }}</span><span v-if="task.authorization?.enabled" class="rehearsal" :title="t('ui.schedules.preAuthHint')">{{ t('ui.schedules.preAuthBadge') }}</span><span v-if="teamName(task.teamId)" class="rehearsal">{{ t('ui.schedules.teamBadge', { name: teamName(task.teamId) }) }}</span></strong>
                 <small class="ins">{{ task.instructions }}</small>
                 <small class="meta">
                   <Clock :size="11" />{{ describe(task) }}
@@ -581,6 +621,18 @@ h3 {
 .status.rehearsed {
   background: var(--cloth-sunk);
   color: var(--indigo);
+}
+.pre-auth {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: -4px 0 4px 28px;
+  padding-left: 12px;
+  border-left: 2px solid var(--line);
+}
+.pre-auth .hint {
+  color: var(--ink-faint);
+  font-size: var(--t-xs);
 }
 .rehearsal {
   margin-left: 6px;

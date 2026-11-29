@@ -964,7 +964,7 @@ public sealed class AgentLoop
                 }
                 // 2. 检查会话级临时授权（本次任务内同类操作）。高危的从不自动放行：
                 //    授权按程序名记（"python"、"git status"），同一个程序的删除、改系统设置照样要问
-                else if (!decision.AlwaysAsk && decision.Effect != CommandEffect.Destructive && IsSessionApproved(call.Name, summary, decision.Rule))
+                else if (!decision.AlwaysAsk && decision.Effect != CommandEffect.Destructive && IsSessionApproved(call.Name, summary, decision))
                 {
                     decisionText = "session";
                 }
@@ -1004,7 +1004,7 @@ public sealed class AgentLoop
                     // 4. 处理会话级临时授权（AllowForSession）
                     else if (choice == ConfirmChoice.AllowForSession && decision.Effect != CommandEffect.Destructive)
                     {
-                        AddSessionApproval(call.Name, summary, decision.Rule);
+                        AddSessionApproval(call.Name, summary, decision);
                     }
                     decisionText = "approved";
                 }
@@ -1179,7 +1179,7 @@ public sealed class AgentLoop
         bool NeedsAsking(ToolCall call, string summary, PolicyDecision decision) =>
             decision.Level == RiskLevel.Confirm
             && !(!decision.AlwaysAsk && _approvals.IsAllowed(decision.Rule))
-            && !(!decision.AlwaysAsk && decision.Effect != CommandEffect.Destructive && IsSessionApproved(call.Name, summary, decision.Rule));
+            && !(!decision.AlwaysAsk && decision.Effect != CommandEffect.Destructive && IsSessionApproved(call.Name, summary, decision));
 
         static bool SameDecision(PolicyDecision a, PolicyDecision b) =>
             a.Level == b.Level && a.Effect == b.Effect && a.AlwaysAsk == b.AlwaysAsk && a.Reason == b.Reason;
@@ -1247,11 +1247,12 @@ public sealed class AgentLoop
         }
 
         // 会话级授权的辅助函数（本地函数）：键怎么算见 SessionApprovals.KeyFor
-        bool IsSessionApproved(string toolName, string summary, ApprovalCandidate? rule) =>
-            ctx.SessionApprovals!.Contains(SessionApprovals.KeyFor(toolName, summary, rule));
+        // 判定自己带了键（网页操作按网站）就用它，否则按规则候选 / 摘要算
+        bool IsSessionApproved(string toolName, string summary, PolicyDecision decision) =>
+            ctx.SessionApprovals!.Contains(decision.SessionKey ?? SessionApprovals.KeyFor(toolName, summary, decision.Rule));
 
-        void AddSessionApproval(string toolName, string summary, ApprovalCandidate? rule) =>
-            ctx.SessionApprovals!.Add(SessionApprovals.KeyFor(toolName, summary, rule));
+        void AddSessionApproval(string toolName, string summary, PolicyDecision decision) =>
+            ctx.SessionApprovals!.Add(decision.SessionKey ?? SessionApprovals.KeyFor(toolName, summary, decision.Rule));
     }
     /// <summary>一个已经判定、确认过的工具调用，等着执行；Ready 为 false 时结果已经写好了。</summary>
     private sealed class PreparedCall

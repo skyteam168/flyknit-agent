@@ -1402,6 +1402,18 @@ public sealed class WebBridge : IHostEvents, IConfirmationHandler, IBatchConfirm
                 task.Rehearsal = p.TryGetProperty("rehearsal", out var rh) && rh.ValueKind == JsonValueKind.True;
                 // 交给团队做（团队模式开着才收；到点时团队不可用了就按普通办事跑）
                 task.TeamId = _host.Teams.On ? OptStr("teamId") : null;
+                // 预先授权（到点自动跑时不等人确认的范围）：没传就保持原样（旧界面不会把它清掉）
+                if (p.TryGetProperty("authorization", out var auth) && auth.ValueKind == JsonValueKind.Object)
+                {
+                    task.Authorization = new Flyknit.Core.Scheduling.ScheduleAuthorization
+                    {
+                        Enabled = auth.TryGetProperty("enabled", out var ae) && ae.ValueKind == JsonValueKind.True,
+                        Workspace = auth.TryGetProperty("workspace", out var aw) && aw.ValueKind == JsonValueKind.True,
+                        Sites = auth.TryGetProperty("sites", out var asites) && asites.ValueKind == JsonValueKind.Array
+                            ? asites.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString() ?? "").ToList()
+                            : new List<string>(),
+                    }.Normalized();
+                }
                 if (p.TryGetProperty("enabled", out var en))
                 {
                     task.Enabled = en.ValueKind != JsonValueKind.False;
@@ -2756,6 +2768,7 @@ public sealed class WebBridge : IHostEvents, IConfirmationHandler, IBatchConfirm
         catchUp = t.CatchUp,
         rehearsal = t.Rehearsal,
         teamId = t.TeamId,
+        authorization = new { enabled = t.Authorization.Enabled, workspace = t.Authorization.Workspace, sites = t.Authorization.Sites },
         nextRunAt = t.NextRunAt?.ToString("O"),
         lastRunAt = t.LastRunAt?.ToString("O"),
         lastStatus = t.LastStatus,

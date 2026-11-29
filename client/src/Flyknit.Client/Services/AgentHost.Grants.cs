@@ -20,6 +20,30 @@ public sealed partial class AgentHost
     public TaskGrant? ActiveGrant(string conversationId) => _activeGrants.TryGetValue(conversationId, out var g) ? g : null;
 
     /// <summary>
+    /// 定时任务的预先授权（Core/Scheduling/ScheduleAuthorization）：只在那一次定时运行里有效——
+    /// 到点开跑前登记、跑完收回（ScheduleRunner.OnRunFinished），员工之后在这个对话里接着聊不带它。
+    /// </summary>
+    private readonly ConcurrentDictionary<string, Flyknit.Core.Scheduling.ScheduleAuthorization> _runAuthorizations = new(StringComparer.Ordinal);
+
+    public void SetRunAuthorization(string conversationId, Flyknit.Core.Scheduling.ScheduleAuthorization authorization)
+    {
+        if (authorization.Enabled)
+        {
+            _runAuthorizations[conversationId] = authorization;
+        }
+    }
+
+    public void ClearRunAuthorization(string conversationId) => _runAuthorizations.TryRemove(conversationId, out _);
+
+    /// <summary>预先授权让这个工作区按 AI 专用文件夹算（工作区本身能标才算，IT 开关在 ToolContext.TrustedWorkspace 里再看）。</summary>
+    private bool RunTrustsWorkspace(string conversationId, string? workspace) =>
+        _runAuthorizations.TryGetValue(conversationId, out var a) && a.Workspace
+        && !string.IsNullOrWhiteSpace(workspace) && Flyknit.Core.Security.TrustedFolders.Ineligible(workspace) is null;
+
+    private System.Collections.Generic.IReadOnlySet<string>? RunTrustedSites(string conversationId) =>
+        _runAuthorizations.TryGetValue(conversationId, out var a) && a.Sites.Count > 0 ? a.SiteSet : null;
+
+    /// <summary>
     /// 起一份授权并让这个对话接下来的一轮按它跑。权限上限：这个对话上一份授权和对话现在的权限里小的那个。
     /// 通道和指令中心的任务要等服务端核对：服务端明确拒收（4xx）返回原因，任务不该执行；
     /// 连不上或老服务端（404）照样执行，本机的记录照存。

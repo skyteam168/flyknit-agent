@@ -34,6 +34,12 @@ public sealed record PolicyDecision(RiskLevel Level, string Reason)
     /// <summary>IT 的工具规则要求每次都确认：「以后自动允许」「本次对话都允许」都跳不过。</summary>
     public bool AlwaysAsk { get; init; }
 
+    /// <summary>
+    /// 「本任务内不再询问」按什么记。为空按 <see cref="Agent.SessionApprovals.KeyFor"/> 算（规则候选 / 摘要里的程序名）；
+    /// 网页操作按网站记（browser:主机名），在 A 网站点过不等于 B 网站也不问。
+    /// </summary>
+    public string? SessionKey { get; init; }
+
     public static PolicyDecision Auto(string reason = "") => new(RiskLevel.Auto, reason);
     public static PolicyDecision Confirm(string reason = "") => new(RiskLevel.Confirm, reason);
     public static PolicyDecision Blocked(string reason) => new(RiskLevel.Blocked, reason);
