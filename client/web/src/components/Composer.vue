@@ -9,6 +9,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Code2,
   CornerDownRight,
   Globe,
   ListPlus,
@@ -51,7 +52,7 @@ import CompactingCard from './CompactingCard.vue'
 import PrivacyNotice from '../features/privacy/PrivacyNotice.vue'
 import RunSummary from '../features/code/RunSummary.vue'
 // 编码模式下方案由 features/code 的方案卡片显示（这一行「方案好了」就不重复了）
-import { planCardVisible } from '../features/code/store'
+import { codeIntent, ide, ideActive, planCardVisible, toggleIde } from '../features/code/store'
 import UsageWarning from './UsageWarning.vue'
 import ExpertAvatar from './ExpertAvatar.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
@@ -83,6 +84,8 @@ import {
   send,
   setMode,
   setTranslate,
+  selectedWorkspace,
+  addWorkspace,
   startSpeech,
   state,
   stop,
@@ -167,7 +170,11 @@ const modes: { key: Mode; icon: unknown }[] = [
   { key: 'chat', icon: MessageSquare },
   { key: 'translate', icon: Languages },
 ]
-const modeIcon = computed(() => modes.find((m) => m.key === mode.value)!.icon)
+// 「编码」：开发者工具开着时出现；选了等于办事 + 发出后进编码界面（已经在编码界面里也算选中）
+const codeOffered = computed(() => !!state.app?.developerTools)
+const codeChosen = computed(() => codeOffered.value && mode.value === 'agent' && (ideActive.value || codeIntent.on))
+const modeIcon = computed(() => (codeChosen.value ? Code2 : modes.find((m) => m.key === mode.value)!.icon))
+const modeLabel = computed(() => (codeChosen.value ? 'code' : mode.value))
 
 function resize() {
   const el = box.value
@@ -236,7 +243,15 @@ async function submit(how?: InterjectMode) {
     outgoing = r.text
   }
   // 正在运行：回车 / 点发送是插话；长按或右键发送可以选「打断并优先」「排到本轮之后」
+  // 选了「编码」：先打开编码界面的开关，任务一建好（办事 + 有工作区）主界面就换成编码界面；没发出去就恢复原样
+  const toCode = codeIntent.on && mode.value === 'agent' && !busy.value
+  const ideBefore = ide.on
+  if (toCode) toggleIde(true)
   const sent = busy.value ? await interject(outgoing, how ?? 'steer') : await send(outgoing)
+  if (toCode) {
+    if (sent) codeIntent.on = false
+    else toggleIde(ideBefore)
+  }
   // 没发出去（例如新对话没建成）就把文字放回输入框；附件在发送成功前不会从待发列表里拿走
   if (!sent && !text.value) {
     text.value = value
@@ -522,7 +537,19 @@ function swap() {
 
 async function chooseMode(m: Mode, close: () => void) {
   close()
+  codeIntent.on = false
+  if (ide.on) toggleIde(false) // 在编码界面里选回办事 / 对话 / 翻译：回到普通界面
   await setMode(m)
+  focus()
+}
+
+async function chooseCode(close: () => void) {
+  close()
+  // 编码要有工作区：没选过就先让员工选一个，取消了就不切
+  const ws = selectedWorkspace.value || (await addWorkspace())
+  if (!ws) return
+  await setMode('agent')
+  if (!ideActive.value) codeIntent.on = true
   focus()
 }
 
@@ -859,19 +886,27 @@ function openFromMore(which: 'skills' | 'mcp', close: () => void) {
           <template #trigger="{ toggle, open }">
             <button type="button" class="tool-btn mode-btn" :class="{ open }" @click="toggle">
               <component :is="modeIcon" :size="15" />
-              <span>{{ t(`mode.${mode}`) }}</span>
+              <span>{{ t(`mode.${modeLabel}`) }}</span>
               <ChevronDown :size="14" class="chev" />
             </button>
           </template>
           <template #default="{ close }">
             <p v-if="current && current.messageCount > 0" class="pop-note">{{ t('ui.modeLocked') }}</p>
             <button v-for="m in modes" :key="m.key" type="button" class="pop-opt" @click="chooseMode(m.key, close)">
-              <component :is="m.icon" :size="16" class="ico" :class="{ on: mode === m.key }" />
+              <component :is="m.icon" :size="16" class="ico" :class="{ on: modeLabel === m.key }" />
               <span class="pop-text">
                 <strong>{{ t(`mode.${m.key}`) }}</strong>
                 <small>{{ t(`mode.${m.key}Hint`) }}</small>
               </span>
-              <Check v-if="mode === m.key" :size="15" class="tick" />
+              <Check v-if="modeLabel === m.key" :size="15" class="tick" />
+            </button>
+            <button v-if="codeOffered" type="button" class="pop-opt" @click="chooseCode(close)">
+              <Code2 :size="16" class="ico" :class="{ on: codeChosen }" />
+              <span class="pop-text">
+                <strong>{{ t('mode.code') }}</strong>
+                <small>{{ t('mode.codeHint') }}</small>
+              </span>
+              <Check v-if="codeChosen" :size="15" class="tick" />
             </button>
           </template>
         </Popover>
@@ -1224,7 +1259,9 @@ function openFromMore(which: 'skills' | 'mcp', close: () => void) {
   flex-shrink: 1;
   min-height: 0;
 }
-.composer-wrap:not(.home) > .card {
+/* 竖排后子元素默认按内容收窄：底部一行也要铺满一栏，不然会缩到中间、按钮被收进「…」 */
+.composer-wrap:not(.home) > .card,
+.composer-wrap:not(.home) > .foot {
   flex: none;
   width: 100%;
 }

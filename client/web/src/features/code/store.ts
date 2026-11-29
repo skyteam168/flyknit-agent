@@ -120,6 +120,12 @@ export function toggleIde(on = !ide.on) {
   ide.on = on
 }
 
+/**
+ * 输入框模式下拉里选了「编码」：不是新的对话模式（任务还是办事、走 code 场景），
+ * 而是「这一条发出去以后进编码界面」。发送前由输入框读一次、发出后清掉。
+ */
+export const codeIntent = reactive({ on: false })
+
 export const clampBottom = (px: number) => Math.round(Math.min(Math.max(px, 120), window.innerHeight * 0.7))
 export const clampExplorer = (px: number) => Math.round(Math.min(Math.max(px, 180), Math.max(180, window.innerWidth * 0.45)))
 export const clampTermList = (px: number) => Math.round(Math.min(Math.max(px, 160), Math.max(160, window.innerWidth * 0.4)))
