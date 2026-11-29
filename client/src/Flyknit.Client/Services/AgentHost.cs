@@ -1068,6 +1068,9 @@ public sealed partial class AgentHost : IDisposable
                 WorkspaceMarkedTrusted = TrustedFolders.Store.Contains(workspace) || RunTrustsWorkspace(id, workspace),
                 // 定时任务预先授权的网站（只在那一次定时运行里）
                 TrustedSites = RunTrustedSites(id),
+                // 任务所在项目的参考文件夹：只读（AI 能看不能改）
+                ReadOnlyFolders = Projects.Store.FindFor(workspace)?.References.Select(r => r.Path).ToList()
+                    ?? (System.Collections.Generic.IReadOnlyList<string>)Array.Empty<string>(),
                 GrantId = grant?.Id ?? "",
                 TaskId = ticket?.TaskId ?? "",
                 RunId = runId,

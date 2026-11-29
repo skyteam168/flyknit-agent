@@ -2048,7 +2048,8 @@ export function createMockHost(): HostTransport {
         return { ok: true, message: '', trusted: !!p.trusted }
       }
       case 'project.list':
-        return mockProjects.slice().sort((a, b) => b.openedAt.localeCompare(a.openedAt))
+        // 返回副本：和真实宿主一样每次都是新数据（同一批对象改了属性，界面察觉不到）
+        return JSON.parse(JSON.stringify(mockProjects.slice().sort((a, b) => b.openedAt.localeCompare(a.openedAt))))
       case 'project.create': {
         const name = String(p.name ?? '').trim()
         if (!name) return { ok: false, message: '项目名不能为空' }
@@ -2071,6 +2072,28 @@ export function createMockHost(): HostTransport {
         const i = mockProjects.findIndex((y) => y.id === p.id)
         if (i >= 0) mockProjects.splice(i, 1)
         return { ok: i >= 0 }
+      }
+      case 'project.addReference': {
+        const x = mockProjects.find((y) => y.id === p.id) as (typeof mockProjects)[number] & { references?: { path: string; primary: boolean; exists: boolean }[] }
+        if (!x) return { ok: false, message: '项目不存在' }
+        const refs = (x.references ??= [])
+        const path = String(p.path ?? ['D:\\设计规范\\Web 组件库', 'D:\\样例\\教师工作台', 'E:\\模板\\报表'][refs.length % 3])
+        if (refs.some((r) => r.path === path)) return { ok: false, message: '这个文件夹已经加过了' }
+        refs.push({ path, primary: refs.length === 0, exists: true })
+        return { ok: true, message: '', path }
+      }
+      case 'project.removeReference': {
+        const x = mockProjects.find((y) => y.id === p.id) as { references?: { path: string; primary: boolean }[] } | undefined
+        if (x?.references) {
+          x.references = x.references.filter((r) => r.path !== p.path)
+          if (x.references.length && !x.references.some((r) => r.primary)) x.references[0].primary = true
+        }
+        return { ok: true }
+      }
+      case 'project.setPrimaryReference': {
+        const x = mockProjects.find((y) => y.id === p.id) as { references?: { path: string; primary: boolean }[] } | undefined
+        for (const r of x?.references ?? []) r.primary = r.path === p.path
+        return { ok: true }
       }
       case 'project.open': {
         const x = mockProjects.find((y) => y.id === p.id)
