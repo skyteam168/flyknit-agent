@@ -1,0 +1,253 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Flyknit.Core.Agent;
+using Flyknit.Core.Chat;
+using Flyknit.Core.Hosting;
+using Flyknit.Core.Storage;
+
+namespace Flyknit.Core.Sharing;
+
+/// <summary>服务端的一次回应：状态码、JSON 正文、出错时的说明（服务端的 detail）。</summary>
+public sealed record ShareResponse(int Status, JsonElement? Body, string Error)
+{
+    public bool Ok => Status is >= 200 and < 300;
+}
+
+/// <summary>分享接口的服务端（由 <see cref="Gateway.FlyknitServerClient"/> 实现，带设备令牌）。</summary>
+public interface IShareServer
+{
+    string ServerUrl { get; }
+
+    Task<ShareResponse> SendShareAsync(HttpMethod method, string path, object? body, CancellationToken ct);
+}
+
+/// <summary>
+/// 分享对话（docs/conversation-share.md）：界面桥模块。
+///
+/// 对话只在这台电脑上，分享时从本机数据库取员工勾选的消息，只带「员工说的话」和「AI 的回答」的文字
+/// （工具调用、工具结果、思考过程、附件文件都不带，附件只写个文件名），传一份快照给服务端。
+/// 谁能看、谁能管全在服务端判断（routers/shares.py）；这里不做第二套权限。
+///
+/// 别人分享来的对话「复制到我的任务」时建成一个**对话模式**的新任务：别人的内容进了自己的上下文，
+/// 不应该带着工具（办事模式）直接接着跑——要办事，员工自己新开任务。
+/// </summary>
+public sealed class ShareFeature : IBridgeModule
+{
+    private static readonly Regex IdPattern = new("^[A-Za-z0-9_-]{16,40}$", RegexOptions.Compiled);
+    private static readonly Regex LinkPattern = new(@"(?:flyknit://share/|/s/)([A-Za-z0-9_-]{16,40})(?:[/?#\s]|$)", RegexOptions.Compiled);
+
+    private readonly IShareServer _server;
+    private readonly ConversationStore _store;
+
+    public ShareFeature(IShareServer server, ConversationStore store)
+    {
+        _server = server;
+        _store = store;
+    }
+
+    public IReadOnlyCollection<string> Methods { get; } = new[]
+    {
+        "share.status", "share.directory", "share.create", "share.mine", "share.inbox", "share.open",
+        "share.patch", "share.content", "share.addMember", "share.removeMember", "share.revoke",
+        "share.copyToTask", "share.parseLink",
+    };
+
+    /// <summary>从链接里认出分享编号：flyknit://share/&lt;id&gt; 或 https://服务器/s/&lt;id&gt;。认不出返回 null。</summary>
+    public static string? ParseLink(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return null;
+        }
+        var t = text.Trim();
+        if (IdPattern.IsMatch(t))
+        {
+            return t;
+        }
+        var m = LinkPattern.Match(t);
+        return m.Success ? m.Groups[1].Value : null;
+    }
+
+    /// <summary>
+    /// 程序启动参数里的分享链接（点了 flyknit://share/编号 时 Windows 把整个链接当第一个参数传进来）。
+    /// 只认这一种写法，别的参数一律不管：链接是别人发来的，不能借它让员工端做别的事。
+    /// </summary>
+    public static string? FromArgs(IReadOnlyList<string> args)
+    {
+        foreach (var a in args)
+        {
+            var t = a.Trim().Trim('"');
+            if (t.StartsWith("flyknit://share/", StringComparison.OrdinalIgnoreCase) && ParseLink(t) is { } id)
+            {
+                return id;
+            }
+        }
+        return null;
+    }
+
+    public string LinkFor(string id) => $"{_server.ServerUrl}/s/{id}";
+
+    public async Task<object?> HandleAsync(string method, BridgeArgs args, CancellationToken ct)
+    {
+        switch (method)
+        {
+            case "share.parseLink":
+                return new { id = ParseLink(args.Str("text")) };
+            case "share.status":
+                return await Call(HttpMethod.Get, "status", null, ct);
+            case "share.directory":
+                return await Call(HttpMethod.Get, "directory?q=" + Uri.EscapeDataString(args.Str("q")), null, ct);
+            case "share.mine":
+                return await Call(HttpMethod.Get, "mine", null, ct);
+            case "share.inbox":
+                return await Call(HttpMethod.Get, "inbox", null, ct);
+            case "share.create":
+            {
+                var messages = Collect(args.Str("conversationId"), args.StrList("messageIds"));
+                if (messages.Count == 0)
+                {
+                    return Fail("没有选中要分享的消息");
+                }
+                var result = await Call(HttpMethod.Post, "", new
+                {
+                    conversation_id = args.Str("conversationId"),
+                    title = args.Str("title"),
+                    messages,
+                    scope = args.OptStr("scope") ?? "invited",
+                    members = args.Get<List<JsonElement>>("members") ?? new(),
+                    settings = (object?)args.Get<Dictionary<string, JsonElement>>("settings") ?? new { },
+                }, ct);
+                return result;
+            }
+        }
+        // 下面这些都针对一条分享：编号先认一遍，免得拼出奇怪的路径
+        var id = args.Str("id");
+        if (!IdPattern.IsMatch(id))
+        {
+            return Fail("分享链接不对");
+        }
+        return method switch
+        {
+            "share.open" => await Call(HttpMethod.Get, id, null, ct),
+            "share.patch" => await Call(HttpMethod.Patch, id, new
+            {
+                scope = args.OptStr("scope"),
+                settings = args.Get<Dictionary<string, JsonElement>>("settings"),
+            }, ct),
+            "share.content" => await Content(id, args, ct),
+            "share.addMember" => await Call(HttpMethod.Post, $"{id}/members", new
+            {
+                kind = args.Str("kind"),
+                key = args.Str("key"),
+                role = args.OptStr("role") ?? "reader",
+            }, ct),
+            "share.removeMember" => args.Int("memberId") is { } member
+                ? await Call(HttpMethod.Delete, $"{id}/members/{member}", null, ct)
+                : Fail("没有这个协作者"),
+            "share.revoke" => await Call(HttpMethod.Delete, id, null, ct),
+            "share.copyToTask" => await CopyToTask(id, ct),
+            _ => null,
+        };
+    }
+
+    private async Task<object> Content(string id, BridgeArgs args, CancellationToken ct)
+    {
+        var messages = Collect(args.Str("conversationId"), args.StrList("messageIds"));
+        if (messages.Count == 0)
+        {
+            return Fail("没有选中要分享的消息");
+        }
+        return await Call(HttpMethod.Put, $"{id}/content", new { title = args.Str("title"), messages }, ct);
+    }
+
+    /// <summary>
+    /// 从本机取要分享的消息：只取员工说的话和 AI 的回答（有文字的），按对话里的顺序；
+    /// 没给 messageIds 就取整段对话。附件不上传，只在末尾写上文件名。
+    /// </summary>
+    public List<SharedMessage> Collect(string conversationId, IReadOnlyCollection<string> messageIds)
+    {
+        if (string.IsNullOrEmpty(conversationId) || _store.Get(conversationId) is null)
+        {
+            return new();
+        }
+        var wanted = messageIds.Count > 0 ? new HashSet<string>(messageIds, StringComparer.Ordinal) : null;
+        var list = new List<SharedMessage>();
+        foreach (var m in _store.GetMessages(conversationId))
+        {
+            if (m.Role is not (ChatRole.User or ChatRole.Assistant) || (wanted is not null && !wanted.Contains(m.Id)))
+            {
+                continue;
+            }
+            var text = m.Content ?? "";
+            if (m.Attachments.Count > 0)
+            {
+                text += "\n\n（附件：" + string.Join("、", m.Attachments.Select(a => a.FileName)) + "）";
+            }
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                continue; // 只有工具调用、没有文字的那几步
+            }
+            list.Add(new SharedMessage(m.Role == ChatRole.User ? "user" : "assistant", text.Trim(), m.CreatedAt.ToString("O")));
+        }
+        return list;
+    }
+
+    /// <summary>把一条分享复制成自己的一个新任务（对话模式），返回新任务的编号。</summary>
+    private async Task<object> CopyToTask(string id, CancellationToken ct)
+    {
+        var opened = await _server.SendShareAsync(HttpMethod.Get, $"api/v1/shares/{id}", null, ct);
+        if (!opened.Ok || opened.Body is not { } body)
+        {
+            return Fail(opened.Error);
+        }
+        var title = body.TryGetProperty("title", out var t) ? t.GetString() ?? "" : "";
+        var owner = body.TryGetProperty("owner", out var o) ? o.GetString() ?? "" : "";
+        var messages = new List<ChatMessage>();
+        if (body.TryGetProperty("messages", out var arr) && arr.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var m in arr.EnumerateArray())
+            {
+                var role = m.TryGetProperty("role", out var r) ? r.GetString() : null;
+                var content = m.TryGetProperty("content", out var c) ? c.GetString() ?? "" : "";
+                if (role is "user" or "assistant" && content.Length > 0)
+                {
+                    messages.Add(role == "user" ? ChatMessage.User(content) : ChatMessage.Assistant(content));
+                }
+            }
+        }
+        if (messages.Count == 0)
+        {
+            return Fail("这条分享里没有内容");
+        }
+        var name = $"{title}（{owner} 分享）";
+        var conv = _store.Create(ConversationMode.Chat, name);
+        _store.Rename(conv.Id, name);
+        _store.AddMessages(conv.Id, messages);
+        return new { ok = true, conversationId = conv.Id };
+    }
+
+    private async Task<object> Call(HttpMethod method, string path, object? body, CancellationToken ct)
+    {
+        var url = "api/v1/shares" + (path.Length == 0 ? "" : path.StartsWith('?') ? path : "/" + path);
+        var r = await _server.SendShareAsync(method, url, body, ct);
+        if (!r.Ok)
+        {
+            return new { ok = false, status = r.Status, message = r.Error };
+        }
+        object? data = r.Body;
+        // 新建、打开时顺带给界面完整链接（服务器地址员工端知道，服务端不用配）
+        if (r.Body is { ValueKind: JsonValueKind.Object } obj && obj.TryGetProperty("id", out var idProp) && idProp.GetString() is { } sid)
+        {
+            return new { ok = true, data, link = LinkFor(sid) };
+        }
+        return new { ok = true, data };
+    }
+
+    private static object Fail(string message) => new { ok = false, status = 0, message };
+}
+
+/// <summary>传给服务端的一条消息（服务端 share_service.clean_messages 再查一遍）。</summary>
+public sealed record SharedMessage(
+    [property: System.Text.Json.Serialization.JsonPropertyName("role")] string Role,
+    [property: System.Text.Json.Serialization.JsonPropertyName("content")] string Content,
+    [property: System.Text.Json.Serialization.JsonPropertyName("at")] string At);

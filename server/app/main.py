@@ -16,7 +16,7 @@ from sqlalchemy.engine import make_url
 
 from . import __version__, db
 from .config import Settings, get_settings
-from .routers import admin, agents, channels, chats, client, commands, departments, evals, events, grants, hooks, observability, plugins, tool_rules, console, experts, feedback, gateway, instructions, landing, mcp, mcp_runtime, mobile, mobile_releases, releases, speech, subtasks, teams, notices, dlp, unattended
+from .routers import admin, agents, channels, chats, client, commands, departments, evals, events, grants, hooks, observability, plugins, tool_rules, console, experts, feedback, gateway, instructions, landing, mcp, mcp_runtime, mobile, mobile_releases, releases, speech, subtasks, teams, notices, dlp, unattended, shares
 from .services import channel_hub, housekeeping, telemetry, unattended_service, usage_store
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -179,6 +179,8 @@ app.include_router(evals.router)
 app.include_router(observability.router)
 app.include_router(departments.router)
 app.include_router(commands.client_router)
+app.include_router(shares.router)
+app.include_router(shares.landing_router)
 
 
 @app.exception_handler(Exception)

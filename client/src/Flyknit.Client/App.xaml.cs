@@ -242,6 +242,8 @@ public partial class App : Application
         };
         // 资源管理器右键菜单：按现在的程序路径和界面语言重写（装到别处、换了语言都跟着变）
         _ = Task.Run(() => ExplorerMenuRegistration.Apply(_settings.ExplorerMenu, _settings.ResolveUiLanguage()));
+        // flyknit:// 链接：同事分享的对话点一下就在员工端里打开
+        _ = Task.Run(ShareLinkRegistration.Apply);
 
         _ball = new FloatingBall(_settings);
         _ball.Clicked += () => _main.Toggle();
@@ -362,6 +364,11 @@ public partial class App : Application
         if (Flyknit.Core.Setup.ShellRequest.Parse(e.Args) is { } request)
         {
             QueueShellRequest(request);
+        }
+        // 点了分享链接（flyknit://share/编号）把程序拉起来的：界面好了就打开那条分享
+        if (Flyknit.Core.Sharing.ShareFeature.FromArgs(e.Args) is { } share)
+        {
+            QueueShareOpen(share);
         }
     }
 
@@ -658,6 +665,32 @@ public partial class App : Application
     /// 多选文件时每个文件各来一次：等 0.6 秒没有新的再一起处理，几个文件进同一个对话。
     /// 界面还没加载好（刚被右键菜单拉起来）就接着等。
     /// </summary>
+    private string? _pendingShare;
+    private System.Windows.Threading.DispatcherTimer? _shareTimer;
+
+    /// <summary>界面好了再打开分享（程序刚被链接拉起来时 WebView2 还没加载完）。界面里只是打开只读页，不做别的。</summary>
+    private void QueueShareOpen(string id)
+    {
+        _pendingShare = id;
+        _shareTimer ??= new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+        _shareTimer.Stop();
+        _shareTimer.Tick -= OnShareTimer;
+        _shareTimer.Tick += OnShareTimer;
+        _shareTimer.Start();
+    }
+
+    private void OnShareTimer(object? sender, EventArgs e)
+    {
+        if (_main?.Bridge is not { UiReady: true } bridge || _pendingShare is not { } id)
+        {
+            return;
+        }
+        _shareTimer?.Stop();
+        _pendingShare = null;
+        _main.ShowAndFocus();
+        bridge.Post(new { type = "share.open", id });
+    }
+
     private void QueueShellRequest(Flyknit.Core.Setup.ShellRequest request)
     {
         _shellBatch.Add(request);
@@ -1235,6 +1268,10 @@ public partial class App : Application
                         if (request is not null)
                         {
                             QueueShellRequest(request);
+                        }
+                        else if (Flyknit.Core.Sharing.ShareFeature.FromArgs(args) is { } share)
+                        {
+                            QueueShareOpen(share);
                         }
                         else
                         {

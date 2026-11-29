@@ -1075,6 +1075,8 @@ export type HostEvent =
   | { type: 'team.record'; conversationId: string; record: TeamRunRecord }
   | { type: 'team.grant'; conversationId: string; runId: string; labels: string[]; granted: boolean }
   | { type: 'notices.changed'; unread: number; supported: boolean; popup: string | null }
+  /** 点了分享链接（flyknit://share/编号）把员工端拉起来：打开那条分享（features/share） */
+  | { type: 'share.open'; id: string }
   /** 数据保护：服务端把发给模型的内容里的敏感信息换成了占位符（只有类型和数量，没有原值） */
   | { type: 'privacy.masked'; conversationId: string; counts: Record<string, number> }
   /** 编码模式底部终端：员工自己的 PowerShell 的一段输出（VT 序列）、结束 */
