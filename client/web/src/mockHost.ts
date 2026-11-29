@@ -1725,7 +1725,8 @@ export function createMockHost(): HostTransport {
           maximized,
         }
       case 'schedules.list':
-        return schedules
+        // 返回副本：和真实宿主一样每次都是新数据
+        return JSON.parse(JSON.stringify(schedules))
       case 'schedules.save': {
         const existing = schedules.find((x: any) => x.id === p.id)
         const task = existing ?? { id: uid(), lastRunAt: null, lastStatus: '', lastSummary: '', lastConversationId: null, runCount: 0 }

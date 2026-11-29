@@ -74,6 +74,18 @@ const { t } = useI18n()
 const composer = ref<InstanceType<typeof Composer>>()
 const home = ref<InstanceType<typeof Home>>()
 const sidebarHidden = ref(false)
+
+/**
+ * 侧栏收起时把它浮出来看一眼（参照 WorkBuddy）：鼠标移到左上角的侧栏按钮上就出来，移进浮出来的侧栏里保持，
+ * 移开一会儿收回；点了里面的菜单也收回。不改变「收起」的状态。
+ */
+const peeking = ref(false)
+let peekTimer = 0
+function peekSidebar(on: boolean) {
+  clearTimeout(peekTimer)
+  if (on) peeking.value = true
+  else peekTimer = window.setTimeout(() => (peeking.value = false), 220)
+}
 const width = ref(window.innerWidth)
 const drawer = ref(false)
 const dragging = ref(0)
@@ -330,11 +342,13 @@ onBeforeUnmount(() => {
   >
     <div v-if="narrow && drawer" class="drawer-scrim" @click="drawer = false" />
     <Sidebar
-      v-show="narrow ? drawer : !sidebarHidden && !autoCollapseSidebar"
+      v-show="narrow ? drawer : (!sidebarHidden && !autoCollapseSidebar) || peeking"
       class="side"
-      :class="{ drawer: narrow }"
+      :class="{ drawer: narrow, peek: !narrow && peeking && (sidebarHidden || autoCollapseSidebar) }"
       :style="narrow ? undefined : { width: sidebarWidth + 'px' }"
-      @navigate="drawer = false"
+      @navigate="(drawer = false), (peeking = false)"
+      @mouseenter="peeking && peekSidebar(true)"
+      @mouseleave="peeking && peekSidebar(false)"
     />
     <div
       v-if="!narrow && !sidebarHidden && !autoCollapseSidebar"
@@ -346,7 +360,7 @@ onBeforeUnmount(() => {
     <!-- 侧边栏收起（或窄窗口抽屉没打开）时，更新提示浮在左下角 -->
     <UpdateBar v-if="narrow ? !drawer : sidebarHidden || autoCollapseSidebar" floating />
     <main class="main">
-      <TopBar :narrow="narrow" :sidebar-hidden="narrow || sidebarHidden || autoCollapseSidebar" @toggle-sidebar="toggleSidebar" />
+      <TopBar :narrow="narrow" :sidebar-hidden="narrow || sidebarHidden || autoCollapseSidebar" @toggle-sidebar="(peeking = false), toggleSidebar()" @peek-sidebar="peekSidebar" />
       <div class="body">
         <LibraryPage v-if="state.view === 'library'" />
         <ExpertsPage v-else-if="state.view === 'experts'" />
@@ -491,6 +505,20 @@ onBeforeUnmount(() => {
   left: 0;
   box-shadow: var(--shadow-pop);
   animation: slide 180ms ease-out;
+}
+/* 收起时浮出来看一眼：盖在内容上面，圆角卡片（参照 WorkBuddy） */
+.side.peek {
+  position: absolute;
+  z-index: 45;
+  top: 48px;
+  bottom: 10px;
+  left: 8px;
+  height: auto;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: var(--shadow-pop);
+  animation: slide 160ms ease-out;
 }
 .drawer-scrim {
   position: absolute;

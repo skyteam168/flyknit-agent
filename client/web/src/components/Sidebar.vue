@@ -47,6 +47,9 @@ import Popover from './Popover.vue'
 import { openLibrary } from '../library'
 import { openTeams } from '../features/teams/store'
 import NoticeBell from '../features/notices/NoticeBell.vue'
+import NavCustomize from '../features/navmenu/NavCustomize.vue'
+import { navLayout, navUi, type NavId } from '../features/navmenu/store'
+import type { Component } from 'vue'
 import { notices } from '../features/notices/store'
 import {
   addWorkspace,
@@ -91,6 +94,59 @@ const confirm = ref<{ id: string; purge: boolean } | null>(null)
 const editInput = ref<HTMLInputElement[]>([])
 const now = ref(Date.now())
 /** 正在跑的任务数：界面上在跑的，和宿主报来的（含钉钉、手机、定时任务）取大的 */
+// ---------- 左侧菜单：哪些在一级菜单、哪些收进「更多」由员工自己排（features/navmenu） ----------
+interface NavItem {
+  icon: Component
+  label: string
+  on: boolean
+  run: () => void
+  /** 不显示（比如团队模式没开） */
+  hidden?: boolean
+  /** 右边的「+」（项目：直接新建） */
+  add?: { title: string; run: () => void }
+  badge?: { text: string | number; warn?: boolean } | null
+}
+const navItems = computed<Record<NavId, NavItem>>(() => ({
+  experts: {
+    icon: UsersRound,
+    label: t('ui.nav.experts'),
+    on: state.view === 'experts' || (state.view === 'chat' && state.currentId === null && !!draftMode.expertId),
+    run: () => openExperts(),
+  },
+  teams: { icon: Users, label: t('ui.nav.teams'), on: state.view === 'teams', run: () => openTeams(), hidden: !state.app?.teams },
+  projects: {
+    icon: FolderKanban,
+    label: t('ui.nav.projects'),
+    on: state.view === 'projects',
+    run: () => openProjects(),
+    add: { title: t('ui.projects.new'), run: () => openProjects({ create: true }) },
+  },
+  tasks: {
+    icon: ListChecks,
+    label: t('ui.nav.taskCenter'),
+    on: state.view === 'tasks',
+    run: () => openTasks(),
+    badge: runningCount.value || state.runs.interrupted.length
+      ? { text: runningCount.value || state.runs.interrupted.length, warn: !!state.runs.interrupted.length && !runningCount.value }
+      : null,
+  },
+  library: { icon: LibraryBig, label: t('ui.nav.library'), on: state.view === 'library', run: () => openLibrary() },
+  skills: { icon: Puzzle, label: t('ui.nav.skills'), on: state.view === 'skills', run: () => openSkills() },
+  connectors: { icon: Plug, label: t('ui.nav.connectors'), on: state.view === 'connectors', run: () => openConnectors() },
+  plugins: { icon: Blocks, label: t('ui.nav.plugins'), on: state.view === 'plugins', run: () => openPlugins() },
+  schedules: { icon: CalendarClock, label: t('ui.nav.schedules'), on: state.view === 'schedules', run: () => openSchedules() },
+  memory: { icon: Brain, label: t('ui.nav.memory'), on: false, run: () => (state.memoryOpen = true) },
+  usage: { icon: ChartColumn, label: t('ui.nav.usage'), on: false, run: () => (state.usageOpen = true) },
+  trash: { icon: Trash2, label: t('ui.nav.trash'), on: state.showTrash, run: () => void toggleTrash() },
+}))
+const mainNav = computed(() => navLayout.main.filter((id) => !navItems.value[id].hidden))
+const moreNav = computed(() => navLayout.more.filter((id) => !navItems.value[id].hidden))
+function runNav(id: NavId) {
+  navItems.value[id].run()
+  // 打开的是弹窗（记忆、用量）不算离开当前页面；其余的在窄窗口里收起抽屉
+  if (id !== 'memory' && id !== 'usage') emit('navigate')
+}
+
 const runningCount = computed(() => Math.max(Object.values(state.byId).filter((x) => x.busy).length, state.runs.running.length))
 let clock: number | undefined
 
@@ -319,7 +375,7 @@ const moreOpen = ref(false)
 const moreBtn = ref<HTMLElement>()
 const morePos = ref({ x: 0, y: 0 })
 let moreTimer: number | undefined
-const moreActive = computed(() => state.showTrash)
+const moreActive = computed(() => moreNav.value.some((id) => navItems.value[id].on))
 
 function showMore() {
   clearTimeout(moreTimer)
@@ -460,46 +516,21 @@ onBeforeUnmount(() => {
       </button>
 
       <nav class="nav">
-        <button
-          type="button"
-          :class="{ on: state.view === 'experts' || (state.view === 'chat' && state.currentId === null && !!draftMode.expertId) }"
-          @click="(openExperts(), emit('navigate'))"
-        >
-          <UsersRound :size="17" /> {{ t('ui.nav.experts') }}
-        </button>
-        <button v-if="state.app?.teams" type="button" :class="{ on: state.view === 'teams' }" @click="(openTeams(), emit('navigate'))">
-          <Users :size="17" /> {{ t('ui.nav.teams') }}
-        </button>
-        <!-- 项目（features/projects）：悬停时右边一个「+」直接新建 -->
-        <div class="nav-row" :class="{ on: state.view === 'projects' }">
-          <button type="button" :class="{ on: state.view === 'projects' }" @click="(openProjects(), emit('navigate'))">
-            <FolderKanban :size="17" /> {{ t('ui.nav.projects') }}
+        <template v-for="id in mainNav" :key="id">
+          <!-- 带「+」的（项目）：悬停时右边一个「+」直接新建 -->
+          <div v-if="navItems[id].add" class="nav-row" :class="{ on: navItems[id].on }">
+            <button type="button" :class="{ on: navItems[id].on }" @click="runNav(id)">
+              <component :is="navItems[id].icon" :size="17" /> {{ navItems[id].label }}
+            </button>
+            <button type="button" class="nav-add" :title="navItems[id].add!.title" :aria-label="navItems[id].add!.title" @click="(navItems[id].add!.run(), emit('navigate'))">
+              <Plus :size="15" />
+            </button>
+          </div>
+          <button v-else type="button" :class="{ on: navItems[id].on }" @click="runNav(id)">
+            <component :is="navItems[id].icon" :size="17" /> {{ navItems[id].label }}
+            <span v-if="navItems[id].badge" class="nav-badge" :class="{ warn: navItems[id].badge!.warn }">{{ navItems[id].badge!.text }}</span>
           </button>
-          <button type="button" class="nav-add" :title="t('ui.projects.new')" :aria-label="t('ui.projects.new')" @click="(openProjects({ create: true }), emit('navigate'))">
-            <Plus :size="15" />
-          </button>
-        </div>
-        <button type="button" :class="{ on: state.view === 'tasks' }" @click="(openTasks(), emit('navigate'))">
-          <ListChecks :size="17" /> {{ t('ui.nav.taskCenter') }}
-          <span v-if="runningCount || state.runs.interrupted.length" class="nav-badge" :class="{ warn: state.runs.interrupted.length && !runningCount }">
-            {{ runningCount || state.runs.interrupted.length }}
-          </span>
-        </button>
-        <button type="button" :class="{ on: state.view === 'library' }" @click="(openLibrary(), emit('navigate'))">
-          <LibraryBig :size="17" /> {{ t('ui.nav.library') }}
-        </button>
-        <button type="button" :class="{ on: state.view === 'skills' }" @click="(openSkills(), emit('navigate'))">
-          <Puzzle :size="17" /> {{ t('ui.nav.skills') }}
-        </button>
-        <button type="button" :class="{ on: state.view === 'connectors' }" @click="(openConnectors(), emit('navigate'))">
-          <Plug :size="17" /> {{ t('ui.nav.connectors') }}
-        </button>
-        <button type="button" :class="{ on: state.view === 'plugins' }" @click="(openPlugins(), emit('navigate'))">
-          <Blocks :size="17" /> {{ t('ui.nav.plugins') }}
-        </button>
-        <button type="button" :class="{ on: state.view === 'schedules' }" @click="(openSchedules(), emit('navigate'))">
-          <CalendarClock :size="17" /> {{ t('ui.nav.schedules') }}
-        </button>
+        </template>
         <button
           ref="moreBtn"
           type="button"
@@ -754,6 +785,7 @@ onBeforeUnmount(() => {
       <NoticeBell class="user-bell" @open="emit('navigate')" />
     </div>
 
+    <NavCustomize v-if="navUi.customizing" :items="navItems" @close="navUi.customizing = false" />
     <Teleport to="body">
       <div
         v-if="moreOpen"
@@ -763,14 +795,14 @@ onBeforeUnmount(() => {
         @mouseenter="showMore"
         @mouseleave="hideMoreSoon"
       >
-        <button role="menuitem" type="button" @click="moreAction(() => (state.memoryOpen = true))">
-          <Brain :size="17" /> {{ t('ui.nav.memory') }}
+        <button v-for="id in moreNav" :key="id" role="menuitem" type="button" :class="{ on: navItems[id].on }" @click="moreAction(() => runNav(id))">
+          <component :is="navItems[id].icon" :size="17" /> {{ navItems[id].label }}
+          <span v-if="navItems[id].badge" class="nav-badge" :class="{ warn: navItems[id].badge!.warn }">{{ navItems[id].badge!.text }}</span>
         </button>
-        <button role="menuitem" type="button" @click="moreAction(() => (state.usageOpen = true))">
-          <ChartColumn :size="17" /> {{ t('ui.nav.usage') }}
-        </button>
-        <button role="menuitem" type="button" :class="{ on: state.showTrash }" @click="moreAction(() => void toggleTrash())">
-          <Trash2 :size="17" /> {{ t('ui.nav.trash') }}
+        <p v-if="!moreNav.length" class="more-empty">{{ t('ui.navMenu.moreEmpty') }}</p>
+        <div class="more-sep" />
+        <button role="menuitem" type="button" class="customize" @click="moreAction(() => (navUi.customizing = true))">
+          <SlidersHorizontal :size="17" /> {{ t('ui.navMenu.customize') }}
         </button>
       </div>
       <div v-if="wsMenu" class="menu" :style="{ left: `${wsMenu.x}px`, top: `${wsMenu.y}px` }" role="menu">
@@ -1328,6 +1360,22 @@ onBeforeUnmount(() => {
 .more-card button.on {
   background: var(--indigo-wash);
   color: var(--indigo);
+}
+.more-card .nav-badge {
+  margin-left: auto;
+}
+.more-card .more-sep {
+  height: 1px;
+  margin: 6px 4px;
+  background: var(--line);
+}
+.more-card .more-empty {
+  margin: 6px 12px;
+  color: var(--ink-faint);
+  font-size: var(--t-xs);
+}
+.more-card button.customize {
+  color: var(--ink-soft);
 }
 @keyframes pop {
   from {
