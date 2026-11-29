@@ -2065,6 +2065,15 @@ const zh = {
         Failed: '出错',
       },
     },
+    readAloud: {
+      start: '朗读',
+      stop: '停止朗读',
+      code: '这里有一段代码。',
+      table: '这里有一张表格。',
+      noVoice: '这台电脑没有{lang}语音，念不了。可以在 Windows 设置的「时间和语言 › 语音」里添加',
+      failed: '朗读出错了，请再试一次',
+      lang: { 'zh-CN': '中文', 'vi-VN': '越南语', 'en-US': '英语' },
+    },
     fork: {
       button: "从这里分叉：新开一个对话，复制到这条回答为止，换个思路接着试（原对话不动）",
       title: "{title}（分叉）",
@@ -4529,6 +4538,15 @@ const vi: Messages = {
         Failed: 'Lỗi',
       },
     },
+    readAloud: {
+      start: 'Đọc to',
+      stop: 'Dừng đọc',
+      code: 'Ở đây có một đoạn mã.',
+      table: 'Ở đây có một bảng.',
+      noVoice: 'Máy này chưa có giọng đọc {lang}. Có thể thêm trong Cài đặt Windows › Thời gian và ngôn ngữ › Giọng nói',
+      failed: 'Đọc to bị lỗi, vui lòng thử lại',
+      lang: { 'zh-CN': 'tiếng Trung', 'vi-VN': 'tiếng Việt', 'en-US': 'tiếng Anh' },
+    },
     fork: {
       button: "Rẽ nhánh từ đây: mở cuộc trò chuyện mới, sao chép đến câu trả lời này để thử hướng khác (cuộc trò chuyện gốc giữ nguyên)",
       title: "{title} (nhánh)",
@@ -6990,6 +7008,15 @@ const en: Messages = {
         TooManyFailures: 'Stopped after repeated failures',
         Failed: 'Error',
       },
+    },
+    readAloud: {
+      start: 'Read aloud',
+      stop: 'Stop reading',
+      code: 'There is a code block here.',
+      table: 'There is a table here.',
+      noVoice: 'This PC has no {lang} voice. Add one in Windows Settings › Time & language › Speech',
+      failed: 'Reading aloud failed, please try again',
+      lang: { 'zh-CN': 'Chinese', 'vi-VN': 'Vietnamese', 'en-US': 'English' },
     },
     fork: {
       button: "Fork from here: open a new conversation copied up to this answer to try another approach (the original stays as is)",
