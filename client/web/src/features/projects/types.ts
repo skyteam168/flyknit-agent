@@ -9,4 +9,12 @@ export interface ProjectInfo {
   openedAt: string
   /** 文件夹还在不在（被删了、换了盘） */
   exists: boolean
+  /** 参考文件夹：AI 先看这些（主要的优先），只读。旧版宿主没有这一项 */
+  references?: ProjectReference[]
+}
+
+export interface ProjectReference {
+  path: string
+  primary: boolean
+  exists: boolean
 }

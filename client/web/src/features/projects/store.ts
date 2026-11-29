@@ -93,6 +93,27 @@ export async function saveProject(id: string, patch: { name?: string; goal?: str
   return true
 }
 
+// ---------- 参考文件夹（AI 先看这些，只读；宿主 Core/Projects） ----------
+
+export async function addReference(id: string) {
+  const r = await bridge.projectAddReference(id).catch((e) => ({ ok: false, message: String((e as Error)?.message ?? e) }))
+  if (!r.ok) {
+    if (r.message) toast(r.message) // 空 = 员工取消了选文件夹
+    return
+  }
+  await loadProjects()
+}
+
+export async function removeReference(id: string, path: string) {
+  await bridge.projectRemoveReference(id, path).catch(() => null)
+  await loadProjects()
+}
+
+export async function setPrimaryReference(id: string, path: string) {
+  await bridge.projectSetPrimaryReference(id, path).catch(() => null)
+  await loadProjects()
+}
+
 /** 从项目列表移除（不删文件夹、不删任务） */
 export async function removeProject(id: string) {
   await bridge.projectRemove(id)

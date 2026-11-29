@@ -269,6 +269,16 @@ public sealed class ToolContext
     /// </summary>
     public IReadOnlySet<string>? TrustedSites { get; init; }
 
+    /// <summary>
+    /// 只读的文件夹：任务所在项目的参考文件夹（Core/Projects）。AI 能看，不能写、不能删（哪个权限档都一样）；
+    /// 命令里提到这些文件夹、又不是只读命令的，至少要员工确认。工作区本身不会在这里。
+    /// </summary>
+    public IReadOnlyList<string> ReadOnlyFolders { get; init; } = Array.Empty<string>();
+
+    /// <summary>这个路径在只读的参考文件夹里（而且不在工作区里）。</summary>
+    public bool InReadOnlyFolder(string fullPath) =>
+        ReadOnlyFolders.Count > 0 && !InWorkspace(fullPath) && ReadOnlyFolders.Any(f => PathResolver.IsUnder(fullPath, f));
+
     /// <summary>工作区里的普通操作不再逐个确认（员工标了、IT 也允许）。只放宽工作区里面。</summary>
     public bool TrustedWorkspace =>
         WorkspaceMarkedTrusted && (Security?.On(Flyknit.Core.Security.SecuritySettings.TrustedFolders, fallback: false) ?? false);
@@ -313,6 +323,7 @@ public sealed class ToolContext
         Permission = (PermissionMode)Math.Min((int)Permission, (int)permission),
         WorkspaceMarkedTrusted = WorkspaceMarkedTrusted,
         TrustedSites = TrustedSites,
+        ReadOnlyFolders = ReadOnlyFolders,
         GrantId = GrantId,
         TaskId = TaskId,
         IsolatedBranch = IsolatedBranch,
@@ -357,6 +368,10 @@ public sealed class ToolContext
         catch (Exception)
         {
             return PolicyDecision.Blocked("路径无效");
+        }
+        if (InReadOnlyFolder(full))
+        {
+            return PolicyDecision.Blocked("这是项目的参考文件夹，只能看、不能改。产出请放在项目文件夹（工作区）里");
         }
         return PermissionRules.ForWrite(Policy, EffectivePermission, Workspace, full, delete, TrustedWorkspace);
     }

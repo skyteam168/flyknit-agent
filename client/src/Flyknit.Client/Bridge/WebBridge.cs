@@ -74,6 +74,11 @@ public sealed class WebBridge : IHostEvents, IConfirmationHandler, IBatchConfirm
         _window = window;
         _web.WebMessageReceived += OnMessage;
         _host.AttachUi(this, this);
+        // 项目参考文件夹：只弹选文件夹，不把它加进工作区
+        _host.Projects.PickFolder = _window.PickFolder;
+        // 迁移包：保存到哪、选哪个文件
+        _host.Migration.PickSaveFile = name => _window.PickSaveFile(name, "FlyknitBuddy 迁移包|*.fkmig");
+        _host.Migration.PickOpenFile = () => _window.PickFiles("FlyknitBuddy 迁移包|*.fkmig").FirstOrDefault();
         _host.Scheduler.Changed += () => Post(new { type = "schedules.changed" });
         _host.Library.Changed += () => Post(new { type = "library.changed" });
         // 任务开始 / 结束 / 换了一步 / 暂停：任务中心跟着刷新（界面只在任务中心打开时才去取）

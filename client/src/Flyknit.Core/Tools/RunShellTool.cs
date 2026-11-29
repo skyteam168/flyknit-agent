@@ -46,6 +46,14 @@ public sealed class RunShellTool : ITool
             return systemTool;
         }
         var decision = PermissionRules.ForCommand(ctx.Policy, ctx.EffectivePermission, ctx.Workspace, command, dir, shell, ctx.TrustedWorkspace);
+        // 提到项目参考文件夹（只读）的命令：不是只读命令的，至少要员工确认，也不能记成「以后自动」
+        if (decision.Level == RiskLevel.Auto && decision.Effect != CommandEffect.Read && ctx.ReadOnlyFolders.Count > 0
+            && (PathResolver.FromCommand(command, dir).Any(p => p.Known && ctx.InReadOnlyFolder(p.Full!))
+                // 引号里带空格的路径（"D:\设计 规范\a.css"）解析器会拆开，直接看命令原文里有没有这个文件夹
+                || ctx.ReadOnlyFolders.Any(f => command.Contains(f.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase))))
+        {
+            decision = PolicyDecision.Confirm("命令会动到项目的参考文件夹（只读），请确认它只是读取") with { Effect = decision.Effect };
+        }
         return ctx.NetworkAllowlist
             ? PermissionRules.ForNetwork(decision, ctx.Policy.Network.EvaluateCommand(command))
             : decision;

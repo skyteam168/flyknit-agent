@@ -12,7 +12,7 @@ import { backgroundCount } from '../background'
 import type { Mode } from '../types'
 
 defineProps<{ narrow: boolean; sidebarHidden: boolean }>()
-const emit = defineEmits<{ toggleSidebar: [] }>()
+const emit = defineEmits<{ toggleSidebar: []; peekSidebar: [on: boolean] }>()
 const { t } = useI18n()
 
 const editing = ref(false)
@@ -63,7 +63,9 @@ function openBackground() {
       <KnitMark :size="22" />
       <strong>{{ t('app.short') }}</strong>
     </div>
-    <button v-else type="button" class="icon-btn" :aria-label="t('topbar.menu')" @click="emit('toggleSidebar')">
+    <!-- 侧栏收起时，鼠标移到这个按钮上把侧栏浮出来看一眼（参照 WorkBuddy），点一下才真的展开 -->
+    <button v-else type="button" class="icon-btn" :aria-label="t('topbar.menu')" @click="emit('toggleSidebar')"
+      @mouseenter="sidebarHidden && !narrow && emit('peekSidebar', true)" @mouseleave="sidebarHidden && !narrow && emit('peekSidebar', false)">
       <component :is="narrow ? Menu : PanelLeft" :size="18" />
     </button>
     <button v-if="sidebarHidden && current" type="button" class="icon-btn" :title="t('sidebar.newChat')" @click="startNew">

@@ -226,6 +226,8 @@ public sealed class ExpertDispatcher
                 Permission = (PermissionMode)Math.Min((int)parent.Permission, (int)ExpertRuntime.CapPermission(snapshot, parent.Permission)),
                 // 同一个工作区：员工标了 AI 专用文件夹，专家在里面和员工一样不逐个确认（确认规则不随专家身份变）
                 WorkspaceMarkedTrusted = parent.WorkspaceMarkedTrusted,
+                // 项目的参考文件夹对专家同样只读（只会更严）
+                ReadOnlyFolders = parent.ReadOnlyFolders,
                 RunId = record.Id,
                 Memory = parent.Memory,
                 UserRequest = request.Task,

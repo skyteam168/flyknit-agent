@@ -384,6 +384,8 @@ export function createMockHost(): HostTransport {
   ]
   // AI 专用文件夹（trust.get / trust.set）
   const mockTrusted = new Set<string>()
+  // 迁移包（migration.*）
+  const mockMigrationHistory: Record<string, unknown>[] = []
   // 开发预览用的假产出文件
   const mockOutputs = [
     { path: 'D:\\工作区\\日报\\营业部Q3需求沟通会.pptx', name: '营业部Q3需求沟通会.pptx', extension: 'pptx', size: 2_418_000, modifiedAt: now(), previewable: true, exists: true },
@@ -1723,7 +1725,8 @@ export function createMockHost(): HostTransport {
           maximized,
         }
       case 'schedules.list':
-        return schedules
+        // 返回副本：和真实宿主一样每次都是新数据
+        return JSON.parse(JSON.stringify(schedules))
       case 'schedules.save': {
         const existing = schedules.find((x: any) => x.id === p.id)
         const task = existing ?? { id: uid(), lastRunAt: null, lastStatus: '', lastSummary: '', lastConversationId: null, runCount: 0 }
@@ -2036,6 +2039,17 @@ export function createMockHost(): HostTransport {
         }
       case 'conversations.plan':
         return []
+      case 'migration.status':
+        return { allowed: true, history: mockMigrationHistory }
+      case 'migration.export':
+        if (String(p.password ?? '').length < 6) return { ok: false, message: '密码至少 6 位（迁移包里是聊天记录，必须加密）' }
+        return { ok: true, message: '', path: 'D:\\FlyknitBuddy-迁移包-PC-QC-017-20261129.fkmig', conversations: conversations.size, schedules: schedules.length, projects: mockProjects.length, memories: p.memory ? 12 : 0 }
+      case 'migration.import': {
+        if (p.password !== 'factory2026') return { ok: false, message: '密码不对，或者迁移包已经损坏' }
+        const entry = { at: new Date().toISOString(), fromMachine: 'PC-QC-OLD', exportedAt: new Date(Date.now() - 3600_000).toISOString(), file: 'FlyknitBuddy-迁移包.fkmig', conversations: 37, messages: 812, schedules: 3, projects: 2, workspaces: 1, memories: 0, skipped: 4 }
+        mockMigrationHistory.unshift(entry)
+        return { ok: true, message: '', result: entry }
+      }
       case 'trust.get': {
         const ws = String(p.workspace ?? '')
         const root = /^[A-Za-z]:\\?$/.test(ws)
@@ -2048,7 +2062,8 @@ export function createMockHost(): HostTransport {
         return { ok: true, message: '', trusted: !!p.trusted }
       }
       case 'project.list':
-        return mockProjects.slice().sort((a, b) => b.openedAt.localeCompare(a.openedAt))
+        // 返回副本：和真实宿主一样每次都是新数据（同一批对象改了属性，界面察觉不到）
+        return JSON.parse(JSON.stringify(mockProjects.slice().sort((a, b) => b.openedAt.localeCompare(a.openedAt))))
       case 'project.create': {
         const name = String(p.name ?? '').trim()
         if (!name) return { ok: false, message: '项目名不能为空' }
@@ -2071,6 +2086,28 @@ export function createMockHost(): HostTransport {
         const i = mockProjects.findIndex((y) => y.id === p.id)
         if (i >= 0) mockProjects.splice(i, 1)
         return { ok: i >= 0 }
+      }
+      case 'project.addReference': {
+        const x = mockProjects.find((y) => y.id === p.id) as (typeof mockProjects)[number] & { references?: { path: string; primary: boolean; exists: boolean }[] }
+        if (!x) return { ok: false, message: '项目不存在' }
+        const refs = (x.references ??= [])
+        const path = String(p.path ?? ['D:\\设计规范\\Web 组件库', 'D:\\样例\\教师工作台', 'E:\\模板\\报表'][refs.length % 3])
+        if (refs.some((r) => r.path === path)) return { ok: false, message: '这个文件夹已经加过了' }
+        refs.push({ path, primary: refs.length === 0, exists: true })
+        return { ok: true, message: '', path }
+      }
+      case 'project.removeReference': {
+        const x = mockProjects.find((y) => y.id === p.id) as { references?: { path: string; primary: boolean }[] } | undefined
+        if (x?.references) {
+          x.references = x.references.filter((r) => r.path !== p.path)
+          if (x.references.length && !x.references.some((r) => r.primary)) x.references[0].primary = true
+        }
+        return { ok: true }
+      }
+      case 'project.setPrimaryReference': {
+        const x = mockProjects.find((y) => y.id === p.id) as { references?: { path: string; primary: boolean }[] } | undefined
+        for (const r of x?.references ?? []) r.primary = r.path === p.path
+        return { ok: true }
       }
       case 'project.open': {
         const x = mockProjects.find((y) => y.id === p.id)

@@ -5,19 +5,22 @@
  */
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ArrowDownUp, ArrowLeft, Code2, FolderKanban, FolderOpen, MessageSquare, Plus, Search, Trash2, TriangleAlert } from '@lucide/vue'
-import { state } from '../../store'
+import { ArrowDownUp, ArrowLeft, Code2, FolderKanban, FolderOpen, FolderPlus, MessageSquare, Plus, Search, Star, Trash2, TriangleAlert, X } from '@lucide/vue'
+import { openPath, state } from '../../store'
 import NewProjectDialog from './NewProjectDialog.vue'
 import {
+  addReference,
   loadProjects,
   newTaskInProject,
   openProjectInIde,
   openProjectTask,
   projects,
   removeProject,
+  removeReference,
   saveProject,
   selectedProject,
   selectProject,
+  setPrimaryReference,
   tasksOf,
 } from './store'
 
@@ -137,6 +140,31 @@ function remove() {
             <textarea v-model="form.notes" rows="6" maxlength="8000" :placeholder="t('ui.projects.notesPlaceholder')" />
           </label>
           <small>{{ t('ui.projects.aboutHint') }}</small>
+
+          <!-- 参考文件夹：AI 先看这些（主要的优先），只能看不能改 -->
+          <div class="refs">
+            <div class="refs-head">
+              <span>{{ t('ui.projects.refs.title') }}</span>
+              <span class="count">{{ (p.references ?? []).length }}/16</span>
+              <span class="spacer" />
+              <button type="button" class="link" :disabled="(p.references ?? []).length >= 16" @click="addReference(p.id)">
+                <FolderPlus :size="13" /> {{ t('ui.projects.refs.add') }}
+              </button>
+            </div>
+            <ul v-if="p.references?.length" class="ref-list">
+              <li v-for="r in p.references" :key="r.path" :class="{ missing: !r.exists }">
+                <button type="button" class="star" :class="{ on: r.primary }" :title="r.primary ? t('ui.projects.refs.primary') : t('ui.projects.refs.makePrimary')"
+                  @click="!r.primary && setPrimaryReference(p.id, r.path)">
+                  <Star :size="13" />
+                </button>
+                <button type="button" class="ref-path" :title="r.path" @click="openPath(r.path)">{{ r.path }}</button>
+                <em v-if="r.primary" class="tag">{{ t('ui.projects.refs.primary') }}</em>
+                <em v-else-if="!r.exists" class="tag warn">{{ t('ui.projects.refs.missing') }}</em>
+                <button type="button" class="x" :title="t('ui.projects.refs.remove')" @click="removeReference(p.id, r.path)"><X :size="13" /></button>
+              </li>
+            </ul>
+            <small>{{ t('ui.projects.refs.hint') }}</small>
+          </div>
           <div class="about-actions">
             <button type="button" class="link danger" @click="remove"><Trash2 :size="13" /> {{ t('ui.projects.remove') }}</button>
             <span class="spacer" />
@@ -286,6 +314,91 @@ h2 {
 .name {
   font-weight: 600;
   font-size: var(--t-md);
+}
+.refs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.refs-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-soft);
+  font-size: var(--t-sm);
+}
+.refs-head .count {
+  color: var(--ink-faint);
+  font-size: var(--t-xs);
+}
+.refs-head .spacer {
+  flex: 1;
+}
+.ref-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ref-list li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 6px;
+  border-radius: 7px;
+}
+.ref-list li:hover {
+  background: var(--chip);
+}
+.ref-list li.missing .ref-path {
+  color: var(--ink-faint);
+  text-decoration: line-through;
+}
+.ref-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: var(--t-sm);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.star,
+.x {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  color: var(--ink-faint);
+}
+.star.on {
+  color: var(--amber, #d99a1e);
+}
+.star.on :deep(svg) {
+  fill: currentColor;
+}
+.x:hover,
+.star:hover {
+  background: var(--line);
+  color: var(--ink);
+}
+.tag {
+  flex: none;
+  color: var(--ink-faint);
+  font-size: var(--t-xs);
+  font-style: normal;
+}
+.tag.warn {
+  color: var(--amber, #d99a1e);
 }
 .goal {
   display: -webkit-box;

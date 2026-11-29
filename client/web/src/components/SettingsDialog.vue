@@ -38,6 +38,7 @@ import ShortcutsPanel from './ShortcutsPanel.vue'
 import CommandsPanel from './CommandsPanel.vue'
 import ChannelsPanel from './ChannelsPanel.vue'
 import MobilePanel from './MobilePanel.vue'
+import MigrationCard from '../features/migration/MigrationCard.vue'
 
 const { t } = useI18n()
 const themes: Theme[] = ['system', 'light', 'dark']
@@ -622,6 +623,9 @@ const SOUND_CUES = ['done', 'attention', 'failed'] as const
               <button type="button" class="btn" @click="changeWorkspace">{{ t('settings.change') }}</button>
             </div>
           </section>
+
+          <!-- 换电脑：迁移包（features/migration） -->
+          <MigrationCard />
         </template>
 
         <!-- 安全中心 -->

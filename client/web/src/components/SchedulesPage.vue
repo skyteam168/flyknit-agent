@@ -1,9 +1,21 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   CalendarClock,
   Check,
+  ChevronDown,
+  LayoutTemplate,
+  ClipboardCheck,
+  Mail,
+  Package,
+  ShieldAlert,
+  Sparkles,
+  Wrench,
+  Pause,
+  Search,
+  SquareCheck,
+  X,
   CircleAlert,
   Clock,
   FileSpreadsheet,
@@ -17,6 +29,7 @@ import {
 import { bridge } from '../bridge'
 import { errorText, fail, loadSchedules, openConversation, state, toast } from '../store'
 import BrandLoader from './BrandLoader.vue'
+import KnitMark from './KnitMark.vue'
 import { loadTeams, teams } from '../features/teams/store'
 import type { Permission, ScheduledTask, ScheduleKind } from '../types'
 
@@ -40,16 +53,107 @@ async function firstLoad() {
   }
 }
 
+// ---------- 列表：分类、搜索、批量管理（参照 WorkBuddy 的定时任务页） ----------
+type Tab = 'all' | 'active' | 'paused'
+const tab = ref<Tab>('all')
+const query = ref('')
+const searching = ref(false)
+const counts = computed(() => ({
+  all: state.schedules.length,
+  active: state.schedules.filter((x) => x.enabled).length,
+  paused: state.schedules.filter((x) => !x.enabled).length,
+}))
+const shown = computed(() => {
+  const q = query.value.trim().toLowerCase()
+  return state.schedules.filter(
+    (x) =>
+      (tab.value === 'all' || (tab.value === 'active' ? x.enabled : !x.enabled)) &&
+      (!q || x.name.toLowerCase().includes(q) || x.instructions.toLowerCase().includes(q)),
+  )
+})
+function closeSearch() {
+  searching.value = false
+  query.value = ''
+}
+
+/** 批量管理：勾选几个，一起启用 / 暂停 / 删除 */
+const batch = ref(false)
+const picked = ref<Set<string>>(new Set())
+// 全部删完了：退出批量管理（按钮已经不显示了，操作条不该留着）
+watch(() => state.schedules.length, (n) => {
+  if (!n) {
+    batch.value = false
+    picked.value = new Set()
+  }
+})
+function toggleBatch() {
+  batch.value = !batch.value
+  picked.value = new Set()
+}
+function pick(id: string) {
+  const next = new Set(picked.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  picked.value = next
+}
+const allPicked = computed(() => shown.value.length > 0 && shown.value.every((x) => picked.value.has(x.id)))
+function pickAll() {
+  picked.value = allPicked.value ? new Set() : new Set(shown.value.map((x) => x.id))
+}
+async function batchEnable(on: boolean) {
+  busy.value = 'batch'
+  try {
+    for (const x of state.schedules.filter((x) => picked.value.has(x.id) && x.enabled !== on)) {
+      await bridge.setScheduleEnabled(x.id, on)
+    }
+    toast(t(on ? 'ui.schedules.batch.enabled' : 'ui.schedules.batch.paused', { n: picked.value.size }))
+  } catch (e) {
+    fail(e)
+  } finally {
+    busy.value = ''
+    await loadSchedules()
+  }
+}
+async function batchDelete() {
+  const n = picked.value.size
+  if (!n || !window.confirm(t('ui.schedules.batch.deleteConfirm', { n }))) return
+  busy.value = 'batch'
+  try {
+    for (const id of picked.value) await bridge.deleteSchedule(id)
+    toast(t('ui.schedules.batch.deleted', { n }))
+    picked.value = new Set()
+  } catch (e) {
+    fail(e)
+  } finally {
+    busy.value = ''
+    await loadSchedules()
+  }
+}
+
+/** 「新建」右边的下拉：空白新建 / 从模板新建 */
+const newMenu = ref(false)
+const pickingTemplate = ref(false)
+function fromTemplate(x: (typeof templates)[number]) {
+  pickingTemplate.value = false
+  openNew(x)
+}
+
 const kinds: ScheduleKind[] = ['manual', 'hourly', 'daily', 'weekdays', 'weekly', 'monthly', 'once', 'folder']
 const permissions: Permission[] = ['readonly', 'workspace', 'full']
 const weekdays = [1, 2, 3, 4, 5, 6, 0]
 
 /** 新建时可以从模板起步，照抄常见的工厂场景 */
-const templates = [
+/** 模板卡片可以带一张封面图（image，放在 public/schedule-templates/ 下）；没有图时显示图标 */
+const templates: { key: string; icon: typeof FolderTree; kind: ScheduleKind; hour: number; minute: number; weekday?: number; dayOfMonth?: number; image?: string }[] = [
   { key: 'daily', icon: FolderTree, kind: 'weekdays' as ScheduleKind, hour: 8, minute: 30 },
   { key: 'report', icon: FileSpreadsheet, kind: 'weekly' as ScheduleKind, hour: 16, minute: 0, weekday: 5 },
   { key: 'cleanup', icon: Clock, kind: 'monthly' as ScheduleKind, hour: 9, minute: 0, dayOfMonth: 1 },
   { key: 'translate', icon: Languages, kind: 'daily' as ScheduleKind, hour: 17, minute: 0 },
+  { key: 'attendance', icon: ClipboardCheck, kind: 'weekdays' as ScheduleKind, hour: 9, minute: 0 },
+  { key: 'mail', icon: Mail, kind: 'weekdays' as ScheduleKind, hour: 8, minute: 0 },
+  { key: 'maintenance', icon: Wrench, kind: 'weekly' as ScheduleKind, hour: 8, minute: 30, weekday: 1 },
+  { key: 'inventory', icon: Package, kind: 'monthly' as ScheduleKind, hour: 16, minute: 0, dayOfMonth: 28 },
+  { key: 'safety', icon: ShieldAlert, kind: 'weekdays' as ScheduleKind, hour: 7, minute: 45 },
 ]
 
 const form = reactive({
@@ -238,8 +342,42 @@ onMounted(() => {
           <h2>{{ t('ui.schedules.title') }}</h2>
           <p>{{ t('ui.schedules.subtitle') }}</p>
         </div>
-        <button v-if="!editing" type="button" class="btn primary" @click="openNew()"><Plus :size="15" /> {{ t('ui.schedules.new') }}</button>
+        <div v-if="!editing" class="tools">
+          <div v-if="searching" class="search">
+            <Search :size="14" />
+            <input v-model="query" :placeholder="t('ui.schedules.search')" autofocus @keydown.esc="closeSearch" />
+            <button type="button" class="x" :aria-label="t('ui.schedules.searchClose')" @click="closeSearch"><X :size="13" /></button>
+          </div>
+          <button v-else type="button" class="icon-btn" :title="t('ui.schedules.search')" @click="searching = true"><Search :size="16" /></button>
+          <button v-if="state.schedules.length" type="button" class="btn" :class="{ on: batch }" @click="toggleBatch">
+            <SquareCheck :size="15" /> {{ batch ? t('ui.schedules.batch.done') : t('ui.schedules.batch.title') }}
+          </button>
+          <div class="split" @mouseleave="newMenu = false">
+            <button type="button" class="btn primary" @click="openNew()"><Plus :size="15" /> {{ t('ui.schedules.new') }}</button>
+            <button type="button" class="btn primary caret" :aria-label="t('ui.schedules.newMore')" @click="newMenu = !newMenu"><ChevronDown :size="15" /></button>
+            <div v-if="newMenu" class="new-menu" role="menu">
+              <button type="button" role="menuitem" @click="(newMenu = false), openNew()"><Plus :size="15" /> {{ t('ui.schedules.newBlank') }}</button>
+              <button type="button" role="menuitem" @click="(newMenu = false), (pickingTemplate = true)"><LayoutTemplate :size="15" /> {{ t('ui.schedules.fromTemplate') }}</button>
+            </div>
+          </div>
+        </div>
       </header>
+
+      <!-- 分类：全部 / 进行中 / 已暂停 -->
+      <nav v-if="!editing && state.schedules.length" class="tabs">
+        <button v-for="k in (['all', 'active', 'paused'] as const)" :key="k" type="button" :class="{ on: tab === k }" @click="tab = k">
+          {{ t(`ui.schedules.tabs.${k}`) }} <span>({{ counts[k] }})</span>
+        </button>
+      </nav>
+      <!-- 批量管理的操作条 -->
+      <div v-if="!editing && batch" class="batch-bar">
+        <label class="pick-all"><input type="checkbox" :checked="allPicked" @change="pickAll" /> {{ t('ui.schedules.batch.all') }}</label>
+        <span class="picked">{{ t('ui.schedules.batch.picked', { n: picked.size }) }}</span>
+        <span class="spacer" />
+        <button type="button" class="btn" :disabled="!picked.size || busy === 'batch'" @click="batchEnable(true)"><Play :size="14" /> {{ t('ui.schedules.batch.enable') }}</button>
+        <button type="button" class="btn" :disabled="!picked.size || busy === 'batch'" @click="batchEnable(false)"><Pause :size="14" /> {{ t('ui.schedules.batch.pause') }}</button>
+        <button type="button" class="btn danger" :disabled="!picked.size || busy === 'batch'" @click="batchDelete"><Trash2 :size="14" /> {{ t('ui.schedules.batch.delete') }}</button>
+      </div>
 
       <!-- 新建 / 编辑 -->
       <div v-if="editing" class="body form">
@@ -380,8 +518,10 @@ onMounted(() => {
           <button type="button" class="btn" @click="firstLoad">{{ t('ui.common.retry') }}</button>
         </div>
         <div v-else-if="state.schedules.length" class="grid">
-          <div v-for="task in state.schedules" :key="task.id" class="card" :class="{ off: !task.enabled }">
+          <p v-if="!shown.length" class="none">{{ t('ui.schedules.noMatch') }}</p>
+          <div v-for="task in shown" :key="task.id" class="card" :class="{ off: !task.enabled, picked: batch && picked.has(task.id) }" @click="batch && pick(task.id)">
             <div class="row-main">
+              <input v-if="batch" type="checkbox" class="pick" :checked="picked.has(task.id)" @click.stop="pick(task.id)" />
               <span class="ico"><CalendarClock :size="16" /></span>
               <span class="main">
                 <strong>{{ task.name }}<span v-if="task.rehearsal" class="rehearsal">{{ t('ui.schedules.rehearsalBadge') }}</span><span v-if="task.authorization?.enabled" class="rehearsal" :title="t('ui.schedules.preAuthHint')">{{ t('ui.schedules.preAuthBadge') }}</span><span v-if="teamName(task.teamId)" class="rehearsal">{{ t('ui.schedules.teamBadge', { name: teamName(task.teamId) }) }}</span></strong>
@@ -404,7 +544,7 @@ onMounted(() => {
                 <i />
               </button>
             </div>
-            <div class="row-actions">
+            <div v-if="!batch" class="row-actions">
               <button type="button" class="btn" :disabled="busy === task.id" @click="runNow(task)">
                 <component :is="busy === task.id ? Loader2 : Play" :size="14" :class="{ spin: busy === task.id }" />
                 {{ t('ui.schedules.runNow') }}
@@ -426,15 +566,26 @@ onMounted(() => {
         </div>
 
         <template v-else>
-          <p class="empty"><CalendarClock :size="20" /> {{ t('ui.schedules.empty') }}</p>
-          <h3>{{ t('ui.schedules.templatesTitle') }}</h3>
-          <div class="templates">
-            <button v-for="x in templates" :key="x.key" type="button" class="template" @click="openNew(x)">
-              <span class="ico"><component :is="x.icon" :size="16" /></span>
-              <span class="text">
+          <!-- 空状态：吉祥物 + 闹钟角标，轻轻浮动（参照 WorkBuddy，动画淡入下落） -->
+          <div class="empty-state">
+            <div class="art" aria-hidden="true">
+              <span class="halo" />
+              <KnitMark :size="64" class="mascot" />
+              <span class="clock"><CalendarClock :size="18" /></span>
+              <Sparkles :size="14" class="spark s1" />
+              <Sparkles :size="10" class="spark s2" />
+            </div>
+            <strong>{{ t('ui.schedules.emptyTitle') }}</strong>
+            <small>{{ t('ui.schedules.emptyHint') }}</small>
+          </div>
+          <h3 class="try-title">{{ t('ui.schedules.templatesTitle') }}</h3>
+          <div class="try-grid">
+            <button v-for="(x, i) in templates" :key="x.key" type="button" class="try" :style="{ animationDelay: 120 + i * 45 + 'ms' }" @click="openNew(x)">
+              <span class="try-head">
+                <span class="try-ico"><component :is="x.icon" :size="16" /></span>
                 <strong>{{ t(`ui.schedules.templates.${x.key}.name`) }}</strong>
-                <small>{{ t(`ui.schedules.templates.${x.key}.instructions`) }}</small>
               </span>
+              <small>{{ t(`ui.schedules.templates.${x.key}.instructions`) }}</small>
             </button>
           </div>
         </template>
@@ -443,6 +594,26 @@ onMounted(() => {
       <footer>
         <span class="note"><CircleAlert :size="13" /> {{ t('ui.schedules.footer') }}</span>
       </footer>
+
+      <!-- 从模板新建 -->
+      <div v-if="pickingTemplate" class="tpl-scrim" @click.self="pickingTemplate = false">
+        <div class="tpl-dialog" role="dialog" :aria-label="t('ui.schedules.fromTemplate')">
+          <header class="tpl-head">
+            <strong>{{ t('ui.schedules.fromTemplate') }}</strong>
+            <button type="button" class="x" :aria-label="t('ui.schedules.searchClose')" @click="pickingTemplate = false"><X :size="16" /></button>
+          </header>
+          <div class="tpl-grid">
+            <button v-for="x in templates" :key="x.key" type="button" class="tpl" @click="fromTemplate(x)">
+              <span class="cover">
+                <img v-if="x.image" :src="x.image" alt="" />
+                <component :is="x.icon" v-else :size="28" />
+              </span>
+              <strong>{{ t(`ui.schedules.templates.${x.key}.name`) }}</strong>
+              <small>{{ t(`ui.schedules.templates.${x.key}.instructions`) }}</small>
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
 
     <div v-if="removing" class="scrim inner" @mousedown.self="removing = null">
@@ -531,6 +702,416 @@ h3 {
   padding: 10px 2px;
 }
 /* 任务卡片网格（同专家页）：有多宽排多少列 */
+/* ---------- 空状态 + 试试这些常用任务 ---------- */
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 28px 0 20px;
+  animation: fade-down 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.empty-state strong {
+  margin-top: 10px;
+  color: var(--ink-soft);
+  font-size: var(--t-md, 15px);
+}
+.empty-state small {
+  color: var(--ink-faint);
+  font-size: var(--t-xs);
+}
+.art {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 112px;
+  height: 112px;
+}
+.art .halo {
+  position: absolute;
+  inset: 8px;
+  border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--indigo) 22%, transparent) 0%, transparent 70%);
+  animation: breathe 3.2s ease-in-out infinite;
+}
+.art .mascot {
+  position: relative;
+  animation: float 3.2s ease-in-out infinite;
+}
+.art .clock {
+  position: absolute;
+  right: 10px;
+  bottom: 14px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 2px solid var(--cloth);
+  border-radius: 50%;
+  background: var(--indigo);
+  color: #fff;
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--indigo) 40%, transparent);
+  animation: tick 3.2s ease-in-out infinite;
+}
+.art .spark {
+  position: absolute;
+  color: var(--amber, #e5a50a);
+  animation: twinkle 2.4s ease-in-out infinite;
+}
+.art .s1 {
+  top: 10px;
+  left: 14px;
+}
+.art .s2 {
+  top: 26px;
+  right: 14px;
+  animation-delay: 1.2s;
+}
+.try-title {
+  margin: 8px 0 12px;
+  color: var(--ink);
+  font-size: var(--t-md, 15px);
+  animation: fade-up 360ms ease-out 80ms both;
+}
+.try-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+}
+.try {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--loom);
+  text-align: left;
+  transition: transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease, background 160ms ease;
+  animation: fade-up 380ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.try:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--indigo) 55%, var(--line));
+  background: var(--cloth);
+  box-shadow: 0 8px 22px color-mix(in srgb, var(--ink) 10%, transparent);
+}
+.try:active {
+  transform: translateY(0) scale(0.99);
+}
+.try-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.try-ico {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--indigo-wash);
+  color: var(--indigo);
+  transition: transform 160ms ease;
+}
+.try:hover .try-ico {
+  transform: rotate(-8deg) scale(1.06);
+}
+.try strong {
+  overflow: hidden;
+  color: var(--ink);
+  font-size: var(--t-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.try small {
+  overflow: hidden;
+  color: var(--ink-faint);
+  font-size: var(--t-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 列表卡片、分类切换也带一点进场动画 */
+.grid .card {
+  animation: fade-up 300ms ease-out both;
+}
+.tpl {
+  animation: fade-up 300ms ease-out both;
+}
+.tpl-dialog,
+.new-menu {
+  animation: fade-down 200ms ease-out both;
+}
+@keyframes fade-down {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+}
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+@keyframes float {
+  50% {
+    transform: translateY(-5px);
+  }
+}
+@keyframes breathe {
+  50% {
+    transform: scale(1.08);
+    opacity: 0.7;
+  }
+}
+@keyframes tick {
+  0%,
+  70%,
+  100% {
+    transform: rotate(0);
+  }
+  76% {
+    transform: rotate(-14deg);
+  }
+  82% {
+    transform: rotate(12deg);
+  }
+  88% {
+    transform: rotate(-6deg);
+  }
+}
+@keyframes twinkle {
+  50% {
+    opacity: 0.25;
+    transform: scale(0.7);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .empty-state,
+  .try,
+  .try-title,
+  .grid .card,
+  .tpl,
+  .tpl-dialog,
+  .new-menu,
+  .art * {
+    animation: none !important;
+  }
+}
+.tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.icon-btn {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  color: var(--ink-soft);
+}
+.icon-btn:hover {
+  background: var(--chip);
+}
+.search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink-faint);
+}
+.search input {
+  width: 160px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  outline: none;
+}
+.search .x,
+.tpl-head .x {
+  display: grid;
+  place-items: center;
+  color: var(--ink-faint);
+}
+.btn.on {
+  border-color: var(--indigo);
+  color: var(--indigo);
+}
+.split {
+  position: relative;
+  display: flex;
+}
+.split > .btn.primary:first-child {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.split > .btn.caret {
+  padding: 0 6px;
+  border-left: 1px solid color-mix(in srgb, var(--cloth) 35%, transparent);
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.new-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 20;
+  min-width: 168px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--cloth);
+  box-shadow: var(--shadow-pop);
+}
+.new-menu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 7px;
+  color: var(--ink);
+  font-size: var(--t-sm);
+}
+.new-menu button:hover {
+  background: var(--chip);
+}
+.tabs {
+  display: flex;
+  gap: 6px;
+  padding: 0 24px 10px;
+}
+.tabs button {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 8px;
+  color: var(--ink-soft);
+  font-size: var(--t-sm);
+}
+.tabs button span {
+  color: var(--ink-faint);
+}
+.tabs button.on {
+  background: var(--chip);
+  color: var(--ink);
+  font-weight: 600;
+}
+.batch-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 24px 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--loom);
+  font-size: var(--t-sm);
+}
+.batch-bar .pick-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.batch-bar .picked {
+  color: var(--ink-faint);
+}
+.batch-bar .spacer {
+  flex: 1;
+}
+.card.picked {
+  border-color: var(--indigo);
+}
+.pick {
+  flex: none;
+  margin-right: 4px;
+  accent-color: var(--indigo);
+}
+.none {
+  grid-column: 1 / -1;
+  color: var(--ink-faint);
+  text-align: center;
+}
+.tpl-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 35%);
+}
+.tpl-dialog {
+  width: min(760px, calc(100vw - 32px));
+  max-height: calc(100vh - 64px);
+  overflow: auto;
+  padding: 16px 18px 18px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--cloth);
+  box-shadow: var(--shadow-pop);
+}
+.tpl-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+  padding: 0;
+  border: 0;
+}
+.tpl-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 12px;
+}
+.tpl {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  text-align: left;
+}
+.tpl:hover {
+  border-color: var(--indigo);
+}
+.tpl .cover {
+  display: grid;
+  place-items: center;
+  height: 110px;
+  margin-bottom: 4px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--indigo-wash);
+  color: var(--indigo);
+}
+.tpl .cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.tpl strong {
+  color: var(--ink);
+  font-size: var(--t-sm);
+}
+.tpl small {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--ink-faint);
+  font-size: var(--t-xs);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));

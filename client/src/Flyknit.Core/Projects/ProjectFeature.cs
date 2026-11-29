@@ -23,6 +23,20 @@ public sealed record Project
     public string Notes { get; init; } = "";
     public DateTimeOffset CreatedAt { get; init; } = DateTimeOffset.Now;
     public DateTimeOffset OpenedAt { get; init; } = DateTimeOffset.Now;
+
+    /// <summary>
+    /// 参考文件夹（参照 WorkBuddy 分组的「关联电脑上的文件夹」）：员工攒下来的设计规范、页面样例、模板……
+    /// 项目里的任务第一次发消息时告诉 AI 这些文件夹在哪、先看「主要」的；AI 只能看，不能改（ToolContext.ReadOnlyFolders）。
+    /// 最多 <see cref="ProjectStore.MaxReferences"/> 个。老数据没有这一项 = 空。
+    /// </summary>
+    public List<ProjectReference> References { get; init; } = new();
+}
+
+public sealed record ProjectReference
+{
+    public string Path { get; init; } = "";
+    /// <summary>主要参考：AI 优先看这个。一个项目最多一个。</summary>
+    public bool Primary { get; init; }
 }
 
 /// <summary>本机的项目清单（%APPDATA%\Flyknit\projects.json）。只记元数据，删除项目不会动文件夹。</summary>
@@ -31,6 +45,7 @@ public sealed class ProjectStore
     public const int MaxNameChars = 60;
     public const int MaxGoalChars = 2000;
     public const int MaxNotesChars = 8000;
+    public const int MaxReferences = 16;
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
     private readonly string _file;
@@ -172,7 +187,14 @@ public sealed class ProjectFeature : IBridgeModule
 
     public ProjectStore Store { get; }
 
-    public IReadOnlyCollection<string> Methods { get; } = new[] { "project.list", "project.create", "project.update", "project.remove", "project.open" };
+    public IReadOnlyCollection<string> Methods { get; } = new[]
+    {
+        "project.list", "project.create", "project.update", "project.remove", "project.open",
+        "project.addReference", "project.removeReference", "project.setPrimaryReference",
+    };
+
+    /// <summary>弹出选文件夹（宿主的窗口接上；没有界面时为空）。只选，不会把文件夹加进工作区。</summary>
+    public Func<string?>? PickFolder { get; set; }
 
     public async Task<object?> HandleAsync(string method, BridgeArgs args, CancellationToken ct)
     {
@@ -185,6 +207,9 @@ public sealed class ProjectFeature : IBridgeModule
             "project.update" => Update(args.Str("id"), args.OptStr("name"), Has(args, "goal") ? args.Str("goal") : null, Has(args, "notes") ? args.Str("notes") : null),
             "project.remove" => new { ok = Store.Remove(args.Str("id")) },
             "project.open" => Open(args.Str("id")),
+            "project.addReference" => AddReference(args.Str("id"), args.OptStr("path") ?? PickFolder?.Invoke()),
+            "project.removeReference" => RemoveReference(args.Str("id"), args.Str("path")),
+            "project.setPrimaryReference" => SetPrimaryReference(args.Str("id"), args.Str("path")),
             _ => null,
         };
     }
@@ -201,7 +226,83 @@ public sealed class ProjectFeature : IBridgeModule
         p.CreatedAt,
         p.OpenedAt,
         exists = Directory.Exists(p.Path),
+        references = p.References.Select(r => new { path = r.Path, primary = r.Primary, exists = Directory.Exists(r.Path) }).ToList(),
     }).ToList();
+
+    // ---------- 参考文件夹 ----------
+
+    /// <summary>不能当参考文件夹的原因；能用返回 null。</summary>
+    public static string? ReferenceProblem(Project project, string folder)
+    {
+        // 和 AI 专用文件夹同一套位置检查：磁盘根目录、系统目录、用户目录本身和第一层、AppData、网络共享都不行
+        if (Security.TrustedFolders.Ineligible(folder) is { } why)
+        {
+            return why.Replace("设为 AI 专用", "当参考文件夹").Replace("AI 专用", "参考文件夹");
+        }
+        var full = ProjectStore.Normalize(folder);
+        var root = ProjectStore.Normalize(project.Path);
+        if (ProjectStore.Inside(root, full))
+        {
+            return "这个文件夹就在项目里面，AI 本来就能看到，不用再加";
+        }
+        if (ProjectStore.Inside(full, root))
+        {
+            return "这个文件夹包含了项目文件夹，范围太大了，请选里面专门放参考资料的文件夹";
+        }
+        return null;
+    }
+
+    public object AddReference(string id, string? folder)
+    {
+        if (string.IsNullOrWhiteSpace(folder))
+        {
+            return new { ok = false, message = "" }; // 员工取消了选文件夹
+        }
+        if (Store.Get(id) is not { } project)
+        {
+            return new { ok = false, message = "项目不存在" };
+        }
+        if (ReferenceProblem(project, folder) is { } why)
+        {
+            return new { ok = false, message = why };
+        }
+        var full = ProjectStore.Normalize(folder);
+        if (project.References.Any(r => ProjectStore.Normalize(r.Path).Equals(full, StringComparison.OrdinalIgnoreCase)))
+        {
+            return new { ok = false, message = "这个文件夹已经加过了" };
+        }
+        if (project.References.Count >= ProjectStore.MaxReferences)
+        {
+            return new { ok = false, message = $"一个项目最多 {ProjectStore.MaxReferences} 个参考文件夹" };
+        }
+        // 第一个加进来的就是主要的
+        Store.Update(id, p => p with { References = p.References.Append(new ProjectReference { Path = full, Primary = p.References.Count == 0 }).ToList() });
+        _log($"项目「{project.Name}」加参考文件夹：{full}");
+        return new { ok = true, message = "", path = full };
+    }
+
+    public object RemoveReference(string id, string folder)
+    {
+        var updated = Store.Update(id, p =>
+        {
+            var rest = p.References.Where(r => !r.Path.Equals(folder, StringComparison.OrdinalIgnoreCase)).ToList();
+            // 去掉的是主要的：剩下的第一个当主要的
+            if (rest.Count > 0 && !rest.Any(r => r.Primary))
+            {
+                rest[0] = rest[0] with { Primary = true };
+            }
+            return p with { References = rest };
+        });
+        return new { ok = updated is not null };
+    }
+
+    public object SetPrimaryReference(string id, string folder)
+    {
+        var updated = Store.Update(id, p => p.References.Any(r => r.Path.Equals(folder, StringComparison.OrdinalIgnoreCase))
+            ? p with { References = p.References.Select(r => r with { Primary = r.Path.Equals(folder, StringComparison.OrdinalIgnoreCase) }).ToList() }
+            : p);
+        return new { ok = updated is not null };
+    }
 
     /// <summary>
     /// 新建项目。<paramref name="path"/> 是已有的文件夹；没给时在 <paramref name="parent"/> 里新建一个以项目名命名的文件夹。
@@ -316,8 +417,10 @@ public sealed class ProjectRunExtension : IRunExtension<RunScope>
         {
             return ValueTask.FromResult<RunContribution?>(null);
         }
-        var key = project.Id + "|" + project.Goal.GetHashCode() + "|" + project.Notes.GetHashCode();
-        if (project.Goal.Length == 0 && project.Notes.Length == 0 || _given.TryGetValue(conv.Id, out var seen) && seen == key)
+        var key = project.Id + "|" + project.Goal.GetHashCode() + "|" + project.Notes.GetHashCode()
+                  + "|" + string.Join(";", project.References.Select(r => r.Path + (r.Primary ? "*" : ""))).GetHashCode();
+        if (project.Goal.Length == 0 && project.Notes.Length == 0 && project.References.Count == 0
+            || _given.TryGetValue(conv.Id, out var seen) && seen == key)
         {
             return ValueTask.FromResult<RunContribution?>(null);
         }
@@ -338,6 +441,16 @@ public sealed class ProjectRunExtension : IRunExtension<RunScope>
         {
             sb.AppendLine("说明：");
             sb.AppendLine(project.Notes);
+        }
+        var refs = project.References.Where(r => Directory.Exists(r.Path)).OrderByDescending(r => r.Primary).ToList();
+        if (refs.Count > 0)
+        {
+            sb.AppendLine("参考文件夹（员工攒下的资料：设计规范、样例、模板等。做之前先用 list_dir / read_file / search_files 看一看，"
+                          + "沿用里面的做法和风格；主要的优先。这些文件夹只读，不要在里面新建、修改、删除任何东西，产出放在项目文件夹里）：");
+            foreach (var r in refs)
+            {
+                sb.AppendLine($"- {r.Path}{(r.Primary ? "（主要）" : "")}");
+            }
         }
         sb.AppendLine("</项目>");
         return sb.ToString();

@@ -88,6 +88,9 @@ public sealed partial class AgentHost : IDisposable
     /// <summary>消息通知（docs/notices.md）：铃铛、消息中心、正文里的媒体代理。</summary>
     public Flyknit.Core.Notices.NoticeFeature Notices { get; }
 
+    /// <summary>换电脑的迁移包（Core/Migration）：导出 / 导入对话、项目、定时任务。安全中心 data_migration 默认关。</summary>
+    public Flyknit.Core.Migration.MigrationFeature Migration { get; }
+
     /// <summary>AI 专用文件夹（员工标的、IT 允许时里面的普通操作不再逐个确认）。</summary>
     public Flyknit.Core.Security.TrustedFolderFeature TrustedFolders { get; }
 
@@ -445,6 +448,24 @@ public sealed partial class AgentHost : IDisposable
             _ => _settings.SoundOnFailed,
         });
         Notices = new Flyknit.Core.Notices.NoticeFeature(Server, evt => Events?.Post(evt), message => Log.Warn(message));
+        Migration = new Flyknit.Core.Migration.MigrationFeature(Store.ConnectionFactory, Projects.Store,
+            () => Security.On(Flyknit.Core.Security.SecuritySettings.DataMigration, fallback: false),
+            Path.Combine(AppPaths.Root, "migration-history.json"))
+        {
+            Workspaces = () => _settings.Workspaces.ToList(),
+            // 工作区：这台电脑上有这个文件夹才加（换电脑后盘符、路径可能不一样）
+            AddWorkspace = ws =>
+            {
+                if (!Directory.Exists(ws) || _settings.Workspaces.Exists(x => x.Equals(ws.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)))
+                {
+                    return false;
+                }
+                _settings.AddWorkspace(ws);
+                _settings.Save();
+                return true;
+            },
+            Audit = RecordMigration,
+        };
         TrustedFolders = new Flyknit.Core.Security.TrustedFolderFeature(
             new Flyknit.Core.Security.TrustedFolders(Path.Combine(AppPaths.Root, "trusted-folders.json")),
             () => Security.On(Flyknit.Core.Security.SecuritySettings.TrustedFolders, fallback: false),
@@ -458,7 +479,7 @@ public sealed partial class AgentHost : IDisposable
             WriteRun = WriteTerminalRun,
             ResizeRun = ResizeTerminalRun,
         };
-        BridgeModules = new Flyknit.Core.Hosting.BridgeModuleRegistry().Register(Teams).Register(Notices).Register(Code).Register(UserTerminals).Register(Projects).Register(SourceControl).Register(Lsp).Register(TrustedFolders);
+        BridgeModules = new Flyknit.Core.Hosting.BridgeModuleRegistry().Register(Teams).Register(Notices).Register(Code).Register(UserTerminals).Register(Projects).Register(SourceControl).Register(Lsp).Register(TrustedFolders).Register(Migration);
         _configTimer = new Timer(_ => _ = RefreshConfigAsync(), null, Timeout.Infinite, Timeout.Infinite);
     }
 
@@ -1068,6 +1089,9 @@ public sealed partial class AgentHost : IDisposable
                 WorkspaceMarkedTrusted = TrustedFolders.Store.Contains(workspace) || RunTrustsWorkspace(id, workspace),
                 // 定时任务预先授权的网站（只在那一次定时运行里）
                 TrustedSites = RunTrustedSites(id),
+                // 任务所在项目的参考文件夹：只读（AI 能看不能改）
+                ReadOnlyFolders = Projects.Store.FindFor(workspace)?.References.Select(r => r.Path).ToList()
+                    ?? (System.Collections.Generic.IReadOnlyList<string>)Array.Empty<string>(),
                 GrantId = grant?.Id ?? "",
                 TaskId = ticket?.TaskId ?? "",
                 RunId = runId,
@@ -1923,6 +1947,29 @@ public sealed partial class AgentHost : IDisposable
     /// 安全中心里的一项被用户改了。本机记一条「配置变更」，同时上报服务端——
     /// 出了事能查到是谁、什么时候关掉的。
     /// </summary>
+    /// <summary>迁移包导出 / 导入：本机记一条，同时上报服务端审计（导出聊天记录属于数据外带，要查得到）。</summary>
+    private void RecordMigration(string action, string summary)
+    {
+        Audit.Record(new AuditEntry
+        {
+            ToolName = "data_migration",
+            Arguments = JsonSerializer.Serialize(new { action }),
+            Risk = "auto",
+            Decision = "auto",
+            Status = action,
+            Summary = summary,
+        });
+        try
+        {
+            Store.AddSecurityEvent(new SecurityEvent { Tool = "data_migration", Detail = summary, Decision = action });
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("保存迁移记录失败", ex);
+        }
+        Log.Info(summary);
+    }
+
     public void RecordSettingChange(string key, string title, string before, string after)
     {
         var detail = $"「{title}」：{before} → {after}";

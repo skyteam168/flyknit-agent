@@ -438,6 +438,14 @@ class Bridge {
   /** 重命名在没打开的文件里的改动：宿主写进工作区里的文件 */
   lspApplyEdit = (conversationId: string, edits: { path: string; edits: unknown[] }[]) =>
     this.call<LspReply & { changed?: string[] }>('lsp.applyEdit', { conversationId, edits }, undefined, 60_000)
+  // ---------- 换电脑的迁移包（features/migration，宿主 Core/Migration） ----------
+  migrationStatus = () => this.call<{ allowed: boolean; history: import('./features/migration/store').MigrationHistoryEntry[] }>('migration.status')
+  /** 宿主弹「保存到哪」：等员工选，超时放长 */
+  migrationExport = (password: string, memory: boolean) =>
+    this.call<{ ok: boolean; message: string; path?: string; conversations?: number; schedules?: number; projects?: number; memories?: number }>(
+      'migration.export', { password, memory }, undefined, 10 * 60_000)
+  migrationImport = (password: string) =>
+    this.call<{ ok: boolean; message: string; result?: import('./features/migration/store').MigrationHistoryEntry }>('migration.import', { password }, undefined, 10 * 60_000)
   // ---------- AI 专用文件夹（features/trust，宿主 Security/TrustedFolders.cs） ----------
   trustGet = (workspace: string) => this.call<{ allowed: boolean; trusted: boolean; reason: string }>('trust.get', { workspace })
   trustSet = (workspace: string, trusted: boolean) => this.call<{ ok: boolean; message: string; trusted: boolean }>('trust.set', { workspace, trusted })
@@ -448,6 +456,11 @@ class Bridge {
   projectUpdate = (id: string, patch: { name?: string; goal?: string; notes?: string }) => this.call<{ ok: boolean; message: string }>('project.update', { id, ...patch })
   projectRemove = (id: string) => this.call<{ ok: boolean }>('project.remove', { id })
   projectOpen = (id: string) => this.call<{ ok: boolean }>('project.open', { id })
+  /** 参考文件夹：不传 path 时宿主弹出选文件夹（只选，不加进工作区） */
+  projectAddReference = (id: string, path?: string) =>
+    this.call<{ ok: boolean; message: string; path?: string }>('project.addReference', { id, path }, undefined, 10 * 60_000)
+  projectRemoveReference = (id: string, path: string) => this.call<{ ok: boolean }>('project.removeReference', { id, path })
+  projectSetPrimaryReference = (id: string, path: string) => this.call<{ ok: boolean }>('project.setPrimaryReference', { id, path })
   codeHandoff = (conversationId: string, from: string) => this.call<{ ok: boolean; message: string; summary?: string }>('code.handoff', { conversationId, from })
   /** 不带了（还在整理的也取消） */
   codeHandoffClear = (conversationId: string) => this.call<{ ok: boolean }>('code.handoffClear', { conversationId })
