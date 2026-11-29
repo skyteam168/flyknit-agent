@@ -88,6 +88,9 @@ public sealed class SecuritySettings
     /// <summary>开发者工具（grep、multi_edit、git_*，任务走 code 场景）。默认关闭，IT 给写程序的同事打开。</summary>
     public const string DeveloperTools = "developer_tools";
 
+    /// <summary>数据迁移（换电脑的迁移包：导出 / 导入对话、项目、定时任务）。默认关闭——导出聊天记录属于数据外带。</summary>
+    public const string DataMigration = "data_migration";
+
     /// <summary>AI 专用文件夹：员工标过的工作区里普通操作不再逐个确认（见 TrustedFolders）。默认关闭。</summary>
     public const string TrustedFolders = "trusted_folders";
 

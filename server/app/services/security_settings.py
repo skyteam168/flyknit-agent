@@ -95,6 +95,13 @@ SETTINGS: tuple[Setting, ...] = (
              "标记只存在员工自己的电脑上。默认关闭。",
     ),
     Setting(
+        key="data_migration", kind="bool", default=False, locked=True,
+        title="数据迁移（换电脑）",
+        risk="打开后，员工可以在设置里把这台电脑上的对话记录、项目、定时任务（可选带上长期记忆）导出成一个加密的迁移包，"
+             "拿到新电脑上导入。迁移包必须设密码，不经过服务器；导入的定时任务默认关着。导出聊天记录属于数据外带，"
+             "每次导出、导入都会上报审计。技能、专家、连接器由服务器下发，不在迁移包里。默认关闭。",
+    ),
+    Setting(
         key="delete_protection", kind="bool", default=True, locked=True,
         title="删除保护（回收站）",
         risk="关闭后 AI 删除的文件直接永久删除，不进回收站，无法恢复。",

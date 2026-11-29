@@ -438,6 +438,14 @@ class Bridge {
   /** 重命名在没打开的文件里的改动：宿主写进工作区里的文件 */
   lspApplyEdit = (conversationId: string, edits: { path: string; edits: unknown[] }[]) =>
     this.call<LspReply & { changed?: string[] }>('lsp.applyEdit', { conversationId, edits }, undefined, 60_000)
+  // ---------- 换电脑的迁移包（features/migration，宿主 Core/Migration） ----------
+  migrationStatus = () => this.call<{ allowed: boolean; history: import('./features/migration/store').MigrationHistoryEntry[] }>('migration.status')
+  /** 宿主弹「保存到哪」：等员工选，超时放长 */
+  migrationExport = (password: string, memory: boolean) =>
+    this.call<{ ok: boolean; message: string; path?: string; conversations?: number; schedules?: number; projects?: number; memories?: number }>(
+      'migration.export', { password, memory }, undefined, 10 * 60_000)
+  migrationImport = (password: string) =>
+    this.call<{ ok: boolean; message: string; result?: import('./features/migration/store').MigrationHistoryEntry }>('migration.import', { password }, undefined, 10 * 60_000)
   // ---------- AI 专用文件夹（features/trust，宿主 Security/TrustedFolders.cs） ----------
   trustGet = (workspace: string) => this.call<{ allowed: boolean; trusted: boolean; reason: string }>('trust.get', { workspace })
   trustSet = (workspace: string, trusted: boolean) => this.call<{ ok: boolean; message: string; trusted: boolean }>('trust.set', { workspace, trusted })

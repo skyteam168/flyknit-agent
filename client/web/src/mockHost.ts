@@ -384,6 +384,8 @@ export function createMockHost(): HostTransport {
   ]
   // AI 专用文件夹（trust.get / trust.set）
   const mockTrusted = new Set<string>()
+  // 迁移包（migration.*）
+  const mockMigrationHistory: Record<string, unknown>[] = []
   // 开发预览用的假产出文件
   const mockOutputs = [
     { path: 'D:\\工作区\\日报\\营业部Q3需求沟通会.pptx', name: '营业部Q3需求沟通会.pptx', extension: 'pptx', size: 2_418_000, modifiedAt: now(), previewable: true, exists: true },
@@ -2036,6 +2038,17 @@ export function createMockHost(): HostTransport {
         }
       case 'conversations.plan':
         return []
+      case 'migration.status':
+        return { allowed: true, history: mockMigrationHistory }
+      case 'migration.export':
+        if (String(p.password ?? '').length < 6) return { ok: false, message: '密码至少 6 位（迁移包里是聊天记录，必须加密）' }
+        return { ok: true, message: '', path: 'D:\\FlyknitBuddy-迁移包-PC-QC-017-20261129.fkmig', conversations: conversations.size, schedules: schedules.length, projects: mockProjects.length, memories: p.memory ? 12 : 0 }
+      case 'migration.import': {
+        if (p.password !== 'factory2026') return { ok: false, message: '密码不对，或者迁移包已经损坏' }
+        const entry = { at: new Date().toISOString(), fromMachine: 'PC-QC-OLD', exportedAt: new Date(Date.now() - 3600_000).toISOString(), file: 'FlyknitBuddy-迁移包.fkmig', conversations: 37, messages: 812, schedules: 3, projects: 2, workspaces: 1, memories: 0, skipped: 4 }
+        mockMigrationHistory.unshift(entry)
+        return { ok: true, message: '', result: entry }
+      }
       case 'trust.get': {
         const ws = String(p.workspace ?? '')
         const root = /^[A-Za-z]:\\?$/.test(ws)

@@ -241,6 +241,8 @@ public class SecuritySwitchTests
             SecuritySettings.SubtaskTokenBudget,
             // ToolContext.TrustedWorkspace 读它：员工标的 AI 专用文件夹，IT 允许时里面的普通操作不再逐个确认（见 TrustedFolderTests）
             SecuritySettings.TrustedFolders,
+            // AgentHost.Migration 读它：换电脑的迁移包能不能导出 / 导入（见 MigrationTests）
+            SecuritySettings.DataMigration,
         };
         var declared = typeof(SecuritySettings)
             .GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
