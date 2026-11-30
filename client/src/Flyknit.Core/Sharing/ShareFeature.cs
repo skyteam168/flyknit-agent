@@ -55,8 +55,28 @@ public sealed class ShareFeature : IBridgeModule
     {
         "share.status", "share.directory", "share.create", "share.mine", "share.inbox", "share.open",
         "share.patch", "share.content", "share.addMember", "share.removeMember", "share.revoke",
-        "share.copyToTask", "share.parseLink", "share.download", "share.deleteFile",
+        "share.copyToTask", "share.parseLink", "share.download", "share.deleteFile", "share.image",
     };
+
+    // ---------- 第三期：分享图片（选中的消息生成一张长图，只在本机，不上传） ----------
+
+    /// <summary>宿主截图：把界面临时撑到（宽，高）、按倍率截下左上角这一块，返回 PNG。截不了返回 null。</summary>
+    public Func<int, int, double, Task<byte[]?>>? CapturePage { get; set; }
+
+    /// <summary>宿主弹「保存到哪」（建议的文件名）→ 选好的路径；取消返回 null。</summary>
+    public Func<string, string?>? PickSaveImage { get; set; }
+
+    /// <summary>宿主把 PNG 放进剪贴板。</summary>
+    public Func<byte[], bool>? CopyImage { get; set; }
+
+    public const int MinImageWidth = 320;
+    public const int MaxImageWidth = 1200;
+    /// <summary>图片最长多少像素（Chromium 一张截图的上限附近）；超过就让员工少选几条</summary>
+    public const int MaxImagePixels = 16000;
+
+    /// <summary>按长度定倍率：短的出 2 倍清晰图，太长的出 1 倍；1 倍也放不下返回 0。</summary>
+    public static double ImageScale(int height) =>
+        height * 2 <= MaxImagePixels ? 2 : height <= MaxImagePixels ? 1 : 0;
 
     /// <summary>下载的附件放哪（宿主可改）。默认「下载\FlyknitBuddy 分享附件」。</summary>
     public Func<string> DownloadDir { get; set; } = () => Path.Combine(
@@ -103,6 +123,8 @@ public sealed class ShareFeature : IBridgeModule
         {
             case "share.parseLink":
                 return new { id = ParseLink(args.Str("text")) };
+            case "share.image":
+                return await Image(args, ct);
             case "share.status":
                 return await Call(HttpMethod.Get, "status", null, ct);
             case "share.directory":
@@ -327,6 +349,49 @@ public sealed class ShareFeature : IBridgeModule
             path = Path.Combine(dir, $"{stem} ({i}){ext}");
         }
         return path;
+    }
+
+    private async Task<object> Image(BridgeArgs args, CancellationToken ct)
+    {
+        var width = args.Int("width") ?? 0;
+        var height = args.Int("height") ?? 0;
+        if (width is < MinImageWidth or > MaxImageWidth || height < 100)
+        {
+            return Fail("图片尺寸不对");
+        }
+        var scale = ImageScale(height);
+        if (scale == 0)
+        {
+            return new { ok = false, status = 0, message = "", tooLong = true };
+        }
+        if (CapturePage is null)
+        {
+            return Fail("这个版本不支持生成图片");
+        }
+        var png = await CapturePage(width, height, scale);
+        if (png is null || png.Length < 8 || png[0] != 0x89 || png[1] != (byte)'P' || png[2] != (byte)'N' || png[3] != (byte)'G')
+        {
+            return Fail("生成图片失败，请再试一次");
+        }
+        if (args.Str("action") == "copy")
+        {
+            return CopyImage?.Invoke(png) == true ? new { ok = true, copied = true } : Fail("复制到剪贴板失败");
+        }
+        var name = SafeName((string.IsNullOrWhiteSpace(args.Str("title")) ? "对话" : args.Str("title")).Replace('/', '_').Replace('\\', '_'));
+        var path = PickSaveImage?.Invoke($"{name}-{DateTime.Now:yyyyMMdd-HHmm}.png");
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return new { ok = false, status = 0, message = "" }; // 取消了
+        }
+        try
+        {
+            await File.WriteAllBytesAsync(path, png, ct);
+            return new { ok = true, path };
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return Fail("保存不了：" + ex.Message);
+        }
     }
 
     /// <summary>
