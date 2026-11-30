@@ -2945,6 +2945,10 @@ public interface IWindowActions
     IReadOnlyList<string> PickFiles(string? filter = null);
     string? PickFolder();
     string? PickSaveFile(string defaultName, string filter);
+    /// <summary>分享图片：把界面临时撑到（宽，高）、按倍率截下左上角这一块，返回 PNG（features/share/SharePoster）。</summary>
+    Task<byte[]?> CapturePageAsync(int width, int height, double scale);
+    /// <summary>把 PNG 放进剪贴板。</summary>
+    bool CopyPng(byte[] png);
     bool IsMaximized { get; }
     bool ToggleMaximize();
     void StartResize(string direction);
