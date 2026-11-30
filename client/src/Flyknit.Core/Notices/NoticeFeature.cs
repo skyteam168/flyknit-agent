@@ -18,6 +18,8 @@ public sealed class Notice
     [JsonPropertyName("expire_at")] public DateTimeOffset? ExpireAt { get; set; }
     [JsonPropertyName("read")] public bool Read { get; set; }
     [JsonPropertyName("body_html")] public string BodyHtml { get; set; } = "";
+    /// <summary>kind=share：同事分享给我的对话（服务端现算，见 docs/conversation-share.md）。原样交给界面。</summary>
+    [JsonPropertyName("share")] public System.Text.Json.JsonElement? Share { get; set; }
 }
 
 public sealed class NoticeList

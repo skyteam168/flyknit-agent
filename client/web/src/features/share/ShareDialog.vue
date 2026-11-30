@@ -6,9 +6,9 @@
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Building2, ChevronLeft, Copy, Link2, Loader2, Plus, Settings2, Trash2, User, X } from '@lucide/vue'
+import { Building2, ChevronLeft, Clock, Copy, FileText, Link2, Loader2, Plus, Settings2, Trash2, User, X } from '@lucide/vue'
 import { openConversation, state, toast } from '../../store'
-import { call, copyLink, loadMine, share, type DirectoryEntry, type ShareDetail, type ShareMember, type ShareScope } from './store'
+import { call, copyLink, formatSize, loadMine, share, type ShareFile, type DirectoryEntry, type ShareDetail, type ShareMember, type ShareScope } from './store'
 
 const { t } = useI18n()
 const m = computed(() => share.managing!)
@@ -85,6 +85,25 @@ async function setSetting(key: 'allow_outside' | 'outside_managers_only' | 'memb
   if (!r.ok || !r.data) return toast(r.message || t('ui.share.failed'))
   data.value.settings = r.data.settings
 }
+/** 有效期：0 = 一直有效，其余从现在起算 */
+async function setExpiry(days: number) {
+  if (!data.value) return
+  const r = await call<ShareDetail>('patch', { id: m.value.id, expiryDays: days })
+  if (!r.ok || !r.data) return toast(r.message || t('ui.share.failed'))
+  data.value.expires_at = r.data.expires_at ?? null
+  data.value.expired = !!r.data.expired
+}
+const expiryLabel = computed(() => {
+  const at = data.value?.expires_at
+  if (!at) return t('ui.share.expiryNever')
+  return (data.value?.expired ? t('ui.share.expiredAt') : t('ui.share.expiresAt')) + ' ' + new Date(at).toLocaleString()
+})
+async function removeFile(f: ShareFile) {
+  const r = await call('deleteFile', { id: m.value.id, fileId: f.id })
+  if (!r.ok) return toast(r.message || t('ui.share.failed'))
+  if (data.value) data.value.files = (data.value.files ?? []).filter((x) => x.id !== f.id)
+}
+
 async function stop() {
   if (!window.confirm(t('ui.share.stopConfirm'))) return
   const r = await call('revoke', { id: m.value.id })
@@ -192,6 +211,28 @@ async function editContent() {
           </select>
         </div>
         <p class="note">{{ t('ui.share.scopeHint') }}</p>
+
+        <h3>{{ t('ui.share.expiry') }}</h3>
+        <div class="scope">
+          <Clock :size="15" class="k" />
+          <span class="exp" :class="{ expired: data.expired }">{{ expiryLabel }}</span>
+          <select v-if="canManage" value="" @change="setExpiry(Number(($event.target as HTMLSelectElement).value)); ($event.target as HTMLSelectElement).value = ''">
+            <option value="" disabled>{{ t('ui.share.changeExpiry') }}</option>
+            <option v-for="d in [0, 1, 7, 30, 90]" :key="d" :value="d">{{ d ? t('ui.share.expiryDays', { n: d }) : t('ui.share.expiryNever') }}</option>
+          </select>
+        </div>
+
+        <template v-if="data.files?.length">
+          <h3>{{ t('ui.share.files', { n: data.files.length }) }}</h3>
+          <ul class="members">
+            <li v-for="f in data.files" :key="f.id">
+              <FileText :size="14" class="k" />
+              <span class="name">{{ f.name }}</span>
+              <small>{{ formatSize(f.size) }}</small>
+              <button v-if="data.role === 'owner'" type="button" class="icon" :title="t('ui.share.remove')" @click="removeFile(f)"><Trash2 :size="13" /></button>
+            </li>
+          </ul>
+        </template>
       </div>
 
       <footer v-if="data && !showSettings">
@@ -294,6 +335,13 @@ select {
 }
 .scope select {
   flex: 1;
+}
+.exp {
+  flex: 1;
+  font-size: var(--t-sm);
+}
+.exp.expired {
+  color: var(--red, #c4362d);
 }
 .results,
 .members {

@@ -1275,6 +1275,8 @@ class NoticeOut(BaseModel):
     expire_at: datetime | None
     read: bool
     body_html: str = ""
+    #: kind=share 时：哪条分享、谁分享的、是不是「更新了」（员工端按界面语言拼标题，点了打开分享）
+    share: dict | None = None
 
 
 class NoticeListOut(BaseModel):

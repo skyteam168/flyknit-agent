@@ -25,7 +25,7 @@ from ..db import get_session
 from ..deps import admin_name, require_admin, require_device
 from ..models import Device, Notice, NoticeMedia, NoticeRead
 from ..schemas import NoticeAdminOut, NoticeIn, NoticeListOut, NoticeMediaOut, NoticeOut, NoticeReaderOut
-from ..services import config_events, item_scope, notice_service
+from ..services import config_events, item_scope, notice_service, share_service
 
 log = logging.getLogger("flyknit.notices")
 admin_router = APIRouter(prefix="/api/v1/admin/notices", tags=["notices"], dependencies=[Depends(require_admin)])
@@ -240,16 +240,52 @@ async def _read_ids(session: AsyncSession, device: Device) -> set[str]:
     return set((await session.scalars(select(NoticeRead.notice_id).where(NoticeRead.device_id == device.id))).all())
 
 
+def _share_out(item: dict, read: bool, with_body: bool = False) -> NoticeOut:
+    """「X 分享了对话给你」（services/share_service.notices_for 现算，不另存）。"""
+    share = item["share"]
+    verb = "更新了分享给你的对话" if item["updated"] else "分享了对话给你"
+    title = f"{share.owner_name} {verb}「{share.title}」"
+    summary = f"{share.message_count} 条消息，请查看"
+    body = ""
+    if with_body:
+        from html import escape
+
+        body = f"<p>{escape(title)}</p><p>{escape(summary)}</p>"
+    return NoticeOut(
+        id=share_service.notice_id(share.id), kind="share", title=title, summary=summary, important=False,
+        action_label="打开", action_url="", published_at=item["at"], expire_at=share.expires_at, read=read,
+        body_html=body,
+        share={"id": share.id, "owner": share.owner_name, "title": share.title, "updated": item["updated"],
+               "messages": share.message_count},
+    )
+
+
+async def _share_item(session: AsyncSession, device: Device, notice_id: str) -> dict | None:
+    if not notice_id.startswith(share_service.NOTICE_PREFIX):
+        return None
+    for item in await share_service.notices_for(session, device):
+        if share_service.notice_id(item["share"].id) == notice_id:
+            return item
+    return None
+
+
 @client_router.get("", response_model=NoticeListOut)
 async def client_list(device: Device = Depends(require_device), session: AsyncSession = Depends(get_session)):
     items = await _visible(session, device)
     read = await _read_ids(session, device)
     out = [_client_out(n, n.id in read) for n in items[:200]]
-    return NoticeListOut(items=out, unread=sum(1 for n in out if not n.read))
+    # 分享给我的对话也进消息中心（docs/conversation-share.md），按时间排在一起
+    shares = [_share_out(i, share_service.notice_id(i["share"].id) in read) for i in await share_service.notices_for(session, device)]
+    if shares:
+        out = sorted(out + shares, key=lambda n: _aware(n.published_at) or _now(), reverse=True)
+        out.sort(key=lambda n: not n.important)
+    return NoticeListOut(items=out[:200], unread=sum(1 for n in out if not n.read))
 
 
 @client_router.get("/{notice_id}", response_model=NoticeOut)
 async def client_get(notice_id: str, device: Device = Depends(require_device), session: AsyncSession = Depends(get_session)):
+    if (item := await _share_item(session, device, notice_id)) is not None:
+        return _share_out(item, notice_id in await _read_ids(session, device), with_body=True)
     notice = await session.get(Notice, notice_id)
     # 不在范围内、没发布、过期的一律当不存在，不透露有这条
     if notice is None or not notice_service.visible(notice, device):
@@ -268,6 +304,9 @@ async def _mark(session: AsyncSession, device: Device, ids: list[str]) -> None:
 
 @client_router.post("/{notice_id}/read", status_code=204)
 async def client_read(notice_id: str, device: Device = Depends(require_device), session: AsyncSession = Depends(get_session)):
+    if await _share_item(session, device, notice_id) is not None:
+        await _mark(session, device, [notice_id])
+        return
     notice = await session.get(Notice, notice_id)
     if notice is None or not notice_service.visible(notice, device):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "通知不存在或已撤回")
@@ -276,7 +315,9 @@ async def client_read(notice_id: str, device: Device = Depends(require_device), 
 
 @client_router.post("/read-all", status_code=204)
 async def client_read_all(device: Device = Depends(require_device), session: AsyncSession = Depends(get_session)):
-    await _mark(session, device, [n.id for n in await _visible(session, device)])
+    ids = [n.id for n in await _visible(session, device)]
+    ids += [share_service.notice_id(i["share"].id) for i in await share_service.notices_for(session, device)]
+    await _mark(session, device, ids)
 
 
 # ---------- 媒体 ----------

@@ -48,6 +48,7 @@ function open() {
             <template v-if="tab === 'inbox'">{{ t('ui.share.sharedBy', { name: s.owner, dept: s.owner_department || '—' }) }} · </template>
             {{ t('ui.share.messageCount', { n: s.message_count }) }} · {{ t(`ui.share.scopeShort.${s.scope}`) }}
             <template v-if="tab === 'mine'"> · {{ t('ui.share.views', { n: s.views }) }}</template>
+            <b v-if="s.expired" class="expired"> · {{ t('ui.share.expiredTag') }}</b>
             · {{ when(s.updated_at) }}
           </small>
         </button>
@@ -161,6 +162,10 @@ header p {
 }
 .main:hover strong {
   color: var(--indigo);
+}
+.expired {
+  color: var(--red, #c4362d);
+  font-weight: 500;
 }
 .dot {
   flex: none;

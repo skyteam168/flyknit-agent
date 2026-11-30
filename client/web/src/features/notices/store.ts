@@ -1,4 +1,5 @@
 import { reactive } from 'vue'
+import { openShare } from '../share/store'
 import { bridge } from '../../bridge'
 import { registerFeature, state, toast } from '../../store'
 import type { HostEvent, Notice } from '../../types'
@@ -78,6 +79,13 @@ export async function fetchNotice(id: string): Promise<Notice | null> {
 }
 
 export async function openNotice(id: string) {
+  // 同事分享的对话：标已读，直接打开分享（只读查看页，可以复制到自己的任务）
+  const item = notices.list.find((n) => n.id === id)
+  if (item?.kind === 'share' && item.share) {
+    if (!item.read) void markRead(id)
+    void openShare(item.share.id)
+    return
+  }
   notices.detailLoading = true
   notices.detail = notices.list.find((n) => n.id === id) ?? null
   try {

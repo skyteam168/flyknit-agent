@@ -170,6 +170,9 @@ def test_a_setting_only_exists_if_something_enforces_it():
         # 员工端不读，按 /shares/status 的回应显示按钮
         "conversation_share",
         "share_outside_department",
+        # 同上：分享时能不能带附件、单个附件多大（按分享人的电脑算）
+        "share_attachments",
+        "share_attachment_mb",
         # 服务端 /agent/poll 读它（按这台电脑的部门 / 单台设置），回应里的 self_update 决定运维代理
         # 能不能把自己换成新版本（Flyknit.Agent Worker）。员工端不读，只在安全中心里显示
         "agent_self_update",

@@ -1,0 +1,253 @@
+<template>
+	<view class="page" :style="{ backgroundColor: c.sunk, paddingTop: topInset }">
+		<view class="topbar">
+			<view class="back" @click="back">
+				<text class="back-text" :style="{ color: c.ink }">{{ t('common.back') }}</text>
+			</view>
+			<text class="title" :style="{ color: c.ink }">{{ t('share.readonly') }}</text>
+			<view class="back"></view>
+		</view>
+		<scroll-view direction="vertical" class="body">
+			<text v-if="loading" class="empty" :style="{ color: c.inkFaint }">{{ t('share.loading') }}</text>
+			<text v-else-if="error != ''" class="empty" :style="{ color: c.red }">{{ error }}</text>
+			<view v-else>
+				<text class="head" :style="{ color: c.ink }">{{ title }}</text>
+				<text class="meta" :style="{ color: c.inkFaint }">{{ meta }}</text>
+				<view v-for="(m, i) in messages" :key="i" class="msg" :style="m.role == 'user' ? { backgroundColor: c.chip } : { backgroundColor: c.cloth }">
+					<text class="who" :style="{ color: m.role == 'user' ? c.indigo : c.inkFaint }">{{ m.role == 'user' ? owner : 'FlyknitBuddy' }}</text>
+					<md-view :content="m.content" :font-size="fontSize" :rich-ready="true"></md-view>
+				</view>
+				<view v-if="files.length > 0" class="files" :style="{ backgroundColor: c.cloth }">
+					<text class="files-title" :style="{ color: c.ink }">{{ filesTitle }}</text>
+					<view v-for="f in files" :key="f.id" class="file" :style="{ borderTopColor: c.line }" @click="openFile(f)">
+						<text class="fname" :style="{ color: f.image ? c.indigo : c.ink }">{{ f.name }}</text>
+						<text class="fsize" :style="{ color: c.inkFaint }">{{ f.size }}</text>
+					</view>
+					<text class="fhint" :style="{ color: c.inkFaint }">{{ t('share.filesHint') }}</text>
+				</view>
+				<text class="foot" :style="{ color: c.inkFaint }">{{ t('share.footer') }}</text>
+			</view>
+		</scroll-view>
+	</view>
+</template>
+
+<script setup lang="uts">
+	// 只读查看一条分享（服务端 /api/v1/mobile/shares/{id}）。图片附件可以在手机上看，别的文件请在电脑上下载
+	import { computed, ref } from 'vue'
+	import { Palette, syncStatusBar, theme } from '../../common/theme.uts'
+	import { request } from '../../common/api.uts'
+	import { state } from '../../common/store.uts'
+	import { prefs } from '../../common/prefs.uts'
+	import { t as _t, tf as _tf } from '../../common/i18n.uts'
+
+	function t(key : string) : string {
+		return _t(key)
+	}
+
+	type ShareMsg = { role : string, content : string }
+	type ShareFileRow = { id : string, name : string, size : string, image : boolean }
+
+	const c = computed<Palette>(() : Palette => theme.c)
+	const topInset = uni.getWindowInfo().statusBarHeight.toString() + 'px'
+	const fontSize = computed(() : string => prefs.fontSize)
+	const shareId = ref('')
+	const loading = ref(true)
+	const error = ref('')
+	const title = ref('')
+	const owner = ref('')
+	const meta = ref('')
+	const messages = ref<Array<ShareMsg>>([])
+	const files = ref<Array<ShareFileRow>>([])
+	const filesTitle = computed(() : string => _tf('share.files', files.value.length.toString()))
+
+	function str(o : UTSJSONObject, key : string) : string {
+		return o.getString(key) ?? ''
+	}
+
+	function num(o : UTSJSONObject, key : string) : number {
+		return o.getNumber(key) ?? 0
+	}
+
+	function sizeText(bytes : number) : string {
+		if (bytes < 1024) {
+			return bytes.toString() + ' B'
+		}
+		if (bytes < 1024 * 1024) {
+			return Math.round(bytes / 1024).toString() + ' KB'
+		}
+		return (Math.round(bytes / 1024 / 1024 * 10) / 10).toString() + ' MB'
+	}
+
+	function load() {
+		loading.value = true
+		error.value = ''
+		request('GET', '/api/v1/mobile/shares/' + encodeURIComponent(shareId.value), null).then((res) => {
+			loading.value = false
+			if (!res.ok || res.data == null) {
+				error.value = res.ok ? t('share.loadFail') : res.error
+				return
+			}
+			const o = res.data as UTSJSONObject
+			title.value = str(o, 'title')
+			owner.value = str(o, 'owner')
+			let m = _tf('share.by', owner.value) + ' · ' + _tf('share.msgs', num(o, 'message_count').toString())
+			const exp = str(o, 'expires_at')
+			if (exp != '') {
+				m = m + ' · ' + _tf('share.expires', exp.substring(0, 10))
+			}
+			meta.value = m
+			const list = [] as Array<ShareMsg>
+			const raw = o.getArray('messages')
+			if (raw != null) {
+				raw.forEach((x : any) => {
+					const mo = x as UTSJSONObject
+					list.push({ role: str(mo, 'role'), content: str(mo, 'content') } as ShareMsg)
+				})
+			}
+			messages.value = list
+			const fl = [] as Array<ShareFileRow>
+			const rawFiles = o.getArray('files')
+			if (rawFiles != null) {
+				rawFiles.forEach((x : any) => {
+					const f = x as UTSJSONObject
+					fl.push({
+						id: str(f, 'id'), name: str(f, 'name'), size: sizeText(num(f, 'size')),
+						image: str(f, 'mime').startsWith('image/')
+					} as ShareFileRow)
+				})
+			}
+			files.value = fl
+		})
+	}
+
+	/** 图片：下载到临时目录再用系统看图；别的文件提示到电脑上下载（手机上不打开别人发来的文档） */
+	function openFile(f : ShareFileRow) {
+		if (!f.image) {
+			uni.showToast({ title: t('share.pcOnly'), icon: 'none' })
+			return
+		}
+		uni.showLoading({ title: t('share.loading') })
+		uni.downloadFile({
+			url: state.server + '/api/v1/mobile/shares/' + encodeURIComponent(shareId.value) + '/files/' + f.id,
+			header: { 'Authorization': 'Bearer ' + state.token } as UTSJSONObject,
+			success: (res) => {
+				uni.hideLoading()
+				if (res.statusCode != 200) {
+					uni.showToast({ title: _tf('share.downloadFail', res.statusCode.toString()), icon: 'none' })
+					return
+				}
+				uni.previewImage({ urls: [res.tempFilePath] })
+			},
+			fail: (err) => {
+				uni.hideLoading()
+				uni.showToast({ title: _tf('share.downloadFail', err.errMsg), icon: 'none' })
+			}
+		})
+	}
+
+	function back() {
+		uni.navigateBack({})
+	}
+
+	onLoad((opts : OnLoadOptions) => {
+		const id = opts['id']
+		shareId.value = id != null ? (decodeURIComponent(id) ?? '') : ''
+		load()
+	})
+
+	onShow(() => {
+		syncStatusBar()
+	})
+</script>
+
+<style>
+	.page {
+		flex: 1;
+	}
+	.topbar {
+		height: 52px;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		padding: 0 8px;
+	}
+	.back {
+		width: 80px;
+		height: 44px;
+		justify-content: center;
+		padding-left: 8px;
+	}
+	.back-text {
+		font-size: 16px;
+	}
+	.title {
+		font-size: 17px;
+		font-weight: bold;
+	}
+	.body {
+		flex: 1;
+		padding: 0 16px;
+	}
+	.empty {
+		font-size: 14px;
+		text-align: center;
+		margin-top: 48px;
+	}
+	.head {
+		font-size: 18px;
+		font-weight: bold;
+		margin-top: 8px;
+	}
+	.meta {
+		font-size: 12px;
+		margin: 4px 0 12px 0;
+	}
+	.msg {
+		border-radius: 14px;
+		padding: 10px 12px;
+		margin-bottom: 10px;
+	}
+	.who {
+		font-size: 12px;
+		margin-bottom: 4px;
+	}
+	.files {
+		border-radius: 14px;
+		padding: 10px 14px;
+		margin-top: 6px;
+	}
+	.files-title {
+		font-size: 14px;
+		font-weight: bold;
+		margin-bottom: 6px;
+	}
+	.file {
+		flex-direction: row;
+		justify-content: space-between;
+		align-items: center;
+		min-height: 40px;
+		border-top-width: 1px;
+		border-top-style: solid;
+	}
+	.fname {
+		flex: 1;
+		font-size: 14px;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.fsize {
+		font-size: 12px;
+		margin-left: 10px;
+	}
+	.fhint {
+		font-size: 12px;
+		line-height: 18px;
+		margin-top: 6px;
+	}
+	.foot {
+		text-align: center;
+		font-size: 12px;
+		margin: 16px 0 32px 0;
+	}
+</style>

@@ -1414,8 +1414,28 @@ class ConversationShare(Base):
     member_admin: Mapped[str] = mapped_column(String(20), default="manager")
     revoked: Mapped[bool] = mapped_column(Boolean, default=False)
     views: Mapped[int] = mapped_column(Integer, default=0)
+    #: 到期时间（第二期）。空 = 一直有效；过期后只有分享人和可管理的人还能打开（好延期）
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
+    #: 分享人最近一次「更新内容」的时间：协作者的通知会重新变成未读、标题写「更新了」
+    content_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class ShareFile(Base):
+    """
+    随分享一起给出的附件（第二期）。文件在 data/share_files/{id}，类型按文件头 + 扩展名白名单判断，
+    大小按安全中心 share_attachment_mb；能不能带附件按 share_attachments（都按分享人的电脑算）。
+    """
+
+    __tablename__ = "share_files"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    share_id: Mapped[str] = mapped_column(ForeignKey("conversation_shares.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(200), default="")
+    mime: Mapped[str] = mapped_column(String(100), default="application/octet-stream")
+    size: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class ShareMember(Base):

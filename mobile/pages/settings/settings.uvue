@@ -83,6 +83,15 @@
 				</view>
 			</view>
 
+			<!-- 同事分享给我的对话（只读，docs/conversation-share.md） -->
+			<text class="section" :style="{ color: c.inkFaint }">{{ t('settings.sectionShare') }}</text>
+			<view class="card" :style="{ backgroundColor: c.cloth }">
+				<view class="row-btn" @click="openShares">
+					<text class="key" :style="{ color: c.ink }">{{ t('settings.shares') }}</text>
+					<text class="val" :style="{ color: c.inkFaint }">{{ t('settings.sharesHint') }}</text>
+				</view>
+			</view>
+
 			<text class="section" :style="{ color: c.inkFaint }">{{ t('settings.sectionVersion') }}</text>
 			<view class="card" :style="{ backgroundColor: c.cloth }">
 				<view class="row-btn" @click="manualUpdate">
@@ -213,6 +222,10 @@
 				}
 			})
 		})
+	}
+
+	function openShares() {
+		uni.navigateTo({ url: '/pages/shares/shares' })
 	}
 
 	function manualUpdate() {

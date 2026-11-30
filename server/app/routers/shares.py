@@ -19,15 +19,21 @@ import re
 import secrets
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import HTMLResponse
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, File, Header, HTTPException, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from sqlalchemy import delete
+
+from ..config import get_settings
 from ..db import get_session
 from ..deps import require_device
-from ..models import ConversationShare, Department, Device, ShareMember
+from ..models import ConversationShare, Department, Device, NoticeRead, ShareFile, ShareMember
+from ..services import config_events
 from ..services import share_service as svc
 from ..services.department_store import key as dept_key
 
@@ -56,11 +62,15 @@ class ShareIn(BaseModel):
     scope: Literal["invited", "department", "company"] = "invited"
     members: list[MemberIn] = []
     settings: SettingsIn = SettingsIn()
+    #: 有效期（天）：0 = 一直有效
+    expiry_days: int = Field(default=0, ge=0, le=svc.MAX_EXPIRY_DAYS)
 
 
 class PatchIn(BaseModel):
     scope: Literal["invited", "department", "company"] | None = None
     settings: SettingsIn | None = None
+    #: 改有效期：0 = 一直有效，从现在起算；不传 = 不改
+    expiry_days: int | None = Field(default=None, ge=0, le=svc.MAX_EXPIRY_DAYS)
 
 
 class ContentIn(BaseModel):
@@ -80,15 +90,18 @@ async def _require_allowed(session: AsyncSession, device: Device) -> bool:
 
 
 async def _load(session: AsyncSession, share_id: str, device: Device) -> tuple[ConversationShare, str]:
-    """取一条分享和我的角色。不存在、已停止、没权限都说「打不开」，不透露是哪种。"""
+    """取一条分享和我的角色。不存在、已停止、没权限都说「打不开」，不透露是哪种。
+    过期的只有分享人和可管理的人还能打开（好延期），别人当不存在。"""
     share = await session.get(ConversationShare, share_id) if ID_RE.match(share_id) else None
     if share is None or share.revoked:
-        raise HTTPException(404, "这条分享不存在或已经停止分享")
+        raise HTTPException(404, "这条分享不存在、已过期或已经停止分享")
     owner_device = await session.get(Device, share.owner_device_id) if share.owner_device_id else None
     on, _ = await svc.allowed(session, owner_device)
     if not on:
         raise HTTPException(403, "IT 已经关闭了「分享对话」，这条分享暂时打不开")
     role = await svc.role_of(session, share, device)
+    if svc.expired(share) and svc.RANK.get(role, 0) < svc.RANK["manager"]:
+        raise HTTPException(404, "这条分享不存在、已过期或已经停止分享")
     if not role:
         raise HTTPException(403, "你没有权限查看这条分享，请联系分享人邀请你")
     return share, role
@@ -121,6 +134,8 @@ def _summary(share: ConversationShare, role: str = "") -> dict:
         "role": role,
         "created_at": share.created_at.isoformat() if share.created_at else "",
         "updated_at": share.updated_at.isoformat() if share.updated_at else "",
+        "expires_at": svc._aware(share.expires_at).isoformat() if share.expires_at else None,
+        "expired": svc.expired(share),
     }
 
 
@@ -169,9 +184,12 @@ def RANK_OF(role: str) -> int:  # noqa: N802 —— 读起来像个常量表
 @router.get("/status")
 async def status(device: Device = Depends(require_device), session: AsyncSession = Depends(get_session)):
     on, outside = await svc.allowed(session, device)
+    files_on, limit = await svc.attachment_limits(session, device)
     return {
         "allowed": on,
         "outside_allowed": outside,
+        "attachments_allowed": files_on,
+        "attachment_mb": limit // 1024 // 1024,
         "me": {"key": svc.person_key(device), "name": svc.display_name(device), "department": device.department or ""},
     }
 
@@ -218,6 +236,7 @@ async def create(body: ShareIn, device: Device = Depends(require_device), sessio
         messages=messages, message_count=len(messages), scope="invited",
         allow_outside=bool(body.settings.allow_outside), outside_managers_only=body.settings.outside_managers_only is not False,
         member_admin=body.settings.member_admin or "manager",
+        expires_at=svc.expiry_from_days(body.expiry_days),
     )
     session.add(share)
     await session.flush()
@@ -232,8 +251,11 @@ async def create(body: ShareIn, device: Device = Depends(require_device), sessio
     for m in body.members[:100]:
         await _add_member(session, share, "owner", device, m)
     await svc.audit(session, device, share, "create",
-                    f"分享了 {share.message_count} 条消息，范围 {share.scope}，协作者 {len(body.members)} 个")
+                    f"分享了 {share.message_count} 条消息，范围 {share.scope}，协作者 {len(body.members)} 个"
+                    + (f"，{body.expiry_days} 天后过期" if body.expiry_days else ""))
     await session.commit()
+    if body.members:
+        config_events.bump()  # 被邀请的人的员工端重新拉通知，消息中心马上出现「X 分享了对话给你」
     return {**_summary(share, "owner"), "members": await _members(session, share), "settings": _settings(share)}
 
 
@@ -256,7 +278,7 @@ async def inbox(device: Device = Depends(require_device), session: AsyncSession 
     out = []
     for share_id in ids:
         share = await session.get(ConversationShare, share_id)
-        if share is None or share.revoked or share.owner_person == me:
+        if share is None or share.revoked or svc.expired(share) or share.owner_person == me:
             continue
         role = await svc.role_of(session, share, device)
         if role:
@@ -277,6 +299,7 @@ async def open_share(share_id: str, device: Device = Depends(require_device), se
         "messages": share.messages,
         "settings": _settings(share),
         "members": await _members(session, share) if svc.can_see_members(share, role) else None,
+        "files": await _files(session, share),
         # 只告诉分享人自己：来自他电脑上哪个对话（「更新内容」用）
         **({"conversation_id": share.conversation_id} if role == "owner" else {}),
     }
@@ -307,9 +330,17 @@ async def patch(share_id: str, body: PatchIn, device: Device = Depends(require_d
             raise HTTPException(400, "分享人没有设置部门，不能按部门分享")
         share.scope = body.scope
         changes.append(f"范围 {share.scope}")
+    if body.expiry_days is not None:
+        try:
+            share.expires_at = svc.expiry_from_days(body.expiry_days)
+        except svc.ShareError as e:
+            raise _fail(e) from e
+        changes.append(f"有效期 {body.expiry_days} 天" if body.expiry_days else "有效期改成一直有效")
     if changes:
         await svc.audit(session, device, share, "settings", "；".join(changes))
         await session.commit()
+        if body.expiry_days is not None:
+            config_events.bump()  # 过期 / 延期：协作者的通知跟着出现或消失
     return {**_summary(share, role), "settings": _settings(share)}
 
 
@@ -327,8 +358,12 @@ async def replace_content(share_id: str, body: ContentIn, device: Device = Depen
     share.message_count = len(share.messages)
     if body.title.strip():
         share.title = body.title.strip()[:200]
+    share.content_updated_at = svc.datetime.now(svc.timezone.utc)
+    # 协作者的「分享给你」通知重新变成未读，标题写「更新了」
+    await session.execute(delete(NoticeRead).where(NoticeRead.notice_id == svc.notice_id(share.id)))
     await svc.audit(session, device, share, "update", f"内容换成 {share.message_count} 条消息")
     await session.commit()
+    config_events.bump()
     return _summary(share, role)
 
 
@@ -340,6 +375,7 @@ async def add_member(share_id: str, body: MemberIn, device: Device = Depends(req
     row = await _add_member(session, share, role, device, body)
     await svc.audit(session, device, share, "members", f"添加 / 修改协作者 {row.display}（{row.role}）")
     await session.commit()
+    config_events.bump()
     return await _members(session, share)
 
 
@@ -365,8 +401,133 @@ async def revoke(share_id: str, device: Device = Depends(require_device), sessio
     if svc.RANK[role] < svc.RANK["manager"]:
         raise HTTPException(403, "只有可管理的人能停止分享")
     share.revoked = True
+    # 附件跟着删掉：停止分享后谁都下载不了，没必要再占服务器
+    for f in (await session.scalars(select(ShareFile).where(ShareFile.share_id == share.id))).all():
+        (_files_dir() / f.id).unlink(missing_ok=True)
+        await session.delete(f)
     await svc.audit(session, device, share, "revoke", "停止分享")
     await session.commit()
+    config_events.bump()
+
+
+# ---------- 附件（第二期） ----------
+
+
+def _files_dir() -> Path:
+    path = Path(get_settings().data_dir) / "share_files"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+async def _files(session: AsyncSession, share: ConversationShare) -> list[dict]:
+    rows = (await session.scalars(select(ShareFile).where(ShareFile.share_id == share.id).order_by(ShareFile.created_at))).all()
+    return [{"id": f.id, "name": f.name, "mime": f.mime, "size": f.size} for f in rows]
+
+
+@router.post("/{share_id}/files", status_code=201)
+async def upload_file(share_id: str, file: UploadFile = File(...), device: Device = Depends(require_device),
+                      session: AsyncSession = Depends(get_session)):
+    """分享人给这条分享加一个附件。IT 打开 share_attachments 才行；类型按文件头 + 扩展名白名单，大小按 share_attachment_mb。"""
+    share, role = await _load(session, share_id, device)
+    if role != "owner":
+        raise HTTPException(403, "只有分享人能添加附件")
+    on, limit = await svc.attachment_limits(session, device)
+    if not on:
+        raise HTTPException(403, "IT 没有开放分享附件")
+    existing = (await session.scalars(select(ShareFile).where(ShareFile.share_id == share.id))).all()
+    if len(existing) >= svc.MAX_FILES:
+        raise HTTPException(413, f"一条分享最多带 {svc.MAX_FILES} 个附件")
+    name = Path((file.filename or "").replace("\\", "/")).name.strip()[:200] or "附件"
+    head = await file.read(512)
+    mime = svc.sniff_attachment(name, head)
+    if mime is None:
+        raise HTTPException(415, f"「{name}」不能随分享发出：只收 Word、Excel、PPT、PDF、图片和文本文件")
+    total_left = limit * svc.TOTAL_FILES_FACTOR - sum(f.size for f in existing)
+    file_id = secrets.token_hex(16)
+    path = _files_dir() / file_id
+    size = len(head)
+    try:
+        with path.open("wb") as out:
+            out.write(head)
+            while chunk := await file.read(1024 * 1024):
+                size += len(chunk)
+                if size > limit:
+                    raise HTTPException(413, f"「{name}」太大：单个附件最大 {limit // 1024 // 1024} MB")
+                if size > total_left:
+                    raise HTTPException(413, "这条分享的附件加起来太大了")
+                out.write(chunk)
+    except BaseException:
+        path.unlink(missing_ok=True)
+        raise
+    session.add(ShareFile(id=file_id, share_id=share.id, name=name, mime=mime, size=size))
+    await svc.audit(session, device, share, "file", f"添加附件 {name}（{size} 字节）")
+    await session.commit()
+    return {"id": file_id, "name": name, "mime": mime, "size": size}
+
+
+@router.delete("/{share_id}/files/{file_id}", status_code=204)
+async def delete_file(share_id: str, file_id: str, device: Device = Depends(require_device),
+                      session: AsyncSession = Depends(get_session)):
+    share, role = await _load(session, share_id, device)
+    if role != "owner":
+        raise HTTPException(403, "只有分享人能删除附件")
+    row = await session.get(ShareFile, file_id)
+    if row is None or row.share_id != share.id:
+        raise HTTPException(404, "没有这个附件")
+    (_files_dir() / row.id).unlink(missing_ok=True)
+    await session.delete(row)
+    await svc.audit(session, device, share, "file", f"删除附件 {row.name}")
+    await session.commit()
+
+
+@router.get("/{share_id}/files/{file_id}")
+async def download_file(share_id: str, file_id: str, device: Device = Depends(require_device),
+                        session: AsyncSession = Depends(get_session)):
+    """能看这条分享的人才能下载；按附件下载（不在浏览器里直接打开），不让对方猜类型。"""
+    share, role = await _load(session, share_id, device)
+    row = await session.get(ShareFile, file_id)
+    path = _files_dir() / file_id
+    if row is None or row.share_id != share.id or not path.is_file():
+        raise HTTPException(404, "没有这个附件")
+    if role != "owner":
+        await svc.audit(session, device, share, "download", f"{svc.display_name(device)} 下载附件 {row.name}")
+        await session.commit()
+    return FileResponse(path, media_type=row.mime, filename=row.name,
+                        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"})
+
+
+# ---------- 手机端查看（第二期）：手机继承绑定那台电脑的员工身份，规则和电脑上一样 ----------
+
+mobile_router = APIRouter(prefix="/api/v1/mobile/shares", tags=["shares"])
+
+
+async def _mobile_device(authorization: str | None = Header(default=None), session: AsyncSession = Depends(get_session)) -> Device:
+    from .mobile import require_mobile  # 避免循环导入
+
+    _, device = await require_mobile(authorization, session)
+    return device
+
+
+@mobile_router.get("")
+async def mobile_inbox(device: Device = Depends(_mobile_device), session: AsyncSession = Depends(get_session)):
+    """分享给我的（被点名邀请的、所在部门被邀请的）。手机上只能看，不能分享、不能管理。"""
+    return await inbox(device, session)
+
+
+@mobile_router.get("/{share_id}")
+async def mobile_open(share_id: str, device: Device = Depends(_mobile_device), session: AsyncSession = Depends(get_session)):
+    detail = await open_share(share_id, device, session)
+    # 手机只读：名单、权限设置、来源对话都不给
+    detail.pop("members", None)
+    detail.pop("conversation_id", None)
+    detail.pop("settings", None)
+    return detail
+
+
+@mobile_router.get("/{share_id}/files/{file_id}")
+async def mobile_download(share_id: str, file_id: str, device: Device = Depends(_mobile_device),
+                          session: AsyncSession = Depends(get_session)):
+    return await download_file(share_id, file_id, device, session)
 
 
 @landing_router.get("/s/{share_id}", response_class=HTMLResponse)

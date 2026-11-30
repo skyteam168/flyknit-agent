@@ -114,6 +114,17 @@ SETTINGS: tuple[Setting, ...] = (
         risk="打开后，分享的对话可以设成全公司可看，或者邀请其他部门的人和部门。关着时只能分享给本部门。默认关闭。",
     ),
     Setting(
+        key="share_attachments", kind="bool", default=False, locked=True,
+        title="分享对话可以带附件",
+        risk="打开后，分享对话时可以把消息里的附件（文档、表格、图片、PDF）一起上传到服务器给同事下载。"
+             "只收常见办公文件和图片，程序、脚本、网页一律不收；单个文件大小见下一项。默认关闭。",
+    ),
+    Setting(
+        key="share_attachment_mb", kind="int", default=20, locked=True, minimum=1, maximum=200,
+        title="分享附件单个文件上限（MB）",
+        risk="调大之后，员工能把更大的文件随对话分享出去，服务器占用也更多。",
+    ),
+    Setting(
         key="delete_protection", kind="bool", default=True, locked=True,
         title="删除保护（回收站）",
         risk="关闭后 AI 删除的文件直接永久删除，不进回收站，无法恢复。",

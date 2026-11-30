@@ -42,6 +42,25 @@ public sealed class ShareFeatureTests : IDisposable
             Calls.Add((method, path, body is null ? "" : JsonSerializer.Serialize(body)));
             return Task.FromResult(Reply(path));
         }
+
+        public List<(string Path, string Name, byte[] Bytes)> Uploads { get; } = new();
+        public Func<string, ShareResponse> UploadReply { get; set; } = _ => new(201, null, "");
+        public byte[] DownloadBytes { get; set; } = "附件内容"u8.ToArray();
+
+        public Task<ShareResponse> UploadShareFileAsync(string path, string fileName, Stream content, CancellationToken ct)
+        {
+            using var ms = new MemoryStream();
+            content.CopyTo(ms);
+            Uploads.Add((path, fileName, ms.ToArray()));
+            return Task.FromResult(UploadReply(fileName));
+        }
+
+        public async Task<ShareResponse> DownloadShareFileAsync(string path, Stream destination, CancellationToken ct)
+        {
+            Calls.Add((HttpMethod.Get, path, ""));
+            await destination.WriteAsync(DownloadBytes, ct);
+            return new(200, null, "");
+        }
     }
 
     private static BridgeArgs Args(object o) => new(JsonSerializer.SerializeToElement(o));
@@ -77,6 +96,55 @@ public sealed class ShareFeatureTests : IDisposable
         Assert.Equal("department", doc.RootElement.GetProperty("scope").GetString());
         // 界面拿到完整链接
         Assert.Equal("http://fk.local:8000/s/AbCdEfGhIjKlMnOpQrStUv", r!.GetType().GetProperty("link")!.GetValue(r));
+    }
+
+    [Fact]
+    public async Task AttachmentsOfTickedMessagesAreUploadedMissingOnesAreSkipped()
+    {
+        var conv = _store.Create(ConversationMode.Agent, "考勤");
+        var report = Path.Combine(_dir, "考勤.xlsx");
+        File.WriteAllText(report, "xlsx");
+        var ask = ChatMessage.User("看看这个", new[]
+        {
+            new Attachment { FileName = "考勤.xlsx", LocalPath = report },
+            new Attachment { FileName = "旧.pdf", LocalPath = Path.Combine(_dir, "已经删了.pdf") },
+        });
+        var other = ChatMessage.User("这个不选", new[] { new Attachment { FileName = "不选.png", LocalPath = report } });
+        _store.AddMessages(conv.Id, new[] { ask, other, ChatMessage.Assistant("好的") });
+        _server.UploadReply = name => name == "考勤.xlsx" ? new(201, null, "") : new(415, null, "不收");
+
+        var r = await _feature.HandleAsync("share.create", Args(new { conversationId = conv.Id, messageIds = new[] { ask.Id }, attach = true, expiryDays = 7 }), default);
+        var upload = _server.Uploads.Single();
+        Assert.Equal("api/v1/shares/AbCdEfGhIjKlMnOpQrStUv/files", upload.Path);
+        Assert.Equal("考勤.xlsx", upload.Name);
+        var files = (ShareFeature.FileUploadResult)r!.GetType().GetProperty("files")!.GetValue(r)!;
+        Assert.Equal(new[] { "考勤.xlsx" }, files.Uploaded);
+        Assert.Contains(files.Skipped, x => x.Name == "旧.pdf" && x.Reason.Contains("不在"));
+        Assert.Contains("\"expiry_days\":7", _server.Calls[0].Body);
+
+        // 不勾「带附件」就一个都不传
+        _server.Uploads.Clear();
+        await _feature.HandleAsync("share.create", Args(new { conversationId = conv.Id }), default);
+        Assert.Empty(_server.Uploads);
+    }
+
+    [Fact]
+    public async Task DownloadsLandInTheDownloadFolderWithASafeName()
+    {
+        _feature.DownloadDir = () => Path.Combine(_dir, "downloads");
+        var r = await _feature.HandleAsync("share.download", Args(new { id = "AbCdEfGhIjKlMnOpQrStUv", fileId = new string('a', 32), name = "..\\..\\Windows\\evil:name.xlsx" }), default);
+        var path = (string)r!.GetType().GetProperty("path")!.GetValue(r)!;
+        Assert.Equal(Path.Combine(_dir, "downloads"), Path.GetDirectoryName(path));
+        Assert.Equal("evil_name.xlsx", Path.GetFileName(path));
+        Assert.Equal("附件内容", File.ReadAllText(path));
+        // 重名不覆盖
+        var again = await _feature.HandleAsync("share.download", Args(new { id = "AbCdEfGhIjKlMnOpQrStUv", fileId = new string('a', 32), name = "evil_name.xlsx" }), default);
+        Assert.Equal("evil_name (2).xlsx", Path.GetFileName((string)again!.GetType().GetProperty("path")!.GetValue(again)!));
+        // 附件编号不对不发请求
+        var calls = _server.Calls.Count;
+        await _feature.HandleAsync("share.download", Args(new { id = "AbCdEfGhIjKlMnOpQrStUv", fileId = "../x", name = "a" }), default);
+        await _feature.HandleAsync("share.deleteFile", Args(new { id = "AbCdEfGhIjKlMnOpQrStUv", fileId = "../x" }), default);
+        Assert.Equal(calls, _server.Calls.Count);
     }
 
     [Fact]

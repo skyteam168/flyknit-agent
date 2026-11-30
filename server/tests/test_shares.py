@@ -195,3 +195,173 @@ async def test_directory_finds_people_by_name_and_departments(client):
     found = (await client.get("/api/v1/shares/directory?q=wang", headers=owner)).json()
     assert [p["key"] for p in found["people"]] == ["flyknit\\wang"]
     assert {d["key"] for d in (await client.get("/api/v1/shares/directory?q=研发", headers=owner)).json()["departments"]} == {"研发部"}
+
+
+# ---------- 第二期：分享变通知、到期、附件 ----------
+
+from datetime import datetime, timedelta, timezone  # noqa: E402
+
+from app import db  # noqa: E402
+from app.models import ConversationShare  # noqa: E402
+
+
+async def notices(client, headers):
+    return (await client.get("/api/v1/client/notices", headers=headers)).json()
+
+
+async def test_invited_people_and_departments_get_a_notice_that_follows_the_share(client):
+    owner, colleague, other = await setup(client)
+    await security(client, conversation_share=True)
+    zhao = await pc(client, "PC-D", "zhao", "研发部")
+    li = await me(client, colleague)
+    await security(client, conversation_share=True, share_outside_department=True)
+    share = (await client.post("/api/v1/shares", headers=owner, json={
+        "title": "AI 平台对比", "messages": MSGS, "settings": {"allow_outside": True},
+        "members": [{"kind": "person", "key": li["key"]}, {"kind": "department", "key": "研发部"}]})).json()
+    nid = f"share-{share['id']}"
+
+    got = await notices(client, colleague)
+    item = next(n for n in got["items"] if n["id"] == nid)
+    assert item["kind"] == "share" and item["share"]["id"] == share["id"] and item["read"] is False
+    assert "zhang" in item["title"] and "AI 平台对比" in item["title"]
+    assert got["unread"] >= 1
+    # 部门被邀请：部门里的人都收到；分享人自己不收
+    assert any(n["id"] == nid for n in (await notices(client, zhao))["items"])
+    assert any(n["id"] == nid for n in (await notices(client, other))["items"])
+    assert not any(n["id"] == nid for n in (await notices(client, owner))["items"])
+
+    # 点开 = 标已读；详情里有说明，不含对话内容
+    detail = (await client.get(f"/api/v1/client/notices/{nid}", headers=colleague)).json()
+    assert "对比结果" not in detail["body_html"]
+    assert (await client.post(f"/api/v1/client/notices/{nid}/read", headers=colleague)).status_code == 204
+    assert next(n for n in (await notices(client, colleague))["items"] if n["id"] == nid)["read"] is True
+
+    # 分享人更新了内容：又变成未读，标题写「更新了」
+    await client.put(f"/api/v1/shares/{share['id']}/content", headers=owner, json={"messages": MSGS[:1]})
+    item = next(n for n in (await notices(client, colleague))["items"] if n["id"] == nid)
+    assert item["read"] is False and item["share"]["updated"] is True and "更新了" in item["title"]
+
+    # 停止分享：通知消失，也读不到详情
+    await client.delete(f"/api/v1/shares/{share['id']}", headers=owner)
+    assert not any(n["id"] == nid for n in (await notices(client, colleague))["items"])
+    assert (await client.get(f"/api/v1/client/notices/{nid}", headers=colleague)).status_code == 404
+    # 别人的通知编号标不了已读
+    assert (await client.post(f"/api/v1/client/notices/share-xxxxxxxxxxxxxxxxxxxxxx/read", headers=colleague)).status_code == 404
+
+
+async def test_expired_shares_close_for_readers_but_managers_can_extend(client):
+    owner, colleague, _ = await setup(client)
+    await security(client, conversation_share=True)
+    li = await me(client, colleague)
+    share = (await client.post("/api/v1/shares", headers=owner, json={
+        "messages": MSGS, "expiry_days": 7, "members": [{"kind": "person", "key": li["key"]}]})).json()
+    assert share["expires_at"] and share["expired"] is False
+    assert (await client.post("/api/v1/shares", headers=owner, json={"messages": MSGS, "expiry_days": 400})).status_code == 422
+
+    async with db.get_sessionmaker()() as s:
+        (await s.get(ConversationShare, share["id"])).expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+        await s.commit()
+    assert (await client.get(f"/api/v1/shares/{share['id']}", headers=colleague)).status_code == 404
+    assert (await client.get("/api/v1/shares/inbox", headers=colleague)).json() == []
+    assert not any(n["kind"] == "share" for n in (await notices(client, colleague))["items"])
+    # 分享人还能打开、延期
+    mine = (await client.get(f"/api/v1/shares/{share['id']}", headers=owner)).json()
+    assert mine["expired"] is True
+    r = await client.patch(f"/api/v1/shares/{share['id']}", headers=owner, json={"expiry_days": 0})
+    assert r.status_code == 200 and r.json()["expires_at"] is None
+    assert (await client.get(f"/api/v1/shares/{share['id']}", headers=colleague)).status_code == 200
+
+
+def _xlsx() -> bytes:
+    import io
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("[Content_Types].xml", "<Types/>")
+    return buf.getvalue()
+
+
+async def test_attachments_need_it_and_only_office_files_and_images_within_size(client):
+    owner, colleague, other = await setup(client)
+    await security(client, conversation_share=True)
+    li = await me(client, colleague)
+    share = (await client.post("/api/v1/shares", headers=owner, json={
+        "messages": MSGS, "members": [{"kind": "person", "key": li["key"]}]})).json()
+    url = f"/api/v1/shares/{share['id']}/files"
+    content = _xlsx()  # zip 里带时间，只生成一次，下载回来才能逐字节比
+    xlsx = ("考勤.xlsx", content, "application/octet-stream")
+
+    # IT 没开附件
+    assert (await client.post(url, headers=owner, files={"file": xlsx})).status_code == 403
+    await security(client, conversation_share=True, share_attachments=True, share_attachment_mb=1)
+
+    # 只有分享人能加
+    assert (await client.post(url, headers=colleague, files={"file": xlsx})).status_code == 403
+    r = await client.post(url, headers=owner, files={"file": xlsx})
+    assert r.status_code == 201, r.text
+    file = r.json()
+    assert file["mime"].endswith("spreadsheetml.sheet")
+
+    # 程序、脚本、网页、改了扩展名的、宏文件都不收
+    for name, data in [("setup.exe", b"MZ\x90\x00" + b"0" * 100), ("run.bat", b"@echo off\r\ndel *"),
+                       ("page.html", b"<script>alert(1)</script>"), ("logo.svg", b"<svg onload=alert(1)>"),
+                       ("photo.png", b"MZ\x90\x00 really an exe"), ("macro.xlsm", _xlsx()),
+                       ("data.txt", b"bin\x00ary")]:
+        assert (await client.post(url, headers=owner, files={"file": (name, data, "image/png")})).status_code == 415, name
+    # 文本、图片照收
+    assert (await client.post(url, headers=owner, files={"file": ("说明.md", "# 标题\n内容".encode(), "text/plain")})).status_code == 201
+    assert (await client.post(url, headers=owner, files={"file": ("a.png", b"\x89PNG\r\n\x1a\n" + b"0" * 64, "image/png")})).status_code == 201
+    # 太大
+    big = ("big.pdf", b"%PDF-1.7\n" + b"0" * (1024 * 1024 + 10), "application/pdf")
+    assert (await client.post(url, headers=owner, files={"file": big})).status_code == 413
+
+    # 能看的人才能下载；按附件下载，不让浏览器猜类型
+    detail = (await client.get(f"/api/v1/shares/{share['id']}", headers=colleague)).json()
+    assert [f["name"] for f in detail["files"]] == ["考勤.xlsx", "说明.md", "a.png"]
+    d = await client.get(f"{url}/{file['id']}", headers=colleague)
+    assert d.status_code == 200 and d.content == content
+    assert d.headers["x-content-type-options"] == "nosniff" and "attachment" in d.headers["content-disposition"]
+    assert (await client.get(f"{url}/{file['id']}", headers=other)).status_code == 403
+
+    # 停止分享：附件一起删掉
+    await client.delete(f"/api/v1/shares/{share['id']}", headers=owner)
+    from app.config import get_settings
+    from pathlib import Path
+
+    assert not (Path(get_settings().data_dir) / "share_files" / file["id"]).exists()
+
+
+async def test_phones_bound_to_an_invited_pc_can_read_but_not_manage(client):
+    owner, colleague, other = await setup(client)
+    await security(client, conversation_share=True, share_attachments=True)
+    li = await me(client, colleague)
+    share = (await client.post("/api/v1/shares", headers=owner, json={
+        "title": "AI 平台对比", "messages": MSGS, "members": [{"kind": "person", "key": li["key"], "role": "manager"}]})).json()
+    content = _xlsx()
+    file = (await client.post(f"/api/v1/shares/{share['id']}/files", headers=owner,
+                              files={"file": ("考勤.xlsx", content, "application/octet-stream")})).json()
+
+    async def phone(pc_headers):
+        code = (await client.post("/api/v1/client/mobile/pair-code", headers=pc_headers)).json()["code"]
+        r = await client.post("/api/v1/mobile/pair", json={"code": code, "name": "PDA", "app_version": "0.1.0"})
+        assert r.status_code == 200, r.text
+        return {"Authorization": f"Bearer {r.json()['token']}"}
+
+    r = await client.put("/api/v1/admin/mobile", headers=ADMIN, json={"enabled": True})
+    assert r.status_code == 200, r.text
+    li_phone = await phone(colleague)
+    wang_phone = await phone(other)
+
+    assert [s["id"] for s in (await client.get("/api/v1/mobile/shares", headers=li_phone)).json()] == [share["id"]]
+    got = (await client.get(f"/api/v1/mobile/shares/{share['id']}", headers=li_phone)).json()
+    assert got["messages"][1]["content"] == "这是对比结果……" and got["files"][0]["name"] == "考勤.xlsx"
+    assert "members" not in got and "settings" not in got  # 手机只读，名单和设置不给
+    d = await client.get(f"/api/v1/mobile/shares/{share['id']}/files/{file['id']}", headers=li_phone)
+    assert d.status_code == 200 and d.content == content
+    # 没被邀请的人的手机看不了；电脑的令牌不能当手机令牌用
+    assert (await client.get(f"/api/v1/mobile/shares/{share['id']}", headers=wang_phone)).status_code == 403
+    assert (await client.get("/api/v1/mobile/shares", headers=colleague)).status_code == 401
+    # 手机端总开关关掉就都不行
+    await client.put("/api/v1/admin/mobile", headers=ADMIN, json={"enabled": False})
+    assert (await client.get("/api/v1/mobile/shares", headers=li_phone)).status_code == 403

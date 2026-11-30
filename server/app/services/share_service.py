@@ -160,3 +160,120 @@ async def audit(session: AsyncSession, device: Device, share: ConversationShare,
         summary=f"[{share.id}]「{share.title}」{summary}"[:2000], actor="share",
     ))
     log.info("分享 %s share=%s device=%s %s", action, share.id, device.id, summary)
+
+
+# ---------- 第二期：到期、通知、附件 ----------
+
+from datetime import datetime, timedelta, timezone  # noqa: E402
+
+MAX_EXPIRY_DAYS = 365
+#: 一条分享里附件总大小上限：单个上限的 5 倍
+TOTAL_FILES_FACTOR = 5
+MAX_FILES = 20
+
+
+def _aware(dt: datetime | None) -> datetime | None:
+    if dt is None:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def expired(share: ConversationShare, now: datetime | None = None) -> bool:
+    end = _aware(share.expires_at)
+    return bool(end and end <= (now or datetime.now(timezone.utc)))
+
+
+def expiry_from_days(days: int) -> datetime | None:
+    """0 = 一直有效；1～365 天。"""
+    if days <= 0:
+        return None
+    if days > MAX_EXPIRY_DAYS:
+        raise ShareError(400, f"有效期最长 {MAX_EXPIRY_DAYS} 天")
+    return datetime.now(timezone.utc) + timedelta(days=days)
+
+
+NOTICE_PREFIX = "share-"
+
+
+def notice_id(share_id: str) -> str:
+    return NOTICE_PREFIX + share_id
+
+
+async def notices_for(session: AsyncSession, device: Device) -> list[dict[str, Any]]:
+    """
+    消息中心里的「X 分享了对话给你」：我被点名邀请的、我所在部门被邀请的（全公司 / 本部门范围的不发，那是「拿到链接就能看」）。
+    不另存通知表：按分享和协作者现算，停止分享、过期、IT 关掉、把我移除了就自然消失。
+    """
+    me = person_key(device)
+    my_dept = dept_key(device.department)
+    rows = (await session.scalars(select(ShareMember))).all()
+    picked: dict[str, ShareMember] = {}
+    for m in rows:
+        hit = (m.kind == "person" and m.member_key == me) or (m.kind == "department" and my_dept and dept_key(m.member_key) == my_dept)
+        if hit and (m.share_id not in picked or m.created_at < picked[m.share_id].created_at):
+            picked[m.share_id] = m
+    out = []
+    for share_id, member in picked.items():
+        share = await session.get(ConversationShare, share_id)
+        if share is None or share.revoked or expired(share) or share.owner_person == me:
+            continue
+        owner_device = await session.get(Device, share.owner_device_id) if share.owner_device_id else None
+        if not (await allowed(session, owner_device))[0]:
+            continue
+        added = _aware(member.created_at)
+        updated = _aware(share.content_updated_at)
+        is_update = bool(updated and added and updated > added)
+        out.append({"share": share, "member": member, "updated": is_update,
+                    "at": updated if is_update else added})
+    return out
+
+
+# 附件：只收常见办公文件和图片。按文件头认类型，扩展名也要对得上；程序、脚本、网页（html / svg）一律不收
+_SIGNATURES: list[tuple[bytes, str, tuple[str, ...]]] = [
+    (b"\x89PNG\r\n\x1a\n", "image/png", ("png",)),
+    (b"\xff\xd8\xff", "image/jpeg", ("jpg", "jpeg")),
+    (b"GIF87a", "image/gif", ("gif",)),
+    (b"GIF89a", "image/gif", ("gif",)),
+    (b"%PDF-", "application/pdf", ("pdf",)),
+    # docx / xlsx / pptx 都是 zip；宏文件（docm / xlsm）不收
+    (b"PK\x03\x04", "application/zip", ("docx", "xlsx", "pptx")),
+    # 老版本 doc / xls / ppt
+    (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", "application/x-ole-storage", ("doc", "xls", "ppt")),
+]
+_TEXT_EXT = ("txt", "csv", "md", "log", "json")
+_OOXML = {
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+}
+_OLE = {"doc": "application/msword", "xls": "application/vnd.ms-excel", "ppt": "application/vnd.ms-powerpoint"}
+
+
+def sniff_attachment(name: str, head: bytes) -> str | None:
+    """能收就返回 MIME，不能收返回 None。"""
+    ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+    if head.startswith(b"RIFF") and head[8:12] == b"WEBP" and ext == "webp":
+        return "image/webp"
+    for magic, mime, exts in _SIGNATURES:
+        if head.startswith(magic):
+            if ext not in exts:
+                return None
+            return _OOXML.get(ext) or _OLE.get(ext) or mime
+    if ext in _TEXT_EXT:
+        if b"\x00" in head:
+            return None
+        try:
+            head.decode("utf-8")
+        except UnicodeDecodeError as e:
+            # 头部刚好切在多字节字符中间不算错
+            if e.start < len(head) - 4:
+                return None
+        return "text/csv" if ext == "csv" else "text/markdown" if ext == "md" else "application/json" if ext == "json" else "text/plain"
+    return None
+
+
+async def attachment_limits(session: AsyncSession, device: Device | None) -> tuple[bool, int]:
+    """（能不能带附件，单个文件上限字节数）"""
+    eff = await _effective(session, device)
+    on = bool(eff["conversation_share"]["value"]) and bool(eff["share_attachments"]["value"])
+    return on, int(eff["share_attachment_mb"]["value"]) * 1024 * 1024

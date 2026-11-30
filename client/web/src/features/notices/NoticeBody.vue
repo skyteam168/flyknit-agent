@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ExternalLink } from '@lucide/vue'
-import { kindMeta } from './meta'
+import { kindMeta, noticeTitle } from './meta'
 import { sanitizeNoticeHtml } from './sanitize'
 import type { Notice } from '../../types'
 
@@ -25,7 +25,7 @@ const action = computed(() => (props.notice.action_label && /^https?:\/\//i.test
       <span v-if="notice.important" class="imp">{{ t('ui.notices.important') }}</span>
       <span class="date">{{ date }}</span>
     </div>
-    <h1>{{ notice.title }}</h1>
+    <h1>{{ noticeTitle(notice, t) }}</h1>
     <p v-if="expires" class="expires">{{ t('ui.notices.expires', { time: expires }) }}</p>
     <div v-if="loading && !notice.body_html" class="loading">{{ t('ui.notices.loading') }}</div>
     <!-- eslint-disable-next-line vue/no-v-html -- 已经过服务端和 sanitizeNoticeHtml 两道白名单清洗 -->

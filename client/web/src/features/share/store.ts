@@ -9,7 +9,7 @@
  */
 import { reactive } from 'vue'
 import { bridge } from '../../bridge'
-import { openConversation, refreshList, registerFeature, state, toast } from '../../store'
+import { openConversation, openPath, refreshList, registerFeature, state, toast } from '../../store'
 import { i18n } from '../../i18n'
 import type { HostEvent } from '../../types'
 
@@ -41,6 +41,16 @@ export interface ShareSummary {
   role: ShareRole | ''
   created_at: string
   updated_at: string
+  /** 到期时间（空 = 一直有效）；过期后只有分享人和可管理的人还能打开 */
+  expires_at?: string | null
+  expired?: boolean
+}
+
+export interface ShareFile {
+  id: string
+  name: string
+  mime: string
+  size: number
 }
 
 export interface ShareDetail extends ShareSummary {
@@ -49,6 +59,13 @@ export interface ShareDetail extends ShareSummary {
   members: ShareMember[] | null
   /** 只有分享人打开时才有：来自本机哪个对话（「更新内容」用） */
   conversation_id?: string
+  files?: ShareFile[]
+}
+
+/** 附件上传结果（宿主 ShareFeature.FileUploadResult） */
+interface FileUploadResult {
+  uploaded: string[]
+  skipped: { name: string; reason: string }[]
 }
 
 export interface DirectoryEntry {
@@ -82,6 +99,8 @@ export const share = reactive({
   loaded: false,
   allowed: false,
   outsideAllowed: false,
+  attachmentsAllowed: false,
+  attachmentMb: 0,
   me: null as { key: string; name: string; department: string } | null,
   /** 勾选要分享的消息 */
   picking: null as { conversationId: string; preselect: string | null; shareId: string | null } | null,
@@ -103,10 +122,18 @@ export async function call<T>(method: string, params: Record<string, unknown> = 
 }
 
 export async function loadShareStatus() {
-  const r = await call<{ allowed: boolean; outside_allowed: boolean; me: { key: string; name: string; department: string } }>('status')
+  const r = await call<{
+    allowed: boolean
+    outside_allowed: boolean
+    attachments_allowed?: boolean
+    attachment_mb?: number
+    me: { key: string; name: string; department: string }
+  }>('status')
   share.loaded = true
   share.allowed = !!r.ok && !!r.data?.allowed
   share.outsideAllowed = !!r.ok && !!r.data?.outside_allowed
+  share.attachmentsAllowed = !!r.ok && !!r.data?.attachments_allowed
+  share.attachmentMb = r.data?.attachment_mb ?? 0
   share.me = r.data?.me ?? null
   if (r.ok) void loadInbox()
 }
@@ -142,24 +169,43 @@ export function startShare(conversationId: string, preselect: string | null = nu
 
 const t = (key: string, args?: Record<string, unknown>) => i18n.global.t(key, args ?? {})
 
-export async function createShare(conversationId: string, title: string, messageIds: string[]): Promise<boolean> {
-  const r = await call<ShareSummary>('create', { conversationId, title, messageIds, scope: 'invited' })
+export interface ShareOptions {
+  expiryDays: number
+  attach: boolean
+}
+
+/** 附件有没传上去的：说一声是哪几个、为什么 */
+function reportFiles(files: FileUploadResult | undefined) {
+  if (files?.skipped.length) {
+    toast(t('ui.share.filesSkipped', { list: files.skipped.map((f) => `${f.name}（${f.reason}）`).join('；') }))
+  }
+}
+
+export async function createShare(conversationId: string, title: string, messageIds: string[], opts: ShareOptions): Promise<boolean> {
+  const r = await call<ShareSummary>('create', {
+    conversationId, title, messageIds, scope: 'invited',
+    expiryDays: opts.expiryDays, attach: opts.attach && share.attachmentsAllowed, attachmentMb: share.attachmentMb,
+  }) as Reply<ShareSummary> & { files?: FileUploadResult }
   if (!r.ok || !r.data) {
     toast(r.message || t('ui.share.failed'))
     return false
   }
+  reportFiles(r.files)
   share.picking = null
   share.managing = { id: r.data.id, link: r.link ?? '' }
   void loadMine()
   return true
 }
 
-export async function replaceContent(id: string, conversationId: string, title: string, messageIds: string[]) {
-  const r = await call<ShareSummary>('content', { id, conversationId, title, messageIds })
+export async function replaceContent(id: string, conversationId: string, title: string, messageIds: string[], attach = false) {
+  const r = await call<ShareSummary>('content', {
+    id, conversationId, title, messageIds, attach: attach && share.attachmentsAllowed, attachmentMb: share.attachmentMb,
+  }) as Reply<ShareSummary> & { files?: FileUploadResult }
   if (!r.ok) {
     toast(r.message || t('ui.share.failed'))
     return false
   }
+  reportFiles(r.files)
   share.picking = null
   toast(t('ui.share.updated'))
   void loadMine()
@@ -201,6 +247,24 @@ export async function copyToTask(id: string) {
   await refreshList()
   await openConversation(r.conversationId)
   toast(t('ui.share.copied'))
+}
+
+/** 下载附件到「下载\FlyknitBuddy 分享附件」，下好了在资源管理器里定位（不直接运行别人发来的文件） */
+export async function downloadFile(id: string, file: ShareFile) {
+  const r = await bridge.share<{ ok: boolean; path?: string; message?: string }>('download', { id, fileId: file.id, name: file.name })
+    .catch((e) => ({ ok: false, message: String(e) }) as { ok: boolean; path?: string; message?: string })
+  if (!r.ok || !r.path) {
+    toast(r.message || t('ui.share.failed'))
+    return
+  }
+  toast(t('ui.share.downloaded', { name: file.name }))
+  await openPath(r.path)
+}
+
+export function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
 }
 
 export async function copyLink(link: string) {
