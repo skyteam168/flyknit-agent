@@ -2,7 +2,7 @@
 /** 选择要分享的消息（参照截图「选择对话」）：默认整段勾上，可以取消几条；只列员工说的话和 AI 的回答 */
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Loader2, Paperclip, X } from '@lucide/vue'
+import { ImageIcon, Loader2, Paperclip, X } from '@lucide/vue'
 import { state } from '../../store'
 import { renderMarkdown } from '../../markdown'
 import { createShare, replaceContent, share } from './store'
@@ -29,6 +29,11 @@ function toggle(id: string) {
   if (next.has(id)) next.delete(id)
   else next.add(id)
   picked.value = next
+}
+/** 分享图片：勾选的消息排成一张长图（只在本机生成） */
+function makeImage() {
+  const ids = items.value.filter((m) => picked.value.has(m.id)).map((m) => m.id)
+  if (ids.length) share.poster = { conversationId: p.value.conversationId, ids }
 }
 function toggleAll() {
   picked.value = allOn.value ? new Set() : new Set(items.value.map((m) => m.id))
@@ -76,6 +81,9 @@ async function go() {
           </select>
         </label>
         <button type="button" class="btn" @click="share.picking = null">{{ t('ui.share.cancel') }}</button>
+        <button v-if="!p.shareId" type="button" class="btn" :disabled="!picked.size" @click="makeImage">
+          <ImageIcon :size="14" /> {{ t('ui.share.makeImage') }}
+        </button>
         <button type="button" class="btn primary" :disabled="!picked.size || busy" @click="go">
           <Loader2 v-if="busy" :size="14" class="spin" />
           {{ p.shareId ? t('ui.share.updateContent') : t('ui.share.makeLink') }}

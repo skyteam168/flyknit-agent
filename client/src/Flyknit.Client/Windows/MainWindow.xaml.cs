@@ -925,6 +925,69 @@ public partial class MainWindow : Window, IWindowActions
         return dialog.ShowDialog(this) == true ? dialog.FileName : null;
     }
 
+    /// <summary>
+    /// 分享图片：用 DevTools 协议把界面临时撑到（宽，高）、按倍率截下左上角这一块，截完马上恢复。
+    /// 界面在截图前把要截的长图放到左上角、盖住别的东西（features/share/SharePoster）。
+    /// </summary>
+    public async Task<byte[]?> CapturePageAsync(int width, int height, double scale)
+    {
+        if (Web.CoreWebView2 is not { } core)
+        {
+            return null;
+        }
+        var metrics = System.Text.Json.JsonSerializer.Serialize(new { width, height, deviceScaleFactor = scale, mobile = false });
+        try
+        {
+            await core.CallDevToolsProtocolMethodAsync("Emulation.setDeviceMetricsOverride", metrics);
+            var shot = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                format = "png",
+                clip = new { x = 0, y = 0, width, height, scale = 1 },
+            });
+            var json = await core.CallDevToolsProtocolMethodAsync("Page.captureScreenshot", shot);
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            return Convert.FromBase64String(doc.RootElement.GetProperty("data").GetString() ?? "");
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            Log.Warn("生成分享图片失败", ex);
+            return null;
+        }
+        finally
+        {
+            try
+            {
+                await core.CallDevToolsProtocolMethodAsync("Emulation.clearDeviceMetricsOverride", "{}");
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                Log.Warn("恢复界面尺寸失败", ex);
+            }
+        }
+    }
+
+    /// <summary>把 PNG 放进剪贴板（粘到微信、钉钉、Word 里就是图片）。</summary>
+    public bool CopyPng(byte[] png)
+    {
+        try
+        {
+            using var stream = new MemoryStream(png);
+            var image = new System.Windows.Media.Imaging.BitmapImage();
+            image.BeginInit();
+            image.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+            image.StreamSource = stream;
+            image.EndInit();
+            image.Freeze();
+            Clipboard.SetImage(image);
+            return true;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            Log.Warn("复制分享图片失败", ex);
+            return false;
+        }
+    }
+
     [DllImport("user32.dll")]
     private static extern bool FlashWindow(IntPtr hwnd, bool invert);
 }

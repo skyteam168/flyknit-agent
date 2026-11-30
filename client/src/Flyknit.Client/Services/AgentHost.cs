@@ -91,6 +91,9 @@ public sealed partial class AgentHost : IDisposable
     /// <summary>换电脑的迁移包（Core/Migration）：导出 / 导入对话、项目、定时任务。安全中心 data_migration 默认关。</summary>
     public Flyknit.Core.Migration.MigrationFeature Migration { get; }
 
+    /// <summary>分享对话（Core/Sharing，docs/conversation-share.md）：链接、附件、分享图片。</summary>
+    public Flyknit.Core.Sharing.ShareFeature Shares { get; }
+
     /// <summary>AI 专用文件夹（员工标的、IT 允许时里面的普通操作不再逐个确认）。</summary>
     public Flyknit.Core.Security.TrustedFolderFeature TrustedFolders { get; }
 
@@ -479,8 +482,9 @@ public sealed partial class AgentHost : IDisposable
             WriteRun = WriteTerminalRun,
             ResizeRun = ResizeTerminalRun,
         };
+        Shares = new Flyknit.Core.Sharing.ShareFeature(Server, Store);
         BridgeModules = new Flyknit.Core.Hosting.BridgeModuleRegistry().Register(Teams).Register(Notices).Register(Code).Register(UserTerminals).Register(Projects).Register(SourceControl).Register(Lsp).Register(TrustedFolders).Register(Migration)
-            .Register(new Flyknit.Core.Sharing.ShareFeature(Server, Store));
+            .Register(Shares);
         _configTimer = new Timer(_ => _ = RefreshConfigAsync(), null, Timeout.Infinite, Timeout.Infinite);
     }
 

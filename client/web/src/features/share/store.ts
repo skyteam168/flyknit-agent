@@ -106,6 +106,8 @@ export const share = reactive({
   picking: null as { conversationId: string; preselect: string | null; shareId: string | null } | null,
   /** 分享弹窗（刚建好的，或者从「我分享的」里点开管理） */
   managing: null as { id: string; link: string } | null,
+  /** 分享图片（第三期）：勾选的消息排成长图预览，保存 / 复制 */
+  poster: null as { conversationId: string; ids: string[] } | null,
   /** 只读查看 */
   viewing: null as { id: string; loading: boolean; error: string; data: ShareDetail | null; link: string } | null,
   mine: [] as ShareSummary[],

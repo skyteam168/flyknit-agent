@@ -2156,6 +2156,14 @@ export function createMockHost(): HostTransport {
         if (x) x.members = x.members.filter((m: MockShare) => m.id !== p.memberId)
         return shareOk(x?.members ?? [])
       }
+      case 'share.image': {
+        // 真宿主用 DevTools 协议截长图（MainWindow.CapturePageAsync）；开发预览里如果挂了 __fkCapture（Playwright 用）就照样截一次
+        const h = Number(p.height ?? 0)
+        if (h > 16000) return { ok: false, tooLong: true, message: '' }
+        const hook = (window as unknown as { __fkCapture?: (w: number, h: number, s: number) => Promise<void> }).__fkCapture
+        if (hook) await hook(Number(p.width), h, h * 2 <= 16000 ? 2 : 1)
+        return p.action === 'copy' ? { ok: true, copied: true } : { ok: true, path: `C:\\Users\\nguyen.van.a\\Pictures\\${p.title}.png` }
+      }
       case 'share.download':
         return { ok: true, path: `C:\\Users\\nguyen.van.a\\Downloads\\FlyknitBuddy 分享附件\\${p.name}` }
       case 'share.deleteFile': {

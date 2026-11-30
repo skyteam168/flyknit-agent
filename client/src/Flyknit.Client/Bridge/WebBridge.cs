@@ -79,6 +79,10 @@ public sealed class WebBridge : IHostEvents, IConfirmationHandler, IBatchConfirm
         // 迁移包：保存到哪、选哪个文件
         _host.Migration.PickSaveFile = name => _window.PickSaveFile(name, "FlyknitBuddy 迁移包|*.fkmig");
         _host.Migration.PickOpenFile = () => _window.PickFiles("FlyknitBuddy 迁移包|*.fkmig").FirstOrDefault();
+        // 分享图片：截界面上的长图、保存到哪、复制到剪贴板
+        _host.Shares.CapturePage = _window.CapturePageAsync;
+        _host.Shares.PickSaveImage = name => _window.PickSaveFile(name, "PNG 图片 (*.png)|*.png");
+        _host.Shares.CopyImage = _window.CopyPng;
         _host.Scheduler.Changed += () => Post(new { type = "schedules.changed" });
         _host.Library.Changed += () => Post(new { type = "library.changed" });
         // 任务开始 / 结束 / 换了一步 / 暂停：任务中心跟着刷新（界面只在任务中心打开时才去取）

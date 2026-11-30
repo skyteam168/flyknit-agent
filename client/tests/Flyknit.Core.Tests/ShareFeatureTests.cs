@@ -147,6 +147,42 @@ public sealed class ShareFeatureTests : IDisposable
         Assert.Equal(calls, _server.Calls.Count);
     }
 
+    private static readonly byte[] Png = { 0x89, (byte)'P', (byte)'N', (byte)'G', 13, 10, 26, 10, 1, 2, 3 };
+
+    [Fact]
+    public async Task ImagesAreCapturedAtTheRightScaleAndSavedOrCopied()
+    {
+        var captured = new List<(int W, int H, double Scale)>();
+        _feature.CapturePage = (w, h, scale) => { captured.Add((w, h, scale)); return Task.FromResult<byte[]?>(Png); };
+        var target = Path.Combine(_dir, "out.png");
+        string? suggested = null;
+        _feature.PickSaveImage = name => { suggested = name; return target; };
+        byte[]? clip = null;
+        _feature.CopyImage = bytes => { clip = bytes; return true; };
+
+        var saved = await _feature.HandleAsync("share.image", Args(new { width = 750, height = 2400, action = "save", title = "考勤/汇总:3月" }), default);
+        Assert.Equal(target, saved!.GetType().GetProperty("path")!.GetValue(saved));
+        Assert.Equal(Png, File.ReadAllBytes(target));
+        Assert.StartsWith("考勤_汇总_3月-", suggested); // 文件名里不能有 / 和 :
+        Assert.Equal((750, 2400, 2.0), captured[0]);   // 短的出 2 倍
+
+        await _feature.HandleAsync("share.image", Args(new { width = 750, height = 12000, action = "copy" }), default);
+        Assert.Equal(1.0, captured[1].Scale);          // 长的出 1 倍
+        Assert.Equal(Png, clip);
+
+        // 太长：不截，让员工少选几条
+        var tooLong = await _feature.HandleAsync("share.image", Args(new { width = 750, height = 20000 }), default);
+        Assert.True((bool)tooLong!.GetType().GetProperty("tooLong")!.GetValue(tooLong)!);
+        // 尺寸不对、截出来不是 PNG：不保存
+        var bad = await _feature.HandleAsync("share.image", Args(new { width = 50, height = 2400 }), default);
+        Assert.False((bool)bad!.GetType().GetProperty("ok")!.GetValue(bad)!);
+        _feature.CapturePage = (_, _, _) => Task.FromResult<byte[]?>("not a png"u8.ToArray());
+        File.Delete(target);
+        await _feature.HandleAsync("share.image", Args(new { width = 750, height = 2400, action = "save" }), default);
+        Assert.False(File.Exists(target));
+        Assert.Equal(2, captured.Count);
+    }
+
     [Fact]
     public void OnlyTheTickedMessagesAreTaken()
     {
