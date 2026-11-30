@@ -1675,7 +1675,7 @@ export interface TeamRunView {
 }
 
 /** 消息通知（docs/notices.md）。正文只在详情里有，已经过服务端和界面两道清洗 */
-export type NoticeKind = 'upgrade' | 'feature' | 'maintenance' | 'security' | 'policy' | 'event' | 'tip' | 'general' | 'report'
+export type NoticeKind = 'upgrade' | 'feature' | 'maintenance' | 'security' | 'policy' | 'event' | 'tip' | 'general' | 'report' | 'share'
 export interface Notice {
   id: string
   kind: NoticeKind
@@ -1688,6 +1688,8 @@ export interface Notice {
   expire_at: string | null
   read: boolean
   body_html: string
+  /** kind=share：同事分享给我的对话（features/share）。标题按界面语言拼，点了打开分享 */
+  share?: { id: string; owner: string; title: string; updated: boolean; messages: number } | null
 }
 export interface NoticeList {
   items: Notice[]

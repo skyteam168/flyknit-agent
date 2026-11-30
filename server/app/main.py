@@ -181,6 +181,7 @@ app.include_router(departments.router)
 app.include_router(commands.client_router)
 app.include_router(shares.router)
 app.include_router(shares.landing_router)
+app.include_router(shares.mobile_router)
 
 
 @app.exception_handler(Exception)

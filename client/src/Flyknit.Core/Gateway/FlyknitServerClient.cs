@@ -881,37 +881,83 @@ public sealed class FlyknitServerClient : IChatGateway, IEmbeddingGateway, Flykn
                 req.Content = JsonContent.Create(body);
             }
             using var resp = await SendAsync(req, ct);
-            var text = await resp.Content.ReadAsStringAsync(ct);
-            JsonElement? json = null;
-            if (!string.IsNullOrWhiteSpace(text))
-            {
-                try
-                {
-                    json = JsonDocument.Parse(text).RootElement.Clone();
-                }
-                catch (JsonException)
-                {
-                    // 不是 JSON（反向代理的错误页之类）：只看状态码
-                }
-            }
-            var status = (int)resp.StatusCode;
-            if (resp.IsSuccessStatusCode)
-            {
-                return new(status, json, "");
-            }
-            var detail = json is { ValueKind: JsonValueKind.Object } o && o.TryGetProperty("detail", out var d) && d.ValueKind == JsonValueKind.String
-                ? d.GetString() ?? ""
-                : "";
-            if (detail.Length == 0)
-            {
-                detail = resp.StatusCode == System.Net.HttpStatusCode.NotFound ? "服务器还不支持分享对话，请联系 IT 升级服务端" : $"服务器返回 {status}";
-            }
-            return new(status, null, detail);
+            return await ToShareResponse(resp, ct);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or GatewayException)
         {
             return new(0, null, ex is GatewayException ? ex.Message : "连不上服务器：" + ex.Message);
         }
+    }
+
+    /// <summary>分享附件上传（multipart）。不抛异常，出错带回服务端的说明。</summary>
+    public async Task<Flyknit.Core.Sharing.ShareResponse> UploadShareFileAsync(string path, string fileName, Stream content, CancellationToken ct)
+    {
+        try
+        {
+            using var req = Authorized(HttpMethod.Post, path);
+            using var form = new MultipartFormDataContent();
+            var part = new StreamContent(content);
+            part.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+            form.Add(part, "file", fileName);
+            req.Content = form;
+            // 附件可能几十 MB：给足时间
+            using var resp = await SendAsync(req, HttpCompletionOption.ResponseContentRead, TimeSpan.FromMinutes(10), ct);
+            return await ToShareResponse(resp, ct);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or GatewayException or IOException)
+        {
+            return new(0, null, ex is GatewayException ? ex.Message : "上传失败：" + ex.Message);
+        }
+    }
+
+    /// <summary>下载分享附件，边下边写进 destination。</summary>
+    public async Task<Flyknit.Core.Sharing.ShareResponse> DownloadShareFileAsync(string path, Stream destination, CancellationToken ct)
+    {
+        try
+        {
+            using var req = Authorized(HttpMethod.Get, path);
+            using var resp = await SendAsync(req, HttpCompletionOption.ResponseHeadersRead, RequestTimeout, ct);
+            if (!resp.IsSuccessStatusCode)
+            {
+                return await ToShareResponse(resp, ct);
+            }
+            await resp.Content.CopyToAsync(destination, ct);
+            return new((int)resp.StatusCode, null, "");
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or GatewayException or IOException)
+        {
+            return new(0, null, ex is GatewayException ? ex.Message : "下载失败：" + ex.Message);
+        }
+    }
+
+    private static async Task<Flyknit.Core.Sharing.ShareResponse> ToShareResponse(HttpResponseMessage resp, CancellationToken ct)
+    {
+        var text = await resp.Content.ReadAsStringAsync(ct);
+        JsonElement? json = null;
+        if (!string.IsNullOrWhiteSpace(text))
+        {
+            try
+            {
+                json = JsonDocument.Parse(text).RootElement.Clone();
+            }
+            catch (JsonException)
+            {
+                // 不是 JSON（反向代理的错误页之类）：只看状态码
+            }
+        }
+        var status = (int)resp.StatusCode;
+        if (resp.IsSuccessStatusCode)
+        {
+            return new(status, json, "");
+        }
+        var detail = json is { ValueKind: JsonValueKind.Object } o && o.TryGetProperty("detail", out var d) && d.ValueKind == JsonValueKind.String
+            ? d.GetString() ?? ""
+            : "";
+        if (detail.Length == 0)
+        {
+            detail = resp.StatusCode == System.Net.HttpStatusCode.NotFound ? "服务器还不支持这个功能，请联系 IT 升级服务端" : $"服务器返回 {status}";
+        }
+        return new(status, null, detail);
     }
 
     public async Task<Flyknit.Core.Notices.NoticeList?> GetNoticesAsync(CancellationToken ct)

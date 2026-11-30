@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ArrowLeft, BellOff, CheckCheck, ChevronRight, X } from '@lucide/vue'
 import NoticeBody from './NoticeBody.vue'
-import { kindMeta } from './meta'
+import { kindMeta, noticeSummary, noticeTitle } from './meta'
 import { closeNotices, markAllRead, markRead, notices, openNotice } from './store'
 import type { Notice } from '../../types'
 
@@ -95,12 +95,12 @@ function act(n: Notice) {
           <span class="text">
             <span class="line1">
               <i v-if="!n.read" class="dot" :aria-label="t('ui.notices.unreadMark')" />
-              <strong>{{ n.title }}</strong>
+              <strong>{{ noticeTitle(n, t) }}</strong>
               <small class="kind">{{ t(`ui.notices.kind.${n.kind}`) }}</small>
               <small v-if="g.key === 'pinned'" class="when">{{ dayOf(n) }}</small>
               <small v-else class="when">{{ timeOf(n) }}</small>
             </span>
-            <span class="summary">{{ n.summary }}</span>
+            <span class="summary">{{ noticeSummary(n, t) }}</span>
           </span>
           <button type="button" class="btn sm go" @click.stop="act(n)">
             {{ hasAction(n) ? n.action_label : t('ui.notices.view') }}

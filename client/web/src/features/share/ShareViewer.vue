@@ -2,9 +2,9 @@
 /** 打开别人分享来的对话：只读；可以复制到自己的任务接着问，可管理的人能打开「管理分享」 */
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Copy, CopyPlus, Eye, Loader2, Settings2, X } from '@lucide/vue'
+import { Copy, CopyPlus, Download, Eye, FileText, Loader2, Settings2, X } from '@lucide/vue'
 import { renderMarkdown } from '../../markdown'
-import { copyLink, copyToTask, share } from './store'
+import { copyLink, copyToTask, downloadFile, formatSize, share } from './store'
 
 const { t } = useI18n()
 const v = computed(() => share.viewing!)
@@ -39,6 +39,17 @@ function manage() {
           <!-- eslint-disable-next-line vue/no-v-html -->
           <div class="md" v-html="renderMarkdown(m.content)" />
         </div>
+        <section v-if="v.data.files?.length" class="files">
+          <h3>{{ t('ui.share.files', { n: v.data.files.length }) }}</h3>
+          <button v-for="f in v.data.files" :key="f.id" type="button" class="file" :title="t('ui.share.download')" @click="downloadFile(v.id, f)">
+            <FileText :size="16" />
+            <span class="fname">{{ f.name }}</span>
+            <small>{{ formatSize(f.size) }}</small>
+            <Download :size="14" />
+          </button>
+          <p class="hint">{{ t('ui.share.downloadHint') }}</p>
+        </section>
+        <p v-if="v.data.expires_at" class="foot">{{ t('ui.share.expiresAt') }} {{ when(v.data.expires_at) }}</p>
         <p class="foot">{{ t('ui.share.copyHint') }}</p>
       </div>
     </section>
@@ -153,6 +164,48 @@ h2 {
   padding-left: 12px;
   border-left: 3px solid var(--line-strong);
   color: var(--ink-soft);
+}
+.files {
+  margin: 18px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.files h3 {
+  margin: 0 0 8px;
+  font-size: var(--t-sm);
+  font-weight: 600;
+}
+.file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 520px;
+  margin: 0 0 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+  color: var(--ink);
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+.file:hover {
+  border-color: var(--indigo);
+  color: var(--indigo);
+}
+.fname {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.file small,
+.hint {
+  color: var(--ink-faint);
+  font-size: var(--t-xs);
 }
 .foot {
   margin: 12px 0 0;

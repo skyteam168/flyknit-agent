@@ -19,6 +19,14 @@
 		{
 			"path": "pages/visual/visual",
 			"style": { "navigationStyle": "custom" }
+		},
+		{
+			"path": "pages/shares/shares",
+			"style": { "navigationStyle": "custom" }
+		},
+		{
+			"path": "pages/shares/view",
+			"style": { "navigationStyle": "custom" }
 		}
 	],
 	"globalStyle": {

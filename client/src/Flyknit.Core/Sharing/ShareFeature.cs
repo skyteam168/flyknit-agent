@@ -19,6 +19,12 @@ public interface IShareServer
     string ServerUrl { get; }
 
     Task<ShareResponse> SendShareAsync(HttpMethod method, string path, object? body, CancellationToken ct);
+
+    /// <summary>上传一个附件（multipart，字段名 file）。</summary>
+    Task<ShareResponse> UploadShareFileAsync(string path, string fileName, Stream content, CancellationToken ct);
+
+    /// <summary>下载一个附件，写进 destination。</summary>
+    Task<ShareResponse> DownloadShareFileAsync(string path, Stream destination, CancellationToken ct);
 }
 
 /// <summary>
@@ -49,8 +55,12 @@ public sealed class ShareFeature : IBridgeModule
     {
         "share.status", "share.directory", "share.create", "share.mine", "share.inbox", "share.open",
         "share.patch", "share.content", "share.addMember", "share.removeMember", "share.revoke",
-        "share.copyToTask", "share.parseLink",
+        "share.copyToTask", "share.parseLink", "share.download", "share.deleteFile",
     };
+
+    /// <summary>下载的附件放哪（宿主可改）。默认「下载\FlyknitBuddy 分享附件」。</summary>
+    public Func<string> DownloadDir { get; set; } = () => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "FlyknitBuddy 分享附件");
 
     /// <summary>从链接里认出分享编号：flyknit://share/&lt;id&gt; 或 https://服务器/s/&lt;id&gt;。认不出返回 null。</summary>
     public static string? ParseLink(string? text)
@@ -108,7 +118,7 @@ public sealed class ShareFeature : IBridgeModule
                 {
                     return Fail("没有选中要分享的消息");
                 }
-                var result = await Call(HttpMethod.Post, "", new
+                var created = await _server.SendShareAsync(HttpMethod.Post, "api/v1/shares", new
                 {
                     conversation_id = args.Str("conversationId"),
                     title = args.Str("title"),
@@ -116,8 +126,16 @@ public sealed class ShareFeature : IBridgeModule
                     scope = args.OptStr("scope") ?? "invited",
                     members = args.Get<List<JsonElement>>("members") ?? new(),
                     settings = (object?)args.Get<Dictionary<string, JsonElement>>("settings") ?? new { },
+                    expiry_days = Math.Max(0, args.Int("expiryDays") ?? 0),
                 }, ct);
-                return result;
+                if (!created.Ok || created.Body is not { } body || !body.TryGetProperty("id", out var idProp) || idProp.GetString() is not { } newId)
+                {
+                    return new { ok = false, status = created.Status, message = created.Error };
+                }
+                var files = args.Bool("attach")
+                    ? await UploadFiles(newId, args.Str("conversationId"), args.StrList("messageIds"), args.Int("attachmentMb") ?? 0, Array.Empty<string>(), ct)
+                    : new FileUploadResult();
+                return new { ok = true, data = body, link = LinkFor(newId), files };
             }
         }
         // 下面这些都针对一条分享：编号先认一遍，免得拼出奇怪的路径
@@ -133,7 +151,12 @@ public sealed class ShareFeature : IBridgeModule
             {
                 scope = args.OptStr("scope"),
                 settings = args.Get<Dictionary<string, JsonElement>>("settings"),
+                expiry_days = args.Int("expiryDays"),
             }, ct),
+            "share.download" => await Download(id, args.Str("fileId"), args.Str("name"), ct),
+            "share.deleteFile" => FileIdPattern.IsMatch(args.Str("fileId"))
+                ? await Call(HttpMethod.Delete, $"{id}/files/{args.Str("fileId")}", null, ct)
+                : Fail("没有这个附件"),
             "share.content" => await Content(id, args, ct),
             "share.addMember" => await Call(HttpMethod.Post, $"{id}/members", new
             {
@@ -157,7 +180,153 @@ public sealed class ShareFeature : IBridgeModule
         {
             return Fail("没有选中要分享的消息");
         }
-        return await Call(HttpMethod.Put, $"{id}/content", new { title = args.Str("title"), messages }, ct);
+        var r = await _server.SendShareAsync(HttpMethod.Put, $"api/v1/shares/{id}/content", new { title = args.Str("title"), messages }, ct);
+        if (!r.Ok)
+        {
+            return new { ok = false, status = r.Status, message = r.Error };
+        }
+        // 带附件：已经在分享里的（同名）不重复传
+        var files = new FileUploadResult();
+        if (args.Bool("attach"))
+        {
+            var opened = await _server.SendShareAsync(HttpMethod.Get, $"api/v1/shares/{id}", null, ct);
+            var have = opened.Body is { } b && b.TryGetProperty("files", out var list) && list.ValueKind == JsonValueKind.Array
+                ? list.EnumerateArray().Select(f => f.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "").ToArray()
+                : Array.Empty<string>();
+            files = await UploadFiles(id, args.Str("conversationId"), args.StrList("messageIds"), args.Int("attachmentMb") ?? 0, have, ct);
+        }
+        return new { ok = true, data = r.Body, files };
+    }
+
+    private static readonly Regex FileIdPattern = new("^[0-9a-f]{32}$", RegexOptions.Compiled);
+
+    /// <summary>附件上传结果：传上去的、没传的（和原因）。</summary>
+    public sealed class FileUploadResult
+    {
+        public List<string> Uploaded { get; } = new();
+        public List<SkippedFile> Skipped { get; } = new();
+    }
+
+    public sealed record SkippedFile(string Name, string Reason);
+
+    /// <summary>勾选的消息里的附件（本机还在的），去掉重复。</summary>
+    public List<Attachment> CollectFiles(string conversationId, IReadOnlyCollection<string> messageIds)
+    {
+        if (string.IsNullOrEmpty(conversationId) || _store.Get(conversationId) is null)
+        {
+            return new();
+        }
+        var wanted = messageIds.Count > 0 ? new HashSet<string>(messageIds, StringComparer.Ordinal) : null;
+        return _store.GetMessages(conversationId)
+            .Where(m => m.Role is ChatRole.User or ChatRole.Assistant && (wanted is null || wanted.Contains(m.Id)))
+            .SelectMany(m => m.Attachments)
+            .Where(a => !string.IsNullOrEmpty(a.LocalPath))
+            .GroupBy(a => a.LocalPath, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.First())
+            .ToList();
+    }
+
+    /// <summary>
+    /// 把勾选消息里的附件传上去。能不能带、什么类型、多大都由服务端判断（这里只先按上限挡一下太大的，免得白传）；
+    /// 文件已经不在了、读不了的跳过并说明原因。
+    /// </summary>
+    private async Task<FileUploadResult> UploadFiles(string id, string conversationId, IReadOnlyCollection<string> messageIds, int limitMb,
+        IReadOnlyCollection<string> already, CancellationToken ct)
+    {
+        var result = new FileUploadResult();
+        foreach (var a in CollectFiles(conversationId, messageIds))
+        {
+            var name = string.IsNullOrWhiteSpace(a.FileName) ? Path.GetFileName(a.LocalPath) : a.FileName;
+            if (already.Contains(name, StringComparer.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            if (!File.Exists(a.LocalPath))
+            {
+                result.Skipped.Add(new(name, "文件已经不在这台电脑上了"));
+                continue;
+            }
+            if (limitMb > 0 && new FileInfo(a.LocalPath).Length > limitMb * 1024L * 1024L)
+            {
+                result.Skipped.Add(new(name, $"超过 {limitMb} MB"));
+                continue;
+            }
+            try
+            {
+                await using var stream = File.OpenRead(a.LocalPath);
+                var r = await _server.UploadShareFileAsync($"api/v1/shares/{id}/files", name, stream, ct);
+                if (r.Ok)
+                {
+                    result.Uploaded.Add(name);
+                }
+                else
+                {
+                    result.Skipped.Add(new(name, r.Error));
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                result.Skipped.Add(new(name, "读不了这个文件：" + ex.Message));
+            }
+        }
+        return result;
+    }
+
+    /// <summary>下载附件到「下载\FlyknitBuddy 分享附件」，重名加序号；返回保存的位置。</summary>
+    private async Task<object> Download(string id, string fileId, string name, CancellationToken ct)
+    {
+        if (!FileIdPattern.IsMatch(fileId))
+        {
+            return Fail("没有这个附件");
+        }
+        var dir = DownloadDir();
+        Directory.CreateDirectory(dir);
+        var target = UniquePath(dir, SafeName(name));
+        var temp = target + ".part";
+        try
+        {
+            ShareResponse r;
+            await using (var file = File.Create(temp))
+            {
+                r = await _server.DownloadShareFileAsync($"api/v1/shares/{id}/files/{fileId}", file, ct);
+            }
+            if (!r.Ok)
+            {
+                File.Delete(temp);
+                return new { ok = false, status = r.Status, message = r.Error };
+            }
+            File.Move(temp, target);
+            return new { ok = true, path = target };
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            try { File.Delete(temp); } catch (IOException) { }
+            return Fail("保存不了：" + ex.Message);
+        }
+    }
+
+    /// <summary>文件名来自别人：只留名字本身，去掉路径和 Windows 不允许的字符。</summary>
+    public static string SafeName(string name)
+    {
+        var n = Path.GetFileName((name ?? "").Replace('\\', '/').Split('/').Last()).Trim();
+        foreach (var c in Path.GetInvalidFileNameChars().Concat(new[] { '<', '>', ':', '"', '|', '?', '*' }))
+        {
+            n = n.Replace(c, '_');
+        }
+        n = n.Trim('.', ' ');
+        return n.Length == 0 ? "附件" : n.Length > 120 ? n[^120..] : n;
+    }
+
+    private static string UniquePath(string dir, string name)
+    {
+        var path = Path.Combine(dir, name);
+        var stem = Path.GetFileNameWithoutExtension(name);
+        var ext = Path.GetExtension(name);
+        for (var i = 2; File.Exists(path) || File.Exists(path + ".part"); i++)
+        {
+            path = Path.Combine(dir, $"{stem} ({i}){ext}");
+        }
+        return path;
     }
 
     /// <summary>

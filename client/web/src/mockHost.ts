@@ -392,6 +392,8 @@ export function createMockHost(): HostTransport {
       id, title: 'AI 办公平台选型对比', owner: '杨晓伟', owner_department: '信息部', scope: 'invited', views: 3,
       role: 'reader', created_at: now(), updated_at: now(),
       settings: { allow_outside: false, outside_managers_only: true, member_admin: 'manager' }, members: [],
+      expires_at: new Date(Date.now() + 7 * 86400_000).toISOString(),
+      files: [{ id: 'a'.repeat(32), name: 'AI平台价格对比.xlsx', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', size: 48_213 }],
       messages: [
         { role: 'user', content: '帮我比较几家 AI 办公平台，从价格和功能两方面', at: now() },
         { role: 'assistant', content: '## 对比结论\n\n| 平台 | 定位 | 价格 |\n|---|---|---|\n| 千问办公 | 生产力平台 | 98 元/人/月 |\n| WorkBuddy | 交付 | 198 元/人/月 |\n\n**选型建议**：先分清是「个人提效」还是「团队交付」。', at: now() },
@@ -407,6 +409,7 @@ export function createMockHost(): HostTransport {
   const shareSummary = (x: MockShare) => ({
     id: x.id, title: x.title, owner: x.owner, owner_department: x.owner_department, scope: x.scope,
     message_count: x.messages.length, views: x.views, role: x.role, created_at: x.created_at, updated_at: x.updated_at,
+    expires_at: x.expires_at ?? null, expired: !!x.expires_at && new Date(x.expires_at).getTime() < Date.now(),
   })
   // 真宿主回的是 JSON：这里也给副本，免得界面改到模拟数据本身、不触发刷新
   const shareOk = (data: unknown, id?: string) => ({ ok: true, data: data == null ? data : JSON.parse(JSON.stringify(data)), ...(id ? { link: `http://flyknit.local:8000/s/${id}` } : {}) })
@@ -786,6 +789,12 @@ export function createMockHost(): HostTransport {
     return t.toISOString()
   }
   const mockNotices: Notice[] = [
+    // 同事分享的对话（服务端按分享现算的通知，kind=share）
+    {
+      id: 'share-inboxDemoShare0000000001', kind: 'share', title: '杨晓伟 分享了对话「AI 办公平台选型对比」给你', important: false, read: false,
+      summary: '2 条消息，请查看', action_label: '打开', action_url: '', published_at: daysAgo(0, 9), expire_at: null, body_html: '',
+      share: { id: 'inboxDemoShare0000000001', owner: '杨晓伟', title: 'AI 办公平台选型对比', updated: false, messages: 2 },
+    },
     {
       id: 'nt_sec', kind: 'security', title: '请勿把客户资料发到外部网盘', important: true, read: false,
       summary: '近期发现有同事把客户订单表上传到个人网盘，请立即删除并改用公司资料库。',
@@ -2079,7 +2088,7 @@ export function createMockHost(): HostTransport {
         return { ok: true, message: '', result: entry }
       }
       case 'share.status':
-        return shareOk({ allowed: true, outside_allowed: true, me: { key: 'flyknit\\nguyen.van.a', name: 'nguyen.van.a', department: '质检部' } })
+        return shareOk({ allowed: true, outside_allowed: true, attachments_allowed: true, attachment_mb: 20, me: { key: 'flyknit\\nguyen.van.a', name: 'nguyen.van.a', department: '质检部' } })
       case 'share.parseLink': {
         const m = /(?:flyknit:\/\/share\/|\/s\/)([A-Za-z0-9_-]{16,40})/.exec(String(p.text ?? ''))
         return { id: m ? m[1] : null }
@@ -2102,8 +2111,12 @@ export function createMockHost(): HostTransport {
           role: 'owner', created_at: now(), updated_at: now(), conversation_id: p.conversationId,
           settings: { allow_outside: false, outside_managers_only: true, member_admin: 'manager' }, members: [],
           messages: msgs.map((m) => ({ role: m.role, content: m.content, at: m.createdAt })),
+          expires_at: p.expiryDays ? new Date(Date.now() + p.expiryDays * 86400_000).toISOString() : null,
+          files: p.attach
+            ? msgs.flatMap((m) => m.attachments ?? []).map((a, i) => ({ id: String(i).padStart(32, 'f'), name: a.fileName, mime: 'application/octet-stream', size: a.size ?? 1024 }))
+            : [],
         })
-        return shareOk(shareSummary(mockShares.get(id)!), id)
+        return { ...shareOk(shareSummary(mockShares.get(id)!), id), files: { uploaded: (mockShares.get(id)!.files as MockShare[]).map((f) => f.name), skipped: [] } }
       }
       case 'share.mine':
         return shareOk([...mockShares.values()].filter((x) => x.role === 'owner').map(shareSummary))
@@ -2113,7 +2126,7 @@ export function createMockHost(): HostTransport {
         const x = mockShares.get(String(p.id))
         if (!x) return { ok: false, status: 404, message: '这条分享不存在或已经停止分享' }
         const canSee = x.role === 'owner' || x.role === 'manager' || x.settings.member_admin === 'reader'
-        return shareOk({ ...shareSummary(x), messages: x.messages, settings: x.settings, members: canSee ? x.members : null, ...(x.role === 'owner' ? { conversation_id: x.conversation_id } : {}) }, x.id)
+        return shareOk({ ...shareSummary(x), messages: x.messages, settings: x.settings, files: x.files ?? [], members: canSee ? x.members : null, ...(x.role === 'owner' ? { conversation_id: x.conversation_id } : {}) }, x.id)
       }
       case 'share.patch': {
         const x = mockShares.get(String(p.id))
@@ -2121,6 +2134,7 @@ export function createMockHost(): HostTransport {
         if (p.scope === 'company' && !x.settings.allow_outside) return { ok: false, status: 403, message: '这条分享没有打开「允许分享到部门外」' }
         if (p.scope) x.scope = p.scope
         if (p.settings) Object.assign(x.settings, p.settings)
+        if (typeof p.expiryDays === 'number') x.expires_at = p.expiryDays ? new Date(Date.now() + p.expiryDays * 86400_000).toISOString() : null
         return shareOk({ ...shareSummary(x), settings: x.settings })
       }
       case 'share.content': {
@@ -2141,6 +2155,13 @@ export function createMockHost(): HostTransport {
         const x = mockShares.get(String(p.id))
         if (x) x.members = x.members.filter((m: MockShare) => m.id !== p.memberId)
         return shareOk(x?.members ?? [])
+      }
+      case 'share.download':
+        return { ok: true, path: `C:\\Users\\nguyen.van.a\\Downloads\\FlyknitBuddy 分享附件\\${p.name}` }
+      case 'share.deleteFile': {
+        const x = mockShares.get(String(p.id))
+        if (x) x.files = (x.files ?? []).filter((f: MockShare) => f.id !== p.fileId)
+        return shareOk(null)
       }
       case 'share.revoke':
         mockShares.delete(String(p.id))

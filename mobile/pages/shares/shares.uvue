@@ -1,0 +1,138 @@
+<template>
+	<view class="page" :style="{ backgroundColor: c.sunk, paddingTop: topInset }">
+		<view class="topbar">
+			<view class="back" @click="back">
+				<text class="back-text" :style="{ color: c.ink }">{{ t('common.back') }}</text>
+			</view>
+			<text class="title" :style="{ color: c.ink }">{{ t('share.title') }}</text>
+			<view class="back"></view>
+		</view>
+		<scroll-view direction="vertical" class="body">
+			<text class="hint" :style="{ color: c.inkFaint }">{{ t('share.hint') }}</text>
+			<text v-if="loading" class="empty" :style="{ color: c.inkFaint }">{{ t('share.loading') }}</text>
+			<text v-else-if="error != ''" class="empty" :style="{ color: c.red }">{{ error }}</text>
+			<text v-else-if="items.length == 0" class="empty" :style="{ color: c.inkFaint }">{{ t('share.empty') }}</text>
+			<view v-for="s in items" :key="s.id" class="card" :style="{ backgroundColor: c.cloth }" @click="open(s.id)">
+				<text class="name" :style="{ color: c.ink }">{{ s.title }}</text>
+				<text class="meta" :style="{ color: c.inkFaint }">{{ s.meta }}</text>
+			</view>
+		</scroll-view>
+	</view>
+</template>
+
+<script setup lang="uts">
+	// 同事分享给我的对话（服务端 /api/v1/mobile/shares，docs/conversation-share.md）。手机上只能看，不能分享、不能管理
+	import { computed, ref } from 'vue'
+	import { Palette, syncStatusBar, theme } from '../../common/theme.uts'
+	import { request } from '../../common/api.uts'
+	import { t as _t, tf as _tf } from '../../common/i18n.uts'
+
+	// 模板里不能直接调用 import 的函数（UTS→Kotlin 报 invoke），用本地包装
+	function t(key : string) : string {
+		return _t(key)
+	}
+
+	type ShareRow = { id : string, title : string, meta : string }
+
+	const c = computed<Palette>(() : Palette => theme.c)
+	const topInset = uni.getWindowInfo().statusBarHeight.toString() + 'px'
+	const items = ref<Array<ShareRow>>([])
+	const loading = ref(true)
+	const error = ref('')
+
+	function str(o : UTSJSONObject, key : string) : string {
+		return o.getString(key) ?? ''
+	}
+
+	function num(o : UTSJSONObject, key : string) : number {
+		return o.getNumber(key) ?? 0
+	}
+
+	function load() {
+		loading.value = true
+		error.value = ''
+		request('GET', '/api/v1/mobile/shares', null).then((res) => {
+			loading.value = false
+			if (!res.ok) {
+				error.value = res.error
+				return
+			}
+			const list = [] as Array<ShareRow>
+			if (res.data != null) {
+				const data = res.data as Array<any>
+				data.forEach((raw : any) => {
+					const o = raw as UTSJSONObject
+					const meta = _tf('share.by', str(o, 'owner')) + ' · ' + _tf('share.msgs', num(o, 'message_count').toString())
+					list.push({ id: str(o, 'id'), title: str(o, 'title'), meta: meta } as ShareRow)
+				})
+			}
+			items.value = list
+		})
+	}
+
+	function open(id : string) {
+		uni.navigateTo({ url: '/pages/shares/view?id=' + encodeURIComponent(id) })
+	}
+
+	function back() {
+		uni.navigateBack({})
+	}
+
+	onShow(() => {
+		syncStatusBar()
+		load()
+	})
+</script>
+
+<style>
+	.page {
+		flex: 1;
+	}
+	.topbar {
+		height: 52px;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		padding: 0 8px;
+	}
+	.back {
+		width: 80px;
+		height: 44px;
+		justify-content: center;
+		padding-left: 8px;
+	}
+	.back-text {
+		font-size: 16px;
+	}
+	.title {
+		font-size: 17px;
+		font-weight: bold;
+	}
+	.body {
+		flex: 1;
+		padding: 0 16px;
+	}
+	.hint {
+		font-size: 12px;
+		line-height: 18px;
+		margin: 4px 4px 12px 4px;
+	}
+	.empty {
+		font-size: 14px;
+		text-align: center;
+		margin-top: 48px;
+	}
+	.card {
+		border-radius: 14px;
+		padding: 12px 14px;
+		margin-bottom: 10px;
+	}
+	.name {
+		font-size: 15px;
+		font-weight: bold;
+	}
+	.meta {
+		font-size: 12px;
+		margin-top: 4px;
+	}
+</style>

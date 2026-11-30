@@ -2,7 +2,7 @@
 /** 选择要分享的消息（参照截图「选择对话」）：默认整段勾上，可以取消几条；只列员工说的话和 AI 的回答 */
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Loader2, X } from '@lucide/vue'
+import { Loader2, Paperclip, X } from '@lucide/vue'
 import { state } from '../../store'
 import { renderMarkdown } from '../../markdown'
 import { createShare, replaceContent, share } from './store'
@@ -17,6 +17,12 @@ const items = computed(() =>
 const picked = ref<Set<string>>(new Set(items.value.map((m) => m.id)))
 const allOn = computed(() => items.value.length > 0 && items.value.every((m) => picked.value.has(m.id)))
 const busy = ref(false)
+// 第二期：有效期、带上附件（IT 开了 share_attachments 才有这一项）
+const expiryDays = ref(0)
+const attach = ref(true)
+const attachmentCount = computed(() =>
+  items.value.filter((m) => picked.value.has(m.id)).reduce((n, m) => n + (m.attachments?.length ?? 0), 0),
+)
 
 function toggle(id: string) {
   const next = new Set(picked.value)
@@ -32,8 +38,9 @@ async function go() {
   busy.value = true
   const ids = items.value.filter((m) => picked.value.has(m.id)).map((m) => m.id)
   const title = conv.value?.title || t('ui.share.untitled')
-  if (p.value.shareId) await replaceContent(p.value.shareId, p.value.conversationId, title, ids)
-  else await createShare(p.value.conversationId, title, ids)
+  const withFiles = attach.value && attachmentCount.value > 0
+  if (p.value.shareId) await replaceContent(p.value.shareId, p.value.conversationId, title, ids, withFiles)
+  else await createShare(p.value.conversationId, title, ids, { expiryDays: expiryDays.value, attach: withFiles })
   busy.value = false
 }
 </script>
@@ -59,6 +66,15 @@ async function go() {
       <footer>
         <label class="all"><input type="checkbox" :checked="allOn" @change="toggleAll" /> {{ t('ui.share.selectAll') }}</label>
         <span class="count">{{ t('ui.share.pickedCount', { n: picked.size }) }}</span>
+        <label v-if="share.attachmentsAllowed && attachmentCount" class="opt" :title="t('ui.share.attachHint', { mb: share.attachmentMb })">
+          <input v-model="attach" type="checkbox" /> <Paperclip :size="13" /> {{ t('ui.share.attach', { n: attachmentCount }) }}
+        </label>
+        <label v-if="!p.shareId" class="opt">
+          {{ t('ui.share.expiry') }}
+          <select v-model.number="expiryDays">
+            <option v-for="d in [0, 1, 7, 30, 90]" :key="d" :value="d">{{ d ? t('ui.share.expiryDays', { n: d }) : t('ui.share.expiryNever') }}</option>
+          </select>
+        </label>
         <button type="button" class="btn" @click="share.picking = null">{{ t('ui.share.cancel') }}</button>
         <button type="button" class="btn primary" :disabled="!picked.size || busy" @click="go">
           <Loader2 v-if="busy" :size="14" class="spin" />
@@ -175,6 +191,22 @@ footer {
   align-items: center;
   gap: 6px;
   font-size: var(--t-sm);
+}
+.opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ink-soft);
+  font-size: var(--t-xs);
+}
+.opt select {
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
 }
 .count {
   margin-right: auto;
