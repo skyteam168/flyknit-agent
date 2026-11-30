@@ -382,6 +382,34 @@ export function createMockHost(): HostTransport {
       nextRunAt: null, lastRunAt: null, lastStatus: '', lastSummary: '', lastConversationId: null, runCount: 0,
     },
   ]
+  // 分享对话（share.*）：模拟服务端的分享表
+  type MockShare = Record<string, any>
+  const mockShares = new Map<string, MockShare>()
+  const mockShareId = () => Array.from({ length: 22 }, () => 'abcdefghijkLMNOPQRS0123456789_-'[Math.floor(Math.random() * 31)]).join('')
+  {
+    const id = 'inboxDemoShare0000000001'
+    mockShares.set(id, {
+      id, title: 'AI 办公平台选型对比', owner: '杨晓伟', owner_department: '信息部', scope: 'invited', views: 3,
+      role: 'reader', created_at: now(), updated_at: now(),
+      settings: { allow_outside: false, outside_managers_only: true, member_admin: 'manager' }, members: [],
+      messages: [
+        { role: 'user', content: '帮我比较几家 AI 办公平台，从价格和功能两方面', at: now() },
+        { role: 'assistant', content: '## 对比结论\n\n| 平台 | 定位 | 价格 |\n|---|---|---|\n| 千问办公 | 生产力平台 | 98 元/人/月 |\n| WorkBuddy | 交付 | 198 元/人/月 |\n\n**选型建议**：先分清是「个人提效」还是「团队交付」。', at: now() },
+      ],
+      inbox: true,
+    })
+  }
+  const mockDirectory = [
+    { kind: 'person', key: 'flyknit\\li.na', display: '李娜', department: '质检部', account: 'FLYKNIT\\li.na' },
+    { kind: 'person', key: 'flyknit\\tran.van.b', display: 'Trần Văn B', department: '质检部', account: 'FLYKNIT\\tran.van.b' },
+    { kind: 'person', key: 'flyknit\\wang.qiang', display: '王强', department: '生产部', account: 'FLYKNIT\\wang.qiang' },
+  ]
+  const shareSummary = (x: MockShare) => ({
+    id: x.id, title: x.title, owner: x.owner, owner_department: x.owner_department, scope: x.scope,
+    message_count: x.messages.length, views: x.views, role: x.role, created_at: x.created_at, updated_at: x.updated_at,
+  })
+  // 真宿主回的是 JSON：这里也给副本，免得界面改到模拟数据本身、不触发刷新
+  const shareOk = (data: unknown, id?: string) => ({ ok: true, data: data == null ? data : JSON.parse(JSON.stringify(data)), ...(id ? { link: `http://flyknit.local:8000/s/${id}` } : {}) })
   // AI 专用文件夹（trust.get / trust.set）
   const mockTrusted = new Set<string>()
   // 迁移包（migration.*）
@@ -2049,6 +2077,81 @@ export function createMockHost(): HostTransport {
         const entry = { at: new Date().toISOString(), fromMachine: 'PC-QC-OLD', exportedAt: new Date(Date.now() - 3600_000).toISOString(), file: 'FlyknitBuddy-迁移包.fkmig', conversations: 37, messages: 812, schedules: 3, projects: 2, workspaces: 1, memories: 0, skipped: 4 }
         mockMigrationHistory.unshift(entry)
         return { ok: true, message: '', result: entry }
+      }
+      case 'share.status':
+        return shareOk({ allowed: true, outside_allowed: true, me: { key: 'flyknit\\nguyen.van.a', name: 'nguyen.van.a', department: '质检部' } })
+      case 'share.parseLink': {
+        const m = /(?:flyknit:\/\/share\/|\/s\/)([A-Za-z0-9_-]{16,40})/.exec(String(p.text ?? ''))
+        return { id: m ? m[1] : null }
+      }
+      case 'share.directory': {
+        const q = String(p.q ?? '').toLowerCase()
+        return shareOk({
+          people: mockDirectory.filter((x) => !q || (x.display + x.account + x.department).toLowerCase().includes(q)),
+          departments: ['质检部', '生产部', '信息部'].filter((d) => !q || d.includes(q)).map((d) => ({ kind: 'department', key: d, display: d, department: d })),
+        })
+      }
+      case 'share.create': {
+        const conv = conversations.get(p.conversationId)
+        const ids: string[] = p.messageIds ?? []
+        const msgs = (messages.get(p.conversationId) ?? []).filter((m) => (m.role === 'user' || m.role === 'assistant') && m.content && (!ids.length || ids.includes(m.id)))
+        if (!msgs.length) return { ok: false, message: '没有选中要分享的消息' }
+        const id = mockShareId()
+        mockShares.set(id, {
+          id, title: p.title || conv?.title || '未命名对话', owner: 'nguyen.van.a', owner_department: '质检部', scope: 'invited', views: 0,
+          role: 'owner', created_at: now(), updated_at: now(), conversation_id: p.conversationId,
+          settings: { allow_outside: false, outside_managers_only: true, member_admin: 'manager' }, members: [],
+          messages: msgs.map((m) => ({ role: m.role, content: m.content, at: m.createdAt })),
+        })
+        return shareOk(shareSummary(mockShares.get(id)!), id)
+      }
+      case 'share.mine':
+        return shareOk([...mockShares.values()].filter((x) => x.role === 'owner').map(shareSummary))
+      case 'share.inbox':
+        return shareOk([...mockShares.values()].filter((x) => x.inbox).map(shareSummary))
+      case 'share.open': {
+        const x = mockShares.get(String(p.id))
+        if (!x) return { ok: false, status: 404, message: '这条分享不存在或已经停止分享' }
+        const canSee = x.role === 'owner' || x.role === 'manager' || x.settings.member_admin === 'reader'
+        return shareOk({ ...shareSummary(x), messages: x.messages, settings: x.settings, members: canSee ? x.members : null, ...(x.role === 'owner' ? { conversation_id: x.conversation_id } : {}) }, x.id)
+      }
+      case 'share.patch': {
+        const x = mockShares.get(String(p.id))
+        if (!x) return { ok: false, message: '不存在' }
+        if (p.scope === 'company' && !x.settings.allow_outside) return { ok: false, status: 403, message: '这条分享没有打开「允许分享到部门外」' }
+        if (p.scope) x.scope = p.scope
+        if (p.settings) Object.assign(x.settings, p.settings)
+        return shareOk({ ...shareSummary(x), settings: x.settings })
+      }
+      case 'share.content': {
+        const x = mockShares.get(String(p.id))
+        const ids: string[] = p.messageIds ?? []
+        if (x) x.messages = (messages.get(p.conversationId) ?? []).filter((m) => ids.includes(m.id)).map((m) => ({ role: m.role, content: m.content, at: m.createdAt }))
+        return shareOk(x ? shareSummary(x) : null)
+      }
+      case 'share.addMember': {
+        const x = mockShares.get(String(p.id))
+        if (!x) return { ok: false, message: '不存在' }
+        const found = x.members.find((m: MockShare) => m.kind === p.kind && m.key === p.key)
+        if (found) found.role = p.role
+        else x.members.push({ id: x.members.length + 1, kind: p.kind, key: p.key, role: p.role, display: p.kind === 'person' ? mockDirectory.find((d) => d.key === p.key)?.display ?? p.key : p.key })
+        return shareOk(x.members)
+      }
+      case 'share.removeMember': {
+        const x = mockShares.get(String(p.id))
+        if (x) x.members = x.members.filter((m: MockShare) => m.id !== p.memberId)
+        return shareOk(x?.members ?? [])
+      }
+      case 'share.revoke':
+        mockShares.delete(String(p.id))
+        return shareOk(null)
+      case 'share.copyToTask': {
+        const x = mockShares.get(String(p.id))
+        if (!x) return { ok: false, message: '这条分享不存在或已经停止分享' }
+        const c = { ...[...conversations.values()][0], id: uid(), title: `${x.title}（${x.owner} 分享）`, mode: 'chat' as const, workspace: null, pinned: false, updatedAt: now(), messageCount: x.messages.length }
+        conversations.set(c.id, c)
+        messages.set(c.id, x.messages.map((m: MockShare) => ({ id: uid(), role: m.role, content: m.content, createdAt: now() })))
+        return { ok: true, conversationId: c.id }
       }
       case 'trust.get': {
         const ws = String(p.workspace ?? '')

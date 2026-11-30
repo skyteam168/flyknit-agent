@@ -41,6 +41,8 @@ import { uploadDropped } from './library'
 import CodeWorkspace from './features/code/CodeWorkspace.vue'
 import AgentTabs from './features/code/AgentTabs.vue'
 import ProjectsPage from './features/projects/ProjectsPage.vue'
+import SharesPage from './features/share/SharesPage.vue'
+import ShareLayer from './features/share/ShareLayer.vue'
 import IdeWelcome from './features/code/IdeWelcome.vue'
 import { ide, ideActive, ideWelcome, toggleExplorer } from './features/code/store'
 import IdeStatusBar from './features/code/IdeStatusBar.vue'
@@ -373,6 +375,7 @@ onBeforeUnmount(() => {
         <SchedulesPage v-else-if="state.view === 'schedules'" />
         <!-- 左侧「项目」（features/projects） -->
         <ProjectsPage v-else-if="state.view === 'projects'" />
+        <SharesPage v-else-if="state.view === 'shares'" />
         <div
           v-else-if="inConversation"
           v-show="!(state.rightMax && showRight && !ideActive)"
@@ -426,6 +429,7 @@ onBeforeUnmount(() => {
     <TraceDialog v-if="state.trace" />
     <SettingsDialog v-if="state.settingsOpen" />
     <NoticePopup />
+    <ShareLayer />
     <MemoryDialog v-if="state.memoryOpen" />
     <UsageDialog v-if="state.usageOpen" />
     <CommandInfoDialog v-if="state.commandInfo" />

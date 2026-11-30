@@ -284,7 +284,7 @@ public sealed class ChannelBindCode
 
 /// <summary>与 Flyknit 服务端通信：模型网关、设备注册、配置、审计。</summary>
 public sealed class FlyknitServerClient : IChatGateway, IEmbeddingGateway, Flyknit.Core.Mcp.IMcpRuntimeSource, Flyknit.Core.Experts.Delegation.ISubtaskRegistry,
-    Flyknit.Core.Teams.ITeamService, Flyknit.Core.Notices.INoticeService, Flyknit.Core.Security.IHookClient
+    Flyknit.Core.Teams.ITeamService, Flyknit.Core.Notices.INoticeService, Flyknit.Core.Security.IHookClient, Flyknit.Core.Sharing.IShareServer
 {
     private HttpClient _http;
     private string? _token;
@@ -869,6 +869,50 @@ public sealed class FlyknitServerClient : IChatGateway, IEmbeddingGateway, Flykn
     }
 
     // ---------- 消息通知（docs/notices.md）----------
+
+    /// <summary>分享接口（docs/conversation-share.md）：原样转给服务端，出错时带回服务端的说明。不抛异常。</summary>
+    public async Task<Flyknit.Core.Sharing.ShareResponse> SendShareAsync(HttpMethod method, string path, object? body, CancellationToken ct)
+    {
+        try
+        {
+            using var req = Authorized(method, path);
+            if (body is not null)
+            {
+                req.Content = JsonContent.Create(body);
+            }
+            using var resp = await SendAsync(req, ct);
+            var text = await resp.Content.ReadAsStringAsync(ct);
+            JsonElement? json = null;
+            if (!string.IsNullOrWhiteSpace(text))
+            {
+                try
+                {
+                    json = JsonDocument.Parse(text).RootElement.Clone();
+                }
+                catch (JsonException)
+                {
+                    // 不是 JSON（反向代理的错误页之类）：只看状态码
+                }
+            }
+            var status = (int)resp.StatusCode;
+            if (resp.IsSuccessStatusCode)
+            {
+                return new(status, json, "");
+            }
+            var detail = json is { ValueKind: JsonValueKind.Object } o && o.TryGetProperty("detail", out var d) && d.ValueKind == JsonValueKind.String
+                ? d.GetString() ?? ""
+                : "";
+            if (detail.Length == 0)
+            {
+                detail = resp.StatusCode == System.Net.HttpStatusCode.NotFound ? "服务器还不支持分享对话，请联系 IT 升级服务端" : $"服务器返回 {status}";
+            }
+            return new(status, null, detail);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or GatewayException)
+        {
+            return new(0, null, ex is GatewayException ? ex.Message : "连不上服务器：" + ex.Message);
+        }
+    }
 
     public async Task<Flyknit.Core.Notices.NoticeList?> GetNoticesAsync(CancellationToken ct)
     {

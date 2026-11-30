@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { openProjects } from '../features/projects/store'
+import { share, unseenCount } from '../features/share/store'
 import UpdateBar from './UpdateBar.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -35,6 +36,7 @@ import {
   Search,
   SlidersHorizontal,
   Trash2,
+  Share2,
   Wrench,
   X,
   ListChecks,
@@ -138,6 +140,15 @@ const navItems = computed<Record<NavId, NavItem>>(() => ({
   memory: { icon: Brain, label: t('ui.nav.memory'), on: false, run: () => (state.memoryOpen = true) },
   usage: { icon: ChartColumn, label: t('ui.nav.usage'), on: false, run: () => (state.usageOpen = true) },
   trash: { icon: Trash2, label: t('ui.nav.trash'), on: state.showTrash, run: () => void toggleTrash() },
+  // 分享对话（features/share）：IT 没开就不显示；分享给我的里没打开过的显示个数
+  shares: {
+    icon: Share2,
+    label: t('ui.nav.shares'),
+    on: state.view === 'shares',
+    run: () => (state.view = 'shares'),
+    hidden: !share.allowed && !share.inbox.length,
+    badge: unseenCount() ? { text: unseenCount() } : null,
+  },
 }))
 const mainNav = computed(() => navLayout.main.filter((id) => !navItems.value[id].hidden))
 const moreNav = computed(() => navLayout.more.filter((id) => !navItems.value[id].hidden))

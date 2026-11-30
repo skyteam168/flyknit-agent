@@ -9,10 +9,10 @@ import { reactive } from 'vue'
 
 export type NavId =
   | 'experts' | 'teams' | 'projects' | 'tasks' | 'library' | 'skills' | 'connectors' | 'plugins' | 'schedules'
-  | 'memory' | 'usage' | 'trash'
+  | 'memory' | 'usage' | 'trash' | 'shares'
 
 export const DefaultMain: NavId[] = ['experts', 'teams', 'projects', 'tasks', 'library', 'skills', 'connectors', 'plugins', 'schedules']
-export const DefaultMore: NavId[] = ['memory', 'usage', 'trash']
+export const DefaultMore: NavId[] = ['shares', 'memory', 'usage', 'trash']
 const All = new Set<NavId>([...DefaultMain, ...DefaultMore])
 
 const Key = 'flyknit.nav'

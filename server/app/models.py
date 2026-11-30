@@ -1382,3 +1382,55 @@ class DlpEvent(Base):
     #: {"id_card": 2, "bank_card": 1, ...}
     counts: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+
+class ConversationShare(Base):
+    """
+    分享出去的对话（docs/conversation-share.md）。对话本身只在员工电脑上，分享时员工端把选中的消息传一份快照上来；
+    别人打开看到的是这份快照（只读），不是分享人电脑上的实时对话。
+
+    id 就是链接里的编号：22 位随机串，猜不到。权限全在服务端判断（services/share_service.py）。
+    """
+
+    __tablename__ = "conversation_shares"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    owner_device_id: Mapped[int | None] = mapped_column(ForeignKey("devices.id", ondelete="SET NULL"), nullable=True)
+    #: 分享人（按域账号认人，见 share_service.person_key）
+    owner_person: Mapped[str] = mapped_column(String(300), index=True)
+    owner_name: Mapped[str] = mapped_column(String(200), default="")
+    #: 分享时分享人所在部门：「本部门」范围、「部门外」都按它算
+    owner_department: Mapped[str] = mapped_column(String(200), default="")
+    conversation_id: Mapped[str] = mapped_column(String(64), default="")
+    title: Mapped[str] = mapped_column(String(200), default="")
+    #: [{"role": "user"|"assistant", "content": "...", "at": "..."}]
+    messages: Mapped[list] = mapped_column(JSON, default=list)
+    message_count: Mapped[int] = mapped_column(Integer, default=0)
+    #: invited（只有邀请的人）/ department（分享人部门里拿到链接的人）/ company（全公司拿到链接的人）
+    scope: Mapped[str] = mapped_column(String(20), default="invited")
+    #: 权限设置：允许分享到部门外、只有「可管理」的人能把范围扩大到部门外、谁能看 / 加 / 移除协作者（manager / reader）
+    allow_outside: Mapped[bool] = mapped_column(Boolean, default=False)
+    outside_managers_only: Mapped[bool] = mapped_column(Boolean, default=True)
+    member_admin: Mapped[str] = mapped_column(String(20), default="manager")
+    revoked: Mapped[bool] = mapped_column(Boolean, default=False)
+    views: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class ShareMember(Base):
+    """分享的协作者：一个人（域账号）或一个部门，可阅读（reader）或可管理（manager）。"""
+
+    __tablename__ = "share_members"
+    __table_args__ = (UniqueConstraint("share_id", "kind", "member_key", name="uq_share_member"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    share_id: Mapped[str] = mapped_column(ForeignKey("conversation_shares.id", ondelete="CASCADE"), index=True)
+    #: person / department
+    kind: Mapped[str] = mapped_column(String(20))
+    #: person：share_service.person_key；department：部门名
+    member_key: Mapped[str] = mapped_column(String(300), index=True)
+    display: Mapped[str] = mapped_column(String(200), default="")
+    role: Mapped[str] = mapped_column(String(20), default="reader")
+    added_by: Mapped[str] = mapped_column(String(200), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Activity, Archive, ArrowDown, Brain, Info, Check, ChevronRight, ChevronUp, Clock, FilePen, GitBranch, ListChecks, Copy, Cpu, FileText, ImageIcon, OctagonAlert, Pencil, RefreshCw, RotateCcw, Square, ThumbsDown, ThumbsUp, Volume2 } from '@lucide/vue'
+import { Activity, Archive, ArrowDown, Brain, Info, Check, ChevronRight, ChevronUp, Clock, FilePen, GitBranch, ListChecks, Copy, Cpu, FileText, ImageIcon, OctagonAlert, Pencil, RefreshCw, RotateCcw, Share2, Square, ThumbsDown, ThumbsUp, Volume2 } from '@lucide/vue'
+import { share, startShare } from '../features/share/store'
 import { readAloud, readAloudSupported, toggleReading } from '../features/readaloud/store'
 import { renderMarkdown, stripToolMarkup } from '../markdown'
 import { useRichBlocks } from '../render/useRichBlocks'
@@ -611,6 +612,10 @@ const isImage = (mime: string) => mime.startsWith('image/')
             <!-- 从这里分叉：新对话复制到这条回答为止，原对话不动，换个思路接着试 -->
             <button type="button" class="icon-btn" :title="t('ui.fork.button')" @click.stop="forkConversation(m.id)">
               <GitBranch :size="15" />
+            </button>
+            <!-- 分享（features/share）：勾选消息生成链接；IT 开了「分享对话」才有 -->
+            <button v-if="share.allowed && current" type="button" class="icon-btn" :title="t('ui.share.button')" @click.stop="startShare(current.id, m.id)">
+              <Share2 :size="15" />
             </button>
             <!-- 这一轮改动的文件：看改了什么、对比前后、一键还原 -->
             <template v-for="ch in [current ? changesForAnswer(current.id, m.id) : null]" :key="'ch' + m.id">

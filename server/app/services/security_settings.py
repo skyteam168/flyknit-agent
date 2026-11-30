@@ -102,6 +102,18 @@ SETTINGS: tuple[Setting, ...] = (
              "每次导出、导入都会上报审计。技能、专家、连接器由服务器下发，不在迁移包里。默认关闭。",
     ),
     Setting(
+        key="conversation_share", kind="bool", default=False, locked=True,
+        title="分享对话",
+        risk="打开后，员工可以把对话里选中的消息生成链接分享给同事：选中的内容会上传一份到服务器，"
+             "同事在自己的员工端里只读查看，也能复制一份接着问。只有登录过的员工端能打开，浏览器打不开内容。"
+             "每次分享、查看、加人、停止分享都记审计。默认关闭。",
+    ),
+    Setting(
+        key="share_outside_department", kind="bool", default=False, locked=True,
+        title="分享对话可以给本部门以外的人",
+        risk="打开后，分享的对话可以设成全公司可看，或者邀请其他部门的人和部门。关着时只能分享给本部门。默认关闭。",
+    ),
+    Setting(
         key="delete_protection", kind="bool", default=True, locked=True,
         title="删除保护（回收站）",
         risk="关闭后 AI 删除的文件直接永久删除，不进回收站，无法恢复。",
