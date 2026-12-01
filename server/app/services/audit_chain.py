@@ -20,7 +20,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -30,7 +30,10 @@ from . import settings_store
 
 log = logging.getLogger("flyknit.audit_chain")
 
+#: 清理锚点（被删的最后一条的哈希和 id）。只有例行清理和「重新开始」写
 ANCHOR_KEY = "audit_chain"
+#: 封存用的密钥指纹。和锚点分开存：后台封存只在没有时写一次，不会把清理刚写的锚点盖掉
+KEY_KEY = "audit_chain_key"
 #: 写入多久之后才封（等同一时刻别的进程的写入都提交了）
 SEAL_DELAY = timedelta(seconds=5)
 BATCH = 500
@@ -46,9 +49,9 @@ def _key() -> bytes:
     return hmac.new(get_settings().secret_key.encode("utf-8"), b"flyknit-audit-chain-" + VERSION.encode(), hashlib.sha256).digest()
 
 
-def key_fingerprint() -> str:
+def key_fingerprint(key: bytes | None = None) -> str:
     """密钥指纹（不是密钥）：换了 secret_key 时校验能说清是「密钥变了」而不是「被篡改」。"""
-    return hashlib.sha256(_key()).hexdigest()[:16]
+    return hashlib.sha256(key or _key()).hexdigest()[:16]
 
 
 def _ts(value: datetime | None) -> str:
@@ -59,48 +62,74 @@ def _ts(value: datetime | None) -> str:
     return value.astimezone(timezone.utc).replace(tzinfo=None).isoformat(timespec="microseconds")
 
 
-def digest(row: AuditLog, prev: str) -> str:
+def digest(row: AuditLog, prev: str, key: bytes | None = None) -> str:
     values: list[Any] = [VERSION, prev]
     for name in FIELDS:
         v = getattr(row, name)
         values.append(_ts(v) if isinstance(v, datetime) or name.endswith("_at") else v)
     payload = json.dumps(values, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    return hmac.new(_key(), payload, hashlib.sha256).hexdigest()
+    return hmac.new(key or _key(), payload, hashlib.sha256).hexdigest()
 
 
 async def _anchor(session: AsyncSession) -> dict:
     return await settings_store.get_value(session, ANCHOR_KEY, {})
 
 
+async def _fingerprint(session: AsyncSession) -> str | None:
+    return (await settings_store.get_value(session, KEY_KEY, {})).get("fingerprint")
+
+
+async def _remember_key(session: AsyncSession, fingerprint: str) -> None:
+    """第一次封存时记下密钥指纹；已经有了就不动（几个进程同时封时只会有一个写进去）。"""
+    await session.commit()  # 结束读事务，下面读到的是最新的
+    if await _fingerprint(session) is not None:
+        return
+    try:
+        await settings_store.set_value(session, KEY_KEY, {"fingerprint": fingerprint})
+    except IntegrityError:
+        await session.rollback()  # 别的进程刚写了同一个指纹
+
+
 async def seal(session: AsyncSession, now: datetime | None = None) -> int:
-    """把写入超过几秒、还没封的记录按 id 顺序接到链上。返回封了几条。"""
+    """
+    把写入超过几秒、还没封的记录按 id 顺序接到链上。返回这次封了几条。
+
+    几个进程同时封也不会把链接错：每条都现查「紧挨着的前一条」的哈希（不信开头读到的链尾，那可能已经过时了），
+    前一条还没封就停下等下次；写入带「还没封才写」的条件，先写的算数，大家算出来的本来就一样。
+    """
     now = now or datetime.now(timezone.utc)
-    anchor = await _anchor(session)
-    if anchor.get("fingerprint") not in (None, key_fingerprint()):
+    key = _key()  # 整次封存用同一把密钥（配置中途变了也不会一半新一半旧）
+    fingerprint = key_fingerprint(key)
+    if (await _fingerprint(session)) not in (None, fingerprint):
         # 换了密钥：不接着封（接上去的和前面的验不到一起），等 IT 在后台确认
         return 0
-    head = await session.scalar(select(AuditLog).where(AuditLog.row_hash != "").order_by(AuditLog.id.desc()).limit(1))
-    prev = head.row_hash if head else str(anchor.get("pruned_hash") or "")
-    after = head.id if head else int(anchor.get("pruned_through") or 0)
+    anchor = await _anchor(session)
+    pruned_through = int(anchor.get("pruned_through") or 0)
+    pruned_hash = str(anchor.get("pruned_hash") or "")
     sealed = 0
     while True:
+        bound = await session.scalar(select(func.max(AuditLog.id)).where(AuditLog.row_hash != "")) or pruned_through
         rows = (await session.scalars(
-            select(AuditLog).where(AuditLog.row_hash == "", AuditLog.id > after, AuditLog.created_at < now - SEAL_DELAY)
+            select(AuditLog).where(AuditLog.row_hash == "", AuditLog.id > bound, AuditLog.created_at < now - SEAL_DELAY)
             .order_by(AuditLog.id).limit(BATCH))).all()
-        if not rows:
-            break
+        done = 0
         for r in rows:
-            r.prev_hash = prev
-            r.row_hash = digest(r, prev)
-            prev, after = r.row_hash, r.id
-        sealed += len(rows)
+            pred = await session.scalar(select(AuditLog.row_hash).where(AuditLog.id < r.id).order_by(AuditLog.id.desc()).limit(1))
+            if pred is None:  # 前面没有记录了：接清理锚点（没清理过就是链头）
+                prev = pruned_hash if r.id > pruned_through else ""
+            elif pred == "":  # 前一条还没封（别的进程正在封，或者它还不到时间）：下次再来
+                break
+            else:
+                prev = pred
+            result = await session.execute(update(AuditLog).where(AuditLog.id == r.id, AuditLog.row_hash == "")
+                                           .values(prev_hash=prev, row_hash=digest(r, prev, key)))
+            done += result.rowcount or 0
         await session.commit()
-    if sealed and "fingerprint" not in anchor:
-        try:
-            await settings_store.set_value(session, ANCHOR_KEY, {**anchor, "fingerprint": key_fingerprint()})
-        except IntegrityError:
-            # 别的进程同时写了（写的是同一个指纹）：不用再写
-            await session.rollback()
+        if done == 0:
+            break
+        sealed += done
+    if sealed:
+        await _remember_key(session, fingerprint)
     return sealed
 
 
@@ -110,9 +139,7 @@ async def note_pruned(session: AsyncSession, before: datetime) -> None:
                                 .order_by(AuditLog.id.desc()).limit(1))
     if last is None:
         return
-    anchor = await _anchor(session)
-    await settings_store.set_value(session, ANCHOR_KEY, {**anchor, "pruned_hash": last.row_hash, "pruned_through": last.id,
-                                                         "fingerprint": anchor.get("fingerprint") or key_fingerprint()})
+    await settings_store.set_value(session, ANCHOR_KEY, {"pruned_hash": last.row_hash, "pruned_through": last.id})
 
 
 async def restart(session: AsyncSession) -> int:
@@ -121,8 +148,9 @@ async def restart(session: AsyncSession) -> int:
     返回不再核对的最后一条的 id。这个操作本身写日志（谁、什么时候）。
     """
     head = await session.scalar(select(AuditLog).where(AuditLog.row_hash != "").order_by(AuditLog.id.desc()).limit(1))
-    anchor = {"fingerprint": key_fingerprint(), "pruned_hash": head.row_hash if head else "", "pruned_through": head.id if head else 0}
+    anchor = {"pruned_hash": head.row_hash if head else "", "pruned_through": head.id if head else 0}
     await settings_store.set_value(session, ANCHOR_KEY, anchor)
+    await settings_store.set_value(session, KEY_KEY, {"fingerprint": key_fingerprint()})
     return anchor["pruned_through"]
 
 
@@ -135,7 +163,7 @@ async def verify(session: AsyncSession) -> dict[str, Any]:
     anchor = await _anchor(session)
     result: dict[str, Any] = {"ok": True, "checked": 0, "pending": 0, "problem": None, "key_changed": False,
                               "pruned_through": anchor.get("pruned_through"), "default_key": get_settings().secret_key == "change-me-to-a-long-random-string"}
-    if anchor.get("fingerprint") not in (None, key_fingerprint()):
+    if (await _fingerprint(session)) not in (None, key_fingerprint()):
         result.update(ok=False, key_changed=True, problem={
             "id": None, "kind": "key_changed",
             "message": "服务端的 secret_key 换过，之前的记录是用旧密钥封的，没法用新密钥核对，新记录也暂停封存。"

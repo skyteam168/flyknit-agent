@@ -123,11 +123,45 @@ async def test_purge_keeps_the_chain_verifiable(client):
         removed = await housekeeping.purge(s, {"audit_days": 180})
     assert removed["audit"] == 3
     r = await _verify()
-    assert r["ok"] and r["checked"] == 3 and r["pruned_through"] == 3
+    assert r["ok"] and r["checked"] == 3 and r["pruned_through"] == 3, r
     # 清理之后再写、再封，接得上
     await _add(1, 6)
     await _seal()
     assert (await _verify())["checked"] == 4
+
+
+async def test_sealing_never_overwrites_the_prune_anchor(client):
+    """回归：后台封存以前会把整份设置读出来再写回去，例行清理刚写的锚点会被盖掉，清理后的链就核不过了。"""
+    from app.services import settings_store
+
+    old = datetime.now(timezone.utc) - timedelta(days=400)
+    await _add(2, created=old)
+    await _add(2, 2)
+    await _seal()
+    async with get_sessionmaker()() as s:
+        await housekeeping.purge(s, {"audit_days": 180})
+        # 模拟另一个进程在清理之前读了设置、之后才第一次记密钥指纹
+        await settings_store.set_value(s, audit_chain.KEY_KEY, {})
+    await _add(1, 4)
+    await _seal()
+    r = await _verify()
+    assert r["ok"] and r["pruned_through"] == 2 and r["checked"] == 3
+
+
+async def test_does_not_skip_over_an_unsealed_predecessor(client):
+    """
+    回归：以前按「开头读到的链尾」接，另一个进程刚封完前面几条时会接错（第 4 条接到了空上）。
+    现在每条都现查紧挨着的前一条，前一条没封就停下：这里第 2 条写入得晚（还不到时间），第 3 条不能越过它先封。
+    """
+    old = datetime.now(timezone.utc) - timedelta(minutes=5)
+    await _add(1, 0, created=old)
+    await _add(1, 1)  # 刚写的，还不到封的时间
+    await _add(1, 2, created=old)
+    assert await _seal(datetime.now(timezone.utc)) == 1  # 只封了第 1 条，第 3 条在等第 2 条
+    async with get_sessionmaker()() as s:
+        assert (await s.get(AuditLog, 3)).row_hash == ""
+    assert await _seal() == 2  # 到时间了：2、3 按顺序接上
+    assert (await _verify())["checked"] == 3
 
 
 async def test_concurrent_sealers_agree(client):

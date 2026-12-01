@@ -5,6 +5,7 @@ os.environ["FLYKNIT_SECRET_KEY"] = "test-secret"
 os.environ["FLYKNIT_ENROLLMENT_KEY"] = "test-enroll"
 os.environ["FLYKNIT_DATABASE_URL"] = "sqlite+aiosqlite:///:memory:"
 os.environ["FLYKNIT_HOUSEKEEPING"] = "false"
+os.environ["FLYKNIT_AUDIT_CHAIN_SEALER"] = "false"  # 审计哈希链：测试自己控制什么时候封（并发封存另有专门的测试）
 
 import httpx  # noqa: E402
 import pytest  # noqa: E402

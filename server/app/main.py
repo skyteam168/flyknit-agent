@@ -112,11 +112,11 @@ async def lifespan(app: FastAPI):
     # OpenTelemetry 导出（总开关默认关）：每 5 秒把队列里的追踪批量发给采集器
     otel = asyncio.create_task(telemetry.run_forever(db.get_sessionmaker()))
     # 审计日志防篡改：把写入几秒后的审计记录按顺序接到哈希链上（docs/audit-chain.md）
-    chain = asyncio.create_task(audit_chain.run_forever(db.get_sessionmaker()))
+    chain = asyncio.create_task(audit_chain.run_forever(db.get_sessionmaker())) if settings.audit_chain_sealer else None
 
     yield
 
-    for task in (channels, unattended, otel, chain):
+    for task in (channels, unattended, otel, *([chain] if chain else [])):
         task.cancel()
         with suppress(asyncio.CancelledError):
             await task
