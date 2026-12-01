@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { Download, Refresh } from '@element-plus/icons-vue'
+import { CircleCheck, Download, Refresh } from '@element-plus/icons-vue'
 import { api } from '@/api'
 import type { AuditLog, Device, TaskGrant } from '@/api/types'
 import { DECISION_LABELS, dateTime, sceneLabel } from '@/utils/format'
 import { auth } from '@/store/auth'
+import { get, post } from '@/api/http'
+import { ElMessageBox } from 'element-plus'
 
 // 工具参数里是员工让 AI 读写的文件内容，属于聊天内容那一档：服务端只发给
 // 有查看权限的具名账号。这里据此说明「为什么是空的」，而不是留一片空白让人以为出了错
@@ -21,6 +23,30 @@ const deviceId = ref<number | null>(null)
 const taskId = ref('')
 const page = ref(1)
 const hasMore = ref(false)
+
+// 防篡改核对（docs/audit-chain.md）：每条记录带上一条的哈希，改、删、插任何一条都对不上
+interface ChainResult {
+  ok: boolean
+  checked: number
+  pending: number
+  key_changed: boolean
+  default_key: boolean
+  problem: { id: number | null; kind: string; message: string } | null
+}
+const chain = ref<ChainResult | null>(null)
+const verifying = ref(false)
+async function restartChain() {
+  await ElMessageBox.confirm('确认服务端的 secret_key 是有意更换的？之前的审计记录将不再核对（记录本身保留），之后的记录用新密钥封存。', '从现在重新开始', { type: 'warning' })
+  chain.value = await post<ChainResult>('/audit/chain/restart', {})
+}
+async function verifyChain() {
+  verifying.value = true
+  try {
+    chain.value = await get<ChainResult>('/audit/verify')
+  } finally {
+    verifying.value = false
+  }
+}
 
 async function load() {
   loading.value = true
@@ -122,9 +148,23 @@ async function doExport() {
         </el-select>
         <el-input v-model="taskId" placeholder="任务编号" clearable style="width: 200px" @change="search" @clear="search" />
         <el-button :icon="Refresh" :loading="loading" @click="load" />
+        <el-button :icon="CircleCheck" :loading="verifying" @click="verifyChain">校验完整性</el-button>
         <el-button type="primary" :icon="Download" @click="exportDialog = true">导出 CSV</el-button>
       </div>
     </div>
+
+    <el-alert v-if="chain" :type="chain.ok ? 'success' : 'error'" show-icon class="chain" @close="chain = null">
+      <template #title>
+        <template v-if="chain.ok">审计记录完整：核对了 {{ chain.checked }} 条，没有被改动、删除或插入的痕迹</template>
+        <template v-else>{{ chain.problem?.message }}</template>
+      </template>
+      <div class="chain-note">
+        <span v-if="chain.pending">最近 {{ chain.pending }} 条刚写入、还没封存（几十秒后自动封存），这次没核。</span>
+        <span v-if="!chain.ok && chain.problem?.id">可以在下面按编号查看第 {{ chain.problem.id }} 条前后的记录。</span>
+        <el-button v-if="chain.key_changed" size="small" type="danger" plain @click="restartChain">从现在重新开始</el-button>
+        <span v-if="chain.default_key">注意：服务端还在用默认的 secret_key，防篡改的效果打折扣，请在 server/.env 设置 FLYKNIT_SECRET_KEY（设置后之前的记录要按「密钥变了」处理）。</span>
+      </div>
+    </el-alert>
 
     <div class="panel">
       <el-table :data="rows" v-loading="loading" row-key="id" empty-text="没有审计记录">
@@ -284,5 +324,11 @@ async function doExport() {
   align-items: center;
   justify-content: space-between;
   margin-top: 14px;
+}
+.chain {
+  margin-bottom: 12px;
+}
+.chain-note span {
+  display: block;
 }
 </style>

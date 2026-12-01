@@ -17,7 +17,7 @@ from sqlalchemy.engine import make_url
 from . import __version__, db
 from .config import Settings, get_settings
 from .routers import admin, agents, channels, chats, client, commands, departments, evals, events, grants, hooks, observability, plugins, tool_rules, console, experts, feedback, gateway, instructions, landing, mcp, mcp_runtime, mobile, mobile_releases, releases, speech, subtasks, teams, notices, dlp, unattended, shares
-from .services import channel_hub, housekeeping, telemetry, unattended_service, usage_store
+from .services import audit_chain, channel_hub, housekeeping, telemetry, unattended_service, usage_store
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
@@ -111,10 +111,12 @@ async def lifespan(app: FastAPI):
     unattended = asyncio.create_task(unattended_service.run_forever(db.get_sessionmaker()))
     # OpenTelemetry 导出（总开关默认关）：每 5 秒把队列里的追踪批量发给采集器
     otel = asyncio.create_task(telemetry.run_forever(db.get_sessionmaker()))
+    # 审计日志防篡改：把写入几秒后的审计记录按顺序接到哈希链上（docs/audit-chain.md）
+    chain = asyncio.create_task(audit_chain.run_forever(db.get_sessionmaker()))
 
     yield
 
-    for task in (channels, unattended, otel):
+    for task in (channels, unattended, otel, chain):
         task.cancel()
         with suppress(asyncio.CancelledError):
             await task

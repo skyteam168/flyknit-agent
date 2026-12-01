@@ -512,6 +512,9 @@ class AuditLog(Base):
     mcp_source: Mapped[str] = mapped_column(String(120), default="")
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    #: 防篡改哈希链（services/audit_chain.py）：上一条的 row_hash、本条的 HMAC。写入几秒后由后台按 id 顺序补上，空 = 还没封
+    prev_hash: Mapped[str] = mapped_column(String(64), default="", server_default=text("''"))
+    row_hash: Mapped[str] = mapped_column(String(64), default="", server_default=text("''"), index=True)
 
 
 class ChatRecord(Base):

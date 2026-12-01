@@ -18,7 +18,7 @@ from sqlalchemy.orm import joinedload
 from ..config import get_settings
 from ..crypto import decrypt, encrypt, mask
 from ..db import get_session, get_sessionmaker
-from ..deps import chat_reader_or_none, require_admin, require_owner
+from ..deps import admin_name, chat_reader_or_none, require_admin, require_owner
 from ..models import (
     AdminAccess,
     AdminUser,
@@ -749,6 +749,27 @@ def _csv_cell(value) -> str:
     if text[:1] in ("=", "+", "-", "@", "\t", "\r"):
         return "'" + text
     return text
+
+
+@router.get("/audit/verify")
+async def verify_audit(session: AsyncSession = Depends(get_session)):
+    """审计日志防篡改核对（docs/audit-chain.md）：先把到点的记录封上，再从头核一遍哈希链。只回结论，不回内容。"""
+    from ..services import audit_chain
+
+    await audit_chain.seal(session)
+    return await audit_chain.verify(session)
+
+
+@router.post("/audit/chain/restart")
+async def restart_audit_chain(session: AsyncSession = Depends(get_session), who: str = Depends(admin_name),
+                              _owner: AdminUser | None = Depends(require_owner)):
+    """secret_key 有意换过之后：从现在的链尾用新密钥接着封，之前的记录不再核对。和改安全策略同一档（require_owner）。"""
+    from ..services import audit_chain
+
+    through = await audit_chain.restart(session)
+    log.warning("审计哈希链：%s 确认密钥已更换，从第 %d 条之后重新开始核对", who, through)
+    await audit_chain.seal(session)
+    return await audit_chain.verify(session)
 
 
 @router.get("/audit/export")
