@@ -446,6 +446,8 @@ class Bridge {
       'migration.export', { password, memory }, undefined, 10 * 60_000)
   migrationImport = (password: string) =>
     this.call<{ ok: boolean; message: string; result?: import('./features/migration/store').MigrationHistoryEntry }>('migration.import', { password }, undefined, 10 * 60_000)
+  // ---------- 敏感保护（features/privacy，宿主 Core/Dlp）：发送前检查、我的保护词 ----------
+  dlp = <T>(method: string, params: Record<string, unknown> = {}, timeoutMs = 20_000) => this.call<T>(`dlp.${method}`, params, undefined, timeoutMs)
   // ---------- 分享对话（features/share，宿主 Core/Sharing）：方法名 share.xxx，回应原样交给 features/share/store ----------
   share = <T>(method: string, params: Record<string, unknown> = {}) => this.call<T>(`share.${method}`, params, undefined, 30_000)
   // ---------- AI 专用文件夹（features/trust，宿主 Security/TrustedFolders.cs） ----------

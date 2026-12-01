@@ -9,6 +9,8 @@ import { computed, onMounted, ref } from 'vue'
 import { Refresh } from '@element-plus/icons-vue'
 import { useRouter } from 'vue-router'
 import { get, post } from '@/api/http'
+import RulesPanel from './dlp/RulesPanel.vue'
+import TermsPanel from './dlp/TermsPanel.vue'
 
 interface Summary {
   days: number
@@ -35,7 +37,16 @@ async function load() {
     loading.value = false
   }
 }
-onMounted(load)
+onMounted(async () => {
+  await load()
+  try {
+    departments.value = (await get<{ name: string }[]>('/departments')).map((d) => d.name)
+  } catch {
+    departments.value = []
+  }
+})
+const tab = ref('overview')
+const departments = ref<string[]>([])
 
 const label = (k: string) => summary.value?.labels[k] ?? k
 const fmtCounts = (c: Record<string, number>) => Object.entries(c).map(([k, n]) => `${label(k)} ${n}`).join('，')
@@ -45,10 +56,13 @@ const total = (action: string) => Object.values(summary.value?.totals[action] ??
 // ---------- 试一试 ----------
 const sample = ref('员工张三，身份证 11010519491231002X，工资卡 6222 0212 3456 7890 128，手机 13812345678，邮箱 zhang.san@corp.cn，系统密码是Abc12345。订单号 202611200000001234。')
 const contacts = ref(true)
-const result = ref<{ masked: string; counts: Record<string, number> } | null>(null)
+const department = ref('')
+const result = ref<{ masked: string; counts: Record<string, number>; labels: Record<string, string>; ms: number } | null>(null)
 async function tryIt() {
-  result.value = await post('/dlp/preview', { text: sample.value, contacts: contacts.value })
+  result.value = await post('/dlp/preview', { text: sample.value, contacts: contacts.value, department: department.value })
 }
+// 试一试的结果里可能有企业字典 / 规则的代号名（款式、合约号……），没在 summary 的 labels 里就原样显示
+const fmtResult = (c: Record<string, number>) => Object.entries(c).map(([k, n]) => `${result.value?.labels[k] ?? label(k)} ${n}`).join('，')
 </script>
 
 <template>
@@ -57,7 +71,7 @@ async function tryIt() {
       <div>
         <h2>数据保护</h2>
         <p class="sub">
-          发给外部模型（如阿里云百炼）前，服务端把身份证号、银行卡号、手机号、邮箱换成 [身份证_1] 这样的占位符，密码、密钥直接隐藏；
+          发给外部模型（如阿里云百炼）前，服务端把身份证号、银行卡号、手机号、邮箱，以及企业字典里的姓名、工号、款式、合约号等换成 [身份证_1]、[款式_1] 这样的占位符，密码、密钥直接隐藏；
           模型回答回来时再换回真实值。员工看到的、AI 写进文件里的都是真实值，模型服务商见不到原值。
         </p>
       </div>
@@ -71,6 +85,9 @@ async function tryIt() {
         <el-button link type="primary" @click="router.push({ name: 'security' })">去安全中心</el-button>
       </template>
     </el-alert>
+
+    <el-tabs v-model="tab">
+      <el-tab-pane label="概览" name="overview">
 
     <el-row :gutter="16">
       <el-col :xs="24" :md="12">
@@ -100,11 +117,14 @@ async function tryIt() {
           <el-input v-model="sample" type="textarea" :rows="4" maxlength="20000" />
           <div class="row">
             <el-checkbox v-model="contacts">手机号、邮箱也换</el-checkbox>
+            <el-select v-model="department" clearable placeholder="按部门试（默认全公司）" size="small" style="width: 180px">
+              <el-option v-for="d in departments" :key="d" :value="d" :label="d" />
+            </el-select>
             <el-button type="primary" @click="tryIt">看看会换成什么</el-button>
           </div>
           <template v-if="result">
             <pre class="out">{{ result.masked }}</pre>
-            <p class="muted">{{ Object.keys(result.counts).length ? fmtCounts(result.counts) : '没有识别到要换的内容' }}</p>
+            <p class="muted">{{ Object.keys(result.counts).length ? fmtResult(result.counts) : '没有识别到要换的内容' }} · 用时 {{ result.ms }} ms</p>
           </template>
         </el-card>
       </el-col>
@@ -133,6 +153,10 @@ async function tryIt() {
         <el-table-column label="明细"><template #default="{ row }">{{ fmtCounts(row.counts) }}</template></el-table-column>
       </el-table>
     </el-card>
+      </el-tab-pane>
+      <el-tab-pane label="检测规则" name="rules" lazy><RulesPanel /></el-tab-pane>
+      <el-tab-pane label="企业字典" name="terms" lazy><TermsPanel /></el-tab-pane>
+    </el-tabs>
   </div>
 </template>
 
@@ -166,6 +190,7 @@ async function tryIt() {
 }
 .row {
   margin-top: 8px;
+  flex-wrap: wrap;
 }
 .stats {
   display: flex;

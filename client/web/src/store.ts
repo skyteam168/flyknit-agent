@@ -1481,12 +1481,14 @@ export function pendingConfirmsOf(conversationIds: string[]) {
   return list
 }
 
-export async function send(text: string, opts?: { noSplit?: boolean }): Promise<boolean> {
+export async function send(text: string, opts?: { noSplit?: boolean; checked?: boolean }): Promise<boolean> {
   await waitPastes() // 粘贴的图片还在后台保存：等它存好再发，不然附件没有路径
   const body = text.trim()
   if (!body && state.pending.length === 0) return false
   // 一句话里像有好几件事（IT 打开了「分开做」）：先给拆分建议，员工选了再发（docs/c2-router.md 3.3）
   if (!opts?.noSplit && (await offerSplit(body))) return true
+  if (state.currentId && convState(state.currentId).busy) return false
+  if (body && !opts?.checked && !(await passBeforeSend(body, state.currentId))) return false
   let id = state.currentId
   try {
     if (!id) {
@@ -1533,11 +1535,12 @@ export async function interject(text: string, mode: InterjectMode): Promise<bool
     toast(i18n.global.t('ui.interject.noFiles'))
     return false
   }
+  if (!(await passBeforeSend(body, id))) return false
   try {
     if (await bridge.interject(id, body, mode, newMessageId())) return true
     // 宿主说已经结束了、界面还没收到结束事件：等它一下再照常发
     for (let i = 0; i < 30 && s.busy; i++) await new Promise((r) => setTimeout(r, 100))
-    return send(body)
+    return send(body, { checked: true })
   } catch (e) {
     fail(e)
     return false
@@ -1953,6 +1956,19 @@ export interface Feature {
   onRunFinished?: (conversationId: string) => void
   /** 宿主推来的应用设置（安全中心开关等）变了 */
   onAppChanged?: () => void
+  /**
+   * 员工发出一句话之前（新发送和运行中插话都走这里）：返回 false 就不发，文字留在输入框里。
+   * 只用来提示、确认；任何模块都不能借它改写要发的内容。conversationId 为空表示还没建对话。
+   */
+  beforeSend?: (text: string, conversationId: string | null) => Promise<boolean>
+}
+
+/** 依次问各个模块能不能发（有一个说不发就不发） */
+async function passBeforeSend(text: string, conversationId: string | null): Promise<boolean> {
+  for (const f of features) {
+    if (f.beforeSend && !(await f.beforeSend(text, conversationId))) return false
+  }
+  return true
 }
 
 const features: Feature[] = []

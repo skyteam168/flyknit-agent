@@ -50,6 +50,7 @@ import { currentTeam } from '../features/teams/store'
 import AskBar from './AskBar.vue'
 import CompactingCard from './CompactingCard.vue'
 import PrivacyNotice from '../features/privacy/PrivacyNotice.vue'
+import PrivacyPrecheck from '../features/privacy/PrivacyPrecheck.vue'
 import RunSummary from '../features/code/RunSummary.vue'
 // 编码模式下方案由 features/code 的方案卡片显示（这一行「方案好了」就不重复了）
 import { codeIntent, ide, ideActive, planCardVisible, toggleIde } from '../features/code/store'
@@ -745,6 +746,7 @@ function openFromMore(which: 'skills' | 'mcp', close: () => void) {
 <template>
   <div class="composer-wrap" :class="{ home: props.home }">
     <SplitOffer />
+    <PrivacyPrecheck />
     <CompactingCard v-if="!props.home" />
     <PrivacyNotice v-if="!props.home" />
     <!-- 后台终端、这一轮改了几个文件（features/code，参照 Cursor） -->

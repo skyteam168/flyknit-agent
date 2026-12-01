@@ -1458,3 +1458,51 @@ class ShareMember(Base):
     role: Mapped[str] = mapped_column(String(20), default="reader")
     added_by: Mapped[str] = mapped_column(String(200), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class DlpRule(Base):
+    """
+    企业检测规则（敏感保护，docs/data-protection.md）：IT 加的正则 + 关键词 + 熵值（gitleaks 格式兼容）。
+    系统预置的 gitleaks 规则不在这张表里（随服务端发版，services/dlp_rules/gitleaks.toml），关掉哪几条记在设置里。
+    """
+
+    __tablename__ = "dlp_rules"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    description: Mapped[str] = mapped_column(String(500), default="")
+    regex: Mapped[str] = mapped_column(Text)
+    keywords: Mapped[list] = mapped_column(JSON, default=list)
+    entropy: Mapped[float | None] = mapped_column(nullable=True, default=None)
+    secret_group: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
+    #: hide：隐藏不还原（密码、密钥）；replace：换成代号 [label_n]，回答时换回原值（合约号这类）
+    action: Mapped[str] = mapped_column(String(12), default="replace")
+    label: Mapped[str] = mapped_column(String(12), default="敏感词")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    #: 只对这些部门生效；空 = 全公司
+    scope_departments: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
+    created_by: Mapped[str] = mapped_column(String(200), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class DlpTerm(Base):
+    """
+    企业字典的一条（敏感保护）：员工姓名、工号、手机、身份证、银行卡、款式 / 型号、合约号、客户……发给模型前换成代号。
+    owner 不为空的是员工自己加的「我的保护词」，只对他自己的请求生效。字典只在服务端，员工端拿不到。
+    """
+
+    __tablename__ = "dlp_terms"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    category: Mapped[str] = mapped_column(String(20), index=True)
+    value: Mapped[str] = mapped_column(String(200))
+    #: 代号名（custom 类自己起；别的类按类别）
+    label: Mapped[str] = mapped_column(String(12), default="")
+    #: 要附近有相关字样才换：null = 自动（短英文词、两个字的中文名要），true / false = IT 指定
+    context: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=None)
+    scope_departments: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
+    owner: Mapped[str] = mapped_column(String(300), default="", index=True)
+    note: Mapped[str] = mapped_column(String(200), default="")
+    created_by: Mapped[str] = mapped_column(String(200), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

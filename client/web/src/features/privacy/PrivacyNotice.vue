@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ShieldCheck, X } from '@lucide/vue'
 import { state } from '../../store'
-import { MASKED_KINDS, dismissPrivacy, visibleFor } from './store'
+import { dismissPrivacy, kindKey, sortedKinds, visibleFor } from './store'
 
 // 数据保护：这次对话里有敏感信息，服务端已换成占位符再发给模型。不打断任务，只让员工心里有数
 const { t } = useI18n()
@@ -11,11 +11,14 @@ const info = computed(() => visibleFor(state.currentId))
 const items = computed(() => {
   const p = info.value
   if (!p) return ''
-  return MASKED_KINDS.filter((k) => (p.counts[k] ?? 0) > 0)
-    .map((k) => t('ui.privacy.item', { label: t(`ui.privacy.kind.${k}`), n: p.counts[k] }))
+  return sortedKinds(p.counts)
+    .map((k) => {
+      const key = kindKey(k)
+      return t('ui.privacy.item', { label: key ? t(`ui.privacy.kind.${key}`) : k, n: p.counts[k] })
+    })
     .join(t('ui.privacy.sep'))
 })
-const hasPersonal = computed(() => MASKED_KINDS.some((k) => k !== 'secret' && (info.value?.counts[k] ?? 0) > 0))
+const hasPersonal = computed(() => sortedKinds(info.value?.counts ?? {}).some((k) => kindKey(k) !== 'secret'))
 </script>
 
 <template>
