@@ -42,6 +42,8 @@ public sealed class ClientConfig
     [JsonPropertyName("tool_rules")] public List<Flyknit.Core.Security.ToolRule> ToolRules { get; set; } = new();
     /// <summary>IT 配的钩子的匹配条件（docs/hooks.md）。旧版服务端、总开关关着时为空。</summary>
     [JsonPropertyName("hooks")] public List<Flyknit.Core.Security.HookSpec> Hooks { get; set; } = new();
+    /// <summary>运行环境包（docs/runtime-pack.md）。旧版服务端没有这一项（null = 不动本机已装的）。</summary>
+    [JsonPropertyName("runtimes")] public Flyknit.Core.Runtimes.RuntimeManifest? Runtimes { get; set; }
 }
 
 public sealed class ClientModel

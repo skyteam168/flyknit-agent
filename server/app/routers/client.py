@@ -35,7 +35,7 @@ from ..schemas import (
     MachineInfoIn,
     SceneInfo,
 )
-from ..services import config_events, device_identity, hook_service, telemetry, device_security, item_scope, plugin_scope, legal_store, model_router, security_settings, settings_store, skill_library, usage_store, web_search
+from ..services import config_events, device_identity, hook_service, telemetry, device_security, item_scope, plugin_scope, legal_store, model_router, security_settings, settings_store, skill_library, usage_store, web_search, runtime_pack
 from ..services.settings_store import get_policy
 
 from . import tool_rules
@@ -211,6 +211,7 @@ async def client_config(
         web_search_enabled=search_ready,
         tool_rules=await tool_rules.current(session, device),
         hooks=await hook_service.client_specs(session, device),
+        runtimes=runtime_pack.client_manifest(await runtime_pack.get(session)),
     )
 
 

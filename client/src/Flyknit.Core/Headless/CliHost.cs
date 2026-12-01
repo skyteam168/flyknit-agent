@@ -140,6 +140,13 @@ public static class CliHost
             return Fail(ExitCodes.AccessDisabled, problem);
         }
 
+        // 运行环境包（docs/runtime-pack.md）：桌面端已经装好的 Python / Node / Git 也给命令行的命令用（命令行自己不下载）
+        if (config.Runtimes is not { Enabled: false })
+        {
+            new Flyknit.Core.Runtimes.RuntimeManager(Flyknit.Core.Runtimes.RuntimeManager.DefaultRoot(),
+                (_, _, _) => Task.FromResult<string?>("命令行不下载运行环境")).LoadInstalled();
+        }
+
         var gateway = new RecordingGateway(server);
         var audit = new BufferedAudit();
         var agentScene = config.Scenes.FirstOrDefault(s => s.Scene == Scenes.Agent);

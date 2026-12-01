@@ -14,7 +14,9 @@ from app.db import get_sessionmaker
 from app.models import AuditLog
 from app.services import audit_chain, housekeeping
 
-LATER = datetime.now(timezone.utc) + timedelta(minutes=1)
+def _later() -> datetime:
+    """「过了一会儿」：每次现算（写成模块常量的话，整套测试跑几分钟后它已经是过去了）。"""
+    return datetime.now(timezone.utc) + timedelta(minutes=1)
 
 
 async def _add(n: int, start: int = 0, created: datetime | None = None) -> None:
@@ -34,9 +36,9 @@ async def _verify() -> dict:
         return await audit_chain.verify(s)
 
 
-async def _seal(now: datetime = LATER) -> int:
+async def _seal(now: datetime | None = None) -> int:
     async with get_sessionmaker()() as s:
-        return await audit_chain.seal(s, now)
+        return await audit_chain.seal(s, now or _later())
 
 
 async def test_seal_in_order_and_verify_clean(client):

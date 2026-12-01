@@ -70,6 +70,7 @@ export default defineConfig({
           items: [
             { text: '部署服务端', link: '/admin/deploy' },
             { text: '配置模型', link: '/admin/models' },
+            { text: '运行环境（Python / Node）', link: '/admin/runtimes' },
             { text: '装到员工电脑', link: '/admin/rollout' },
             { text: '安全中心', link: '/admin/security-center' },
             { text: '无人值守任务', link: '/admin/unattended' },

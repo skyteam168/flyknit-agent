@@ -42,6 +42,7 @@ export const menuRoutes: RouteRecordRaw[] = [
   { path: 'audit', name: 'audit', component: () => import('@/views/Audit.vue'), meta: { title: '审计日志', icon: Tickets, group: '运维' } },
   { path: 'feedback', name: 'feedback', component: () => import('@/views/Feedback.vue'), meta: { title: '意见反馈', icon: ChatLineSquare, group: '运维' } },
   { path: 'notices', name: 'notices', component: () => import('@/views/Notices.vue'), meta: { title: '消息通知', icon: Bell, group: '运维' } },
+  { path: 'runtimes', name: 'runtimes', component: () => import('@/views/Runtimes.vue'), meta: { title: '运行环境', icon: Box, group: '运维' } },
   { path: 'releases', name: 'releases', component: () => import('@/views/Releases.vue'), meta: { title: '员工端版本', icon: Upload, group: '运维' } },
   { path: 'legal', name: 'legal', component: () => import('@/views/Legal.vue'), meta: { title: '协议与隐私', icon: Document, group: '运维' } },
   { path: 'accounts', name: 'accounts', component: () => import('@/views/Accounts.vue'), meta: { title: '管理员账号', icon: UserFilled, group: '运维' } },
