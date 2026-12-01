@@ -3,7 +3,8 @@ namespace Flyknit.Core.Desktop;
 /// <summary>桌面上的一个顶层窗口。</summary>
 /// <param name="Handle">窗口句柄（AI 用它指定要操作哪个窗口）。</param>
 /// <param name="Process">进程名（不带 .exe），IT 的程序白名单按它判断。</param>
-public sealed record DesktopWindow(long Handle, string Title, string Process, int ProcessId);
+/// <param name="Elevated">以管理员身份运行（权限比 FlyknitBuddy 高）：Windows 不让 AI 给它发键盘鼠标，见 <see cref="DesktopInputGuard.ElevatedMessage"/>。</param>
+public sealed record DesktopWindow(long Handle, string Title, string Process, int ProcessId, bool Elevated = false);
 
 /// <summary>
 /// 窗口里的一个控件（来自 Windows UI Automation，也就是读屏软件读的那棵「无障碍树」）。

@@ -17,6 +17,8 @@ namespace Flyknit.Client.Services;
 /// - 填：有 Value 接口就直接设值，没有就聚焦后全选再逐字输入（Unicode，不受输入法影响）；
 /// - 操作后等一下再重读；同一个程序弹出了新窗口（对话框）就改读新窗口。
 /// 能不能操作由 Core 的 DesktopRisk 先判，这里只负责做（但密码框在这里也再拦一次）。
+/// 模拟键盘鼠标（SendInput）之前按 Core 的 DesktopInputGuard 核对前台窗口和焦点，对不上就不发（字会打错地方）；
+/// 以管理员身份运行的程序（权限比我们高）Windows 不让发输入，列窗口时就标出来，不去试。
 /// 每个对话一个实例（编号只对这个对话上次读到的内容有效）。UIA 调用都在后台线程做，不占界面线程。
 /// </summary>
 public sealed class UiaDesktopDriver : IDesktopDriver
@@ -41,6 +43,7 @@ public sealed class UiaDesktopDriver : IDesktopDriver
     {
         var self = Environment.ProcessId;
         var list = new List<DesktopWindow>();
+        var elevated = new Dictionary<int, bool>();
         var children = AutomationElement.RootElement.FindAll(TreeScope.Children, Condition.TrueCondition);
         foreach (AutomationElement w in children)
         {
@@ -51,7 +54,11 @@ public sealed class UiaDesktopDriver : IDesktopDriver
                 {
                     continue;
                 }
-                list.Add(new DesktopWindow(c.NativeWindowHandle, c.Name, ProcessName(c.ProcessId), c.ProcessId));
+                if (!elevated.TryGetValue(c.ProcessId, out var high))
+                {
+                    elevated[c.ProcessId] = high = Integrity.HigherThanSelf(c.ProcessId);
+                }
+                list.Add(new DesktopWindow(c.NativeWindowHandle, c.Name, ProcessName(c.ProcessId), c.ProcessId, high));
             }
             catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException or COMException)
             {
@@ -85,6 +92,10 @@ public sealed class UiaDesktopDriver : IDesktopDriver
         {
             return DesktopActionResult.Fail($"找不到句柄为 {handle} 的窗口（可能已经关了），请用 desktop_windows 重新查看");
         }
+        if (window.Elevated)
+        {
+            return DesktopActionResult.Fail(DesktopInputGuard.ElevatedMessage(window));
+        }
         _onAction(window);
         return Snapshot(window);
     }, ct);
@@ -115,9 +126,20 @@ public sealed class UiaDesktopDriver : IDesktopDriver
                 expand.Expand();
             }
         }
-        else if (!MouseClick(el))
+        else
         {
-            return "这个控件点不了（没有可点击的位置，可能被挡住或在屏幕外），可以先滚动或重新读取";
+            // 没有控件接口，只能真的移鼠标去点：前台得是目标程序，鼠标落点也得在目标程序上（没被别的窗口挡住）
+            if (FocusNow(null) is var focus && DesktopInputGuard.BeforeKeys(window, focus) is { } notFront)
+            {
+                return notFront;
+            }
+            return MouseClick(el, window) switch
+            {
+                ClickOutcome.Done => null,
+                ClickOutcome.Covered => "要点的位置被别的窗口挡住了，没有点。请员工把挡住的窗口挪开，或重新读取",
+                ClickOutcome.Blocked => DesktopInputGuard.InputBlocked,
+                _ => "这个控件点不了（没有可点击的位置，可能被挡住或在屏幕外），可以先滚动或重新读取",
+            };
         }
         return null;
     }, ct);
@@ -141,16 +163,61 @@ public sealed class UiaDesktopDriver : IDesktopDriver
             }
             el.SetFocus();
             Thread.Sleep(80);
-            Keyboard.Press(new DesktopKeys.Combo(true, false, false, "A"));
-            Keyboard.Text(text);
+            // 全选、打字都是模拟键盘：打之前核对焦点，打的过程中每一小段再核对一次（员工可能中途点了别处）
+            if (DesktopInputGuard.BeforeTyping(window, FocusNow(el)) is { } wrong)
+            {
+                return wrong;
+            }
+            if (!Keyboard.Press(new DesktopKeys.Combo(true, false, false, "A")))
+            {
+                return DesktopInputGuard.InputBlocked;
+            }
+            foreach (var chunk in Chunks(text, 24))
+            {
+                ct.ThrowIfCancellationRequested();
+                if (DesktopInputGuard.BeforeTyping(window, FocusNow(el)) is { } moved)
+                {
+                    return moved;
+                }
+                if (!Keyboard.Text(chunk))
+                {
+                    return DesktopInputGuard.InputBlocked;
+                }
+            }
         }
         if (submit)
         {
+            ct.ThrowIfCancellationRequested();
             el.SetFocus();
-            Keyboard.Press(new DesktopKeys.Combo(false, false, false, "Enter"));
+            Thread.Sleep(60);
+            if (DesktopInputGuard.BeforeTyping(window, FocusNow(el)) is { } wrong)
+            {
+                return "已填写，但没有按回车：" + wrong;
+            }
+            if (!Keyboard.Press(new DesktopKeys.Combo(false, false, false, "Enter")))
+            {
+                return DesktopInputGuard.InputBlocked;
+            }
         }
         return null;
     }, ct);
+
+    private static IEnumerable<string> Chunks(string text, int size)
+    {
+        text = text.Replace("\r\n", "\n");
+        var i = 0;
+        while (i < text.Length)
+        {
+            var len = Math.Min(size, text.Length - i);
+            // 不把代理对（生僻字、表情）拆到两段里
+            if (i + len < text.Length && char.IsHighSurrogate(text[i + len - 1]))
+            {
+                len--;
+            }
+            yield return text.Substring(i, len);
+            i += len;
+        }
+    }
 
     public Task<DesktopActionResult> KeyAsync(DesktopKeys.Combo keys, CancellationToken ct) => Task.Run(() =>
     {
@@ -163,7 +230,15 @@ public sealed class UiaDesktopDriver : IDesktopDriver
         {
             return DesktopActionResult.Fail("没能切到这个窗口（可能已经关了或被别的窗口挡住），请重新读取", Last);
         }
-        Keyboard.Press(keys);
+        ct.ThrowIfCancellationRequested();
+        if (DesktopInputGuard.BeforeKeys(Last.Window, FocusNow(null)) is { } notFront)
+        {
+            return DesktopActionResult.Fail(notFront, Last);
+        }
+        if (!Keyboard.Press(keys))
+        {
+            return DesktopActionResult.Fail(DesktopInputGuard.InputBlocked, Last);
+        }
         return After(Last.Window);
     }, ct);
 
@@ -205,8 +280,12 @@ public sealed class UiaDesktopDriver : IDesktopDriver
                 return After(Last.Window);
             }
         }
-        // 没有滚动接口：鼠标移到上面滚滚轮
+        // 没有滚动接口：鼠标移到上面滚滚轮（模拟鼠标，先核对前台）
         Foreground(Last.Window.Handle);
+        if (DesktopInputGuard.BeforeKeys(Last.Window, FocusNow(null)) is { } notFront)
+        {
+            return DesktopActionResult.Fail(notFront, Last);
+        }
         if (!Mouse.Wheel(target, direction, amount))
         {
             return DesktopActionResult.Fail("这里滚动不了", Last);
@@ -230,6 +309,7 @@ public sealed class UiaDesktopDriver : IDesktopDriver
             return DesktopActionResult.Fail($"找不到编号 [{index}] 的控件，请重新读取窗口", Last);
         }
         _onAction(Last.Window);
+        ct.ThrowIfCancellationRequested(); // 员工按了 Esc / 点了停止：提示条出来之后、动手之前再看一眼
         try
         {
             if (!el.Current.IsEnabled)
@@ -500,7 +580,9 @@ public sealed class UiaDesktopDriver : IDesktopDriver
         catch (Exception ex) when (ex is ElementNotAvailableException or COMException) { return null; }
     }
 
-    private static bool MouseClick(AutomationElement el)
+    private enum ClickOutcome { NoPoint, Covered, Blocked, Done }
+
+    private static ClickOutcome MouseClick(AutomationElement el, DesktopWindow window)
     {
         try
         {
@@ -509,17 +591,61 @@ public sealed class UiaDesktopDriver : IDesktopDriver
                 var r = el.Current.BoundingRectangle;
                 if (r.IsEmpty || r.Width <= 0 || r.Height <= 0)
                 {
-                    return false;
+                    return ClickOutcome.NoPoint;
                 }
                 pt = new System.Windows.Point(r.Left + r.Width / 2, r.Top + r.Height / 2);
             }
-            Mouse.Click((int)pt.X, (int)pt.Y);
-            return true;
+            // 落点上的是不是目标程序（被别的窗口盖住时，点下去就点到别人身上了）
+            var hit = WindowFromPoint(new POINT { X = (int)pt.X, Y = (int)pt.Y });
+            GetWindowThreadProcessId(hit, out var hitPid);
+            if (hit == IntPtr.Zero || hitPid != window.ProcessId)
+            {
+                return ClickOutcome.Covered;
+            }
+            return Mouse.Click((int)pt.X, (int)pt.Y) ? ClickOutcome.Done : ClickOutcome.Blocked;
         }
         catch (Exception ex) when (ex is ElementNotAvailableException or COMException or NoClickablePointException)
         {
-            return false;
+            return ClickOutcome.NoPoint;
         }
+    }
+
+    /// <summary>
+    /// 现在的前台窗口和键盘焦点（给 DesktopInputGuard 判断）。target 为 null 时只看前台。
+    /// 焦点「在目标上」= 焦点控件就是它，或在它里面（组合框里的编辑框、表格单元格里的编辑器）。
+    /// </summary>
+    private static DesktopFocus FocusNow(AutomationElement? target)
+    {
+        var fg = GetForegroundWindow();
+        var pid = 0u;
+        if (fg != IntPtr.Zero)
+        {
+            GetWindowThreadProcessId(fg, out pid);
+        }
+        if (target is null)
+        {
+            return new DesktopFocus((long)fg, (int)pid, false, false);
+        }
+        var onTarget = false;
+        var password = false;
+        try
+        {
+            var focused = AutomationElement.FocusedElement;
+            if (focused is not null)
+            {
+                password = focused.Current.IsPassword;
+                var walker = TreeWalker.ControlViewWalker;
+                for (var e = focused; e is not null && !onTarget; e = SafeParent(walker, e))
+                {
+                    onTarget = Automation.Compare(e, target);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is ElementNotAvailableException or COMException or InvalidOperationException)
+        {
+            // 读不到焦点：按「不在目标上」处理（宁可不打）
+        }
+        return new DesktopFocus((long)fg, (int)pid, onTarget, password);
     }
 
     private static bool Foreground(long handle)
@@ -538,6 +664,86 @@ public sealed class UiaDesktopDriver : IDesktopDriver
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hWnd);
     [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hWnd);
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+    [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(POINT point);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT
+    {
+        public int X;
+        public int Y;
+    }
+
+    /// <summary>
+    /// 进程的完整性级别（UIPI）：以管理员身份运行的程序是「高」，普通程序是「中」。低的不能给高的发键盘鼠标。
+    /// 同一个员工的普通程序都查得到令牌；查令牌被拒（而我们自己不是高）基本就是管理员程序，也算「高」。
+    /// </summary>
+    private static class Integrity
+    {
+        private const int High = 0x3000;
+        private static readonly int Self = LevelOf(Environment.ProcessId).Level ?? 0x2000; // 查不到自己就按「中」
+
+        public static bool HigherThanSelf(int pid)
+        {
+            var (level, denied) = LevelOf(pid);
+            return level is { } l ? l > Self : denied && Self < High;
+        }
+
+        /// <summary>（级别，查询是否被拒绝）。级别 0x2000 = 中，0x3000 = 高（管理员），0x4000 = 系统。</summary>
+        private static (int? Level, bool Denied) LevelOf(int pid)
+        {
+            var process = OpenProcess(0x1000, false, (uint)pid); // PROCESS_QUERY_LIMITED_INFORMATION
+            if (process == IntPtr.Zero)
+            {
+                return (null, Marshal.GetLastWin32Error() == 5);
+            }
+            try
+            {
+                if (!OpenProcessToken(process, 0x0008, out var token)) // TOKEN_QUERY
+                {
+                    return (null, Marshal.GetLastWin32Error() == 5);
+                }
+                try
+                {
+                    GetTokenInformation(token, 25, IntPtr.Zero, 0, out var size); // TokenIntegrityLevel
+                    if (size == 0)
+                    {
+                        return (null, false);
+                    }
+                    var buffer = Marshal.AllocHGlobal((int)size);
+                    try
+                    {
+                        if (!GetTokenInformation(token, 25, buffer, size, out _))
+                        {
+                            return (null, false);
+                        }
+                        var sid = Marshal.ReadIntPtr(buffer); // TOKEN_MANDATORY_LABEL.Label.Sid
+                        var count = Marshal.ReadByte(GetSidSubAuthorityCount(sid));
+                        return (count == 0 ? null : Marshal.ReadInt32(GetSidSubAuthority(sid, (uint)(count - 1))), false);
+                    }
+                    finally
+                    {
+                        Marshal.FreeHGlobal(buffer);
+                    }
+                }
+                finally
+                {
+                    CloseHandle(token);
+                }
+            }
+            finally
+            {
+                CloseHandle(process);
+            }
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+        [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr handle);
+        [DllImport("advapi32.dll", SetLastError = true)] private static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+        [DllImport("advapi32.dll", SetLastError = true)] private static extern bool GetTokenInformation(IntPtr token, int cls, IntPtr info, uint length, out uint returned);
+        [DllImport("advapi32.dll")] private static extern IntPtr GetSidSubAuthorityCount(IntPtr sid);
+        [DllImport("advapi32.dll")] private static extern IntPtr GetSidSubAuthority(IntPtr sid, uint index);
+    }
 
     /// <summary>SendInput 键盘：组合键、Unicode 文字。</summary>
     private static class Keyboard
@@ -562,7 +768,8 @@ public sealed class UiaDesktopDriver : IDesktopDriver
             return key.Length == 1 ? (ushort)char.ToUpperInvariant(key[0]) : (ushort)0;
         }
 
-        public static void Press(DesktopKeys.Combo combo)
+        /// <summary>返回 false = Windows 没把全部按键送出去（被拦下了）。</summary>
+        public static bool Press(DesktopKeys.Combo combo)
         {
             var inputs = new List<Native.INPUT>();
             var mods = new List<ushort>();
@@ -573,16 +780,17 @@ public sealed class UiaDesktopDriver : IDesktopDriver
             var key = Code(combo.Key);
             if (key == 0)
             {
-                return;
+                return true;
             }
             inputs.Add(Native.Key(key, false));
             inputs.Add(Native.Key(key, true));
             for (var i = mods.Count - 1; i >= 0; i--) inputs.Add(Native.Key(mods[i], true));
-            Native.Send(inputs);
+            var ok = Native.Send(inputs);
             Thread.Sleep(60);
+            return ok;
         }
 
-        public static void Text(string text)
+        public static bool Text(string text)
         {
             var inputs = new List<Native.INPUT>();
             foreach (var ch in text.Replace("\r\n", "\n"))
@@ -596,19 +804,21 @@ public sealed class UiaDesktopDriver : IDesktopDriver
                 inputs.Add(Native.Unicode(ch, false));
                 inputs.Add(Native.Unicode(ch, true));
             }
-            Native.Send(inputs);
+            var ok = Native.Send(inputs);
             Thread.Sleep(60);
+            return ok;
         }
     }
 
     private static class Mouse
     {
-        public static void Click(int x, int y)
+        public static bool Click(int x, int y)
         {
             Native.SetCursorPos(x, y);
             Thread.Sleep(40);
-            Native.Send(new List<Native.INPUT> { Native.MouseButton(0x0002), Native.MouseButton(0x0004) }); // LEFTDOWN / LEFTUP
+            var ok = Native.Send(new List<Native.INPUT> { Native.MouseButton(0x0002), Native.MouseButton(0x0004) }); // LEFTDOWN / LEFTUP
             Thread.Sleep(60);
+            return ok;
         }
 
         public static bool Wheel(AutomationElement el, string direction, int amount)
@@ -625,7 +835,10 @@ public sealed class UiaDesktopDriver : IDesktopDriver
                 var delta = (direction is "up" or "right" ? 120 : -120) * 3;
                 for (var i = 0; i < amount; i++)
                 {
-                    Native.Send(new List<Native.INPUT> { Native.MouseWheel(delta, vertical) });
+                    if (!Native.Send(new List<Native.INPUT> { Native.MouseWheel(delta, vertical) }))
+                    {
+                        return false;
+                    }
                     Thread.Sleep(80);
                 }
                 return true;
@@ -699,13 +912,9 @@ public sealed class UiaDesktopDriver : IDesktopDriver
             U = new InputUnion { Mi = new MOUSEINPUT { MouseData = delta, Flags = vertical ? 0x0800u : 0x01000u } }, // WHEEL / HWHEEL
         };
 
-        public static void Send(List<INPUT> inputs)
-        {
-            if (inputs.Count > 0)
-            {
-                SendInput((uint)inputs.Count, inputs.ToArray(), Marshal.SizeOf<INPUT>());
-            }
-        }
+        /// <summary>返回 false = 没有全部送达（UIPI 拦下、锁屏、安全桌面）。</summary>
+        public static bool Send(List<INPUT> inputs) =>
+            inputs.Count == 0 || SendInput((uint)inputs.Count, inputs.ToArray(), Marshal.SizeOf<INPUT>()) == inputs.Count;
 
         [DllImport("user32.dll", SetLastError = true)] private static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
         [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);

@@ -33,8 +33,10 @@ public class DesktopTests
     {
         public List<string> Calls { get; } = new();
         public DesktopSnapshot? Last { get; set; }
+        public List<DesktopWindow> Extra { get; } = new();
+
         public Task<IReadOnlyList<DesktopWindow>> WindowsAsync(CancellationToken ct) =>
-            Task.FromResult<IReadOnlyList<DesktopWindow>>(new[] { Erp, Shell, Notepad, Self });
+            Task.FromResult<IReadOnlyList<DesktopWindow>>(new[] { Erp, Shell, Notepad, Self }.Concat(Extra).ToList());
 
         public Task<DesktopActionResult> ReadAsync(long handle, CancellationToken ct)
         {
@@ -210,6 +212,77 @@ public class DesktopTests
 
         var missing = await tools["desktop_click"].ExecuteAsync(Args(new { index = 99 }), Ctx(), CancellationToken.None);
         Assert.False(missing.Ok);
+    }
+
+    [Fact]
+    public async Task ElevatedProgramsAreMarkedAndNotReadOrOperated()
+    {
+        var d = new FakeDriver();
+        d.Extra.Add(new DesktopWindow(505, "WMS 管理端", "WMS", 55, Elevated: true));
+        var tools = DesktopToolSet.Create(d, Opts()).ToDictionary(t => t.Name);
+
+        var list = await tools["desktop_windows"].ExecuteAsync(Args(new { }), Ctx(), CancellationToken.None);
+        Assert.Contains("句柄 505：WMS 管理端（WMS）——以管理员身份运行，AI 操作不了", list.Output);
+        Assert.Contains("句柄 101：ERP - 入库单（ERP）\n", list.Output.Replace("\r\n", "\n") + "\n");
+
+        // 读之前就拦下，说清楚原因和办法；驱动没被调用
+        var read = await tools["desktop_read"].ExecuteAsync(Args(new { window = "505" }), Ctx(), CancellationToken.None);
+        Assert.False(read.Ok);
+        Assert.Contains("以管理员身份运行", read.Output);
+        Assert.Contains("不要选「以管理员身份运行」", read.Output);
+        Assert.DoesNotContain(d.Calls, c => c.StartsWith("read", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void OnlyAPhysicalEscOutsideFlyknitBuddyStopsTheTask()
+    {
+        const uint esc = DesktopEscape.VkEscape;
+        Assert.True(DesktopEscape.IsStop(esc, 0, keyDown: true, foregroundIsSelf: false));
+        // 松开不算（一次按键只停一次）；别的键不算
+        Assert.False(DesktopEscape.IsStop(esc, 0, keyDown: false, foregroundIsSelf: false));
+        Assert.False(DesktopEscape.IsStop(0x0D, 0, keyDown: true, foregroundIsSelf: false));
+        // AI 自己用 SendInput 发的 Esc（desktop_key Esc）带注入标记：不能把自己停掉
+        Assert.False(DesktopEscape.IsStop(esc, DesktopEscape.FlagInjected, keyDown: true, foregroundIsSelf: false));
+        Assert.False(DesktopEscape.IsStop(esc, DesktopEscape.FlagLowerIlInjected, keyDown: true, foregroundIsSelf: false));
+        // 员工在 FlyknitBuddy 窗口里按 Esc（关弹窗、取消确认）：是在用 FlyknitBuddy，不停任务
+        Assert.False(DesktopEscape.IsStop(esc, 0, keyDown: true, foregroundIsSelf: true));
+        // 扩展键标记（0x01）这类别的标志位不影响判断
+        Assert.True(DesktopEscape.IsStop(esc, 0x01, keyDown: true, foregroundIsSelf: false));
+    }
+
+    [Fact]
+    public void SimulatedTypingOnlyWhenTheTargetFieldReallyHasFocus()
+    {
+        var ok = new DesktopFocus(Erp.Handle, Erp.ProcessId, FocusedIsTarget: true, FocusedIsPassword: false);
+        Assert.Null(DesktopInputGuard.BeforeTyping(Erp, ok));
+        Assert.Null(DesktopInputGuard.BeforeKeys(Erp, ok));
+
+        // 同一个程序弹出的对话框在前台：按键可以（比如关掉对话框），但焦点不在要填的框上就不打字
+        var dialog = new DesktopFocus(9999, Erp.ProcessId, FocusedIsTarget: false, FocusedIsPassword: false);
+        Assert.Null(DesktopInputGuard.BeforeKeys(Erp, dialog));
+        Assert.Contains("焦点不在要填的输入框上", DesktopInputGuard.BeforeTyping(Erp, dialog));
+
+        // 员工切到了别的程序（聊天软件）：字会打到别人那里去，一个字都不打
+        var other = new DesktopFocus(Notepad.Handle, Notepad.ProcessId, FocusedIsTarget: true, FocusedIsPassword: false);
+        Assert.Contains("不在最前面", DesktopInputGuard.BeforeTyping(Erp, other));
+        Assert.Contains("不在最前面", DesktopInputGuard.BeforeKeys(Erp, other));
+
+        // 锁屏、UAC 弹窗：读不到前台
+        var locked = new DesktopFocus(0, 0, false, false);
+        Assert.Contains("没有前台窗口", DesktopInputGuard.BeforeTyping(Erp, locked));
+        Assert.Contains("没有前台窗口", DesktopInputGuard.BeforeKeys(Erp, locked));
+
+        // 焦点跳到了密码框：不打（哪怕「在目标上」——目标本身就是密码框时驱动和 DesktopRisk 早拦了）
+        var password = new DesktopFocus(Erp.Handle, Erp.ProcessId, FocusedIsTarget: true, FocusedIsPassword: true);
+        Assert.Contains("密码", DesktopInputGuard.BeforeTyping(Erp, password));
+    }
+
+    [Fact]
+    public void GuideTellsTheModelHowToHandleFocusElevationAndEsc()
+    {
+        Assert.Contains("重新 desktop_read", DesktopRunExtension.Guide);
+        Assert.Contains("管理员身份运行", DesktopRunExtension.Guide);
+        Assert.Contains("Esc", DesktopRunExtension.Guide);
     }
 
     [Fact]
