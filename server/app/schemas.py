@@ -7,7 +7,7 @@ Scene = Literal["chat", "agent", "code", "translate", "title", "vision", "asr"]
 # asr 是语音转文字，和对话模型不通用，所以它没有回退场景
 # embedding：把文字转成向量，员工端用来按意思检索记忆；没配置时员工端只按字面匹配
 # code：开了「开发者工具」的办事任务（读代码、改代码、跑 git）；没单独配置时回退到 agent
-SCENES: tuple[str, ...] = ("chat", "agent", "code", "translate", "title", "vision", "asr", "embedding")
+SCENES: tuple[str, ...] = ("chat", "agent", "code", "translate", "title", "vision", "asr", "embedding", "background")
 
 # 「深度思考」开关的写法（客户端统一发 enable_thinking: bool，网关按模型配置换成上游认的参数）：
 #   enable_thinking       原样转发（通义千问 / 百炼等）
@@ -344,6 +344,8 @@ class ClientConfigOut(BaseModel):
     tool_rules: list[dict] = Field(default_factory=list)
     #: 钩子的匹配条件（docs/hooks.md）：只有事件、工具、参数匹配、出错怎么办，没有地址和密钥。总开关关着时为空
     hooks: list[dict] = Field(default_factory=list)
+    #: 运行环境包（docs/runtime-pack.md）：IT 上传的 Python / Node / Git，员工端自动下载、加进命令的 PATH。关着时 enabled=false
+    runtimes: dict = Field(default_factory=dict)
 
 
 class DevicePolicyIn(BaseModel):

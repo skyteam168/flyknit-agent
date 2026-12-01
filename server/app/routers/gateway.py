@@ -140,10 +140,15 @@ async def chat_completions(
                 status_code=429,
             )
 
-    try:
-        targets = await model_router.resolve(session, scene, model_id)
-    except model_router.NoRouteError as exc:
-        return _error(503, str(exc))
+    # 后台调用（压缩、复盘、整理记忆……）：IT 配了「后台整理」场景就走便宜模型，不占主模型（见 model_router.background_route）
+    targets = await model_router.background_route(session, purpose, body)
+    if targets is not None:
+        scene, usage_scene = "background", "background"
+    else:
+        try:
+            targets = await model_router.resolve(session, scene, model_id)
+        except model_router.NoRouteError as exc:
+            return _error(503, str(exc))
 
     # 数据脱敏（services/dlp.py）：发给上游的是换过占位符的副本；body 保留原值（归档、子任务计数照旧用原值）
     want_search = bool(body.pop("flyknit_web_search", False)) and scene == "chat"
