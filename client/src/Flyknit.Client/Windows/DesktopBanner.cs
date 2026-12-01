@@ -19,8 +19,11 @@ public sealed class DesktopBanner : Window
     private string _conversationId = "";
     private long _target;
 
-    /// <summary>员工点了「停止」：对话 ID。</summary>
+    /// <summary>员工点了「停止」（或按了实体 Esc）：对话 ID。</summary>
     public event Action<string>? StopRequested;
+
+    /// <summary>显示期间按实体 Esc 也能停（只听不拦，Esc 照常传给当前窗口）。</summary>
+    private readonly EscapeStopHook _escape;
 
     public DesktopBanner()
     {
@@ -45,11 +48,20 @@ public sealed class DesktopBanner : Window
             Cursor = System.Windows.Input.Cursors.Hand,
             Focusable = false,
         };
-        stop.Click += (_, _) =>
+        stop.Click += (_, _) => RequestStop("按钮");
+        _escape = new EscapeStopHook(() => RequestStop("Esc"));
+        IsVisibleChanged += (_, _) =>
         {
-            StopRequested?.Invoke(_conversationId);
-            Hide();
+            if (IsVisible)
+            {
+                _escape.Start();
+            }
+            else
+            {
+                _escape.Stop();
+            }
         };
+        Closed += (_, _) => _escape.Dispose();
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         row.Children.Add(new Dot());
         row.Children.Add(_text);
@@ -64,6 +76,17 @@ public sealed class DesktopBanner : Window
             Child = row,
         };
         SizeChanged += (_, _) => Place();
+    }
+
+    private void RequestStop(string how)
+    {
+        if (!IsVisible || _conversationId.Length == 0)
+        {
+            return;
+        }
+        Log.Info($"电脑操作：员工用{how}停止（对话 {_conversationId}）");
+        StopRequested?.Invoke(_conversationId);
+        Hide();
     }
 
     /// <summary>显示（或更新）：正在操作哪个对话的哪个窗口。每次操作前都调用。</summary>
