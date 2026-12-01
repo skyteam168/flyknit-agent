@@ -874,6 +874,10 @@ class McpVendor(Base):
     #: 管理员标成只读的工具（对方工具原名）：对方没声明 readOnlyHint 的查询类工具，员工端不再每次确认。
     #: 对方声明了 destructiveHint 的员工端不认这个标注。老行升级后是 NULL，按空处理（docs/approval-p0.md 第 6 节）
     readonly_tools: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
+    #: 「本任务内同意一次」（docs/approval-p0.md 第 11 节）：对方声明会删改数据（destructiveHint）的工具，
+    #: 员工在同一个任务里选过「本任务内不再询问」就不再问；不会永久记住。还要安全中心 mcp_task_approval 打开才生效。
+    #: 给本机浏览器自动化这类连接器用（playwright 把打开网址、点击都标成会删改数据）
+    task_approval: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     #: 由哪个插件装进来的（plugins.id）。空 = 管理员直接配置

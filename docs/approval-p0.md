@@ -220,3 +220,30 @@
 - 跑 Flyknit.Client 的语法检查；
 - 帮助中心更新 `site/guide/safety.md`、`experts.md`、`connectors.md` 和 `site/admin/security-center.md`；
 - 最后由你在 Windows 实机上验收：派一位用 MCP 查询的专家，点击次数应明显减少；高危操作照旧逐条确认。
+
+## 11. 改动六：连接器「本任务内同意一次」（后加）
+
+**问题**：员工跑网页任务时，AI 用 playwright 这类浏览器自动化连接器，每一步都要点「允许」。playwright 把打开网址、点击、输入、
+执行 JavaScript 都声明成 `destructiveHint`（可能删改数据），按第 6 条规则每次都问、不能「以后自动」，后台标只读也不生效。
+
+**做法**（默认不变，IT 两处都打开才生效）：
+
+1. 后台连接器表单勾「本任务内同意一次」（`mcp_vendors.task_approval`，员工端改不了；老后台保存表单不带这个字段时不清掉）；
+2. 安全中心打开「连接器『本任务内同意一次』」（`mcp_task_approval`，默认关、锁定，全厂 / 部门 / 单台）。
+
+两样都开时，`McpTool.Assess` 把这个连接器声明会删改数据的操作判成「写入」、按连接器记本任务授权（`SessionKey = mcp-task:<连接器>`），
+确认卡上出现「本任务内不再询问」：员工选一次，本任务里这个连接器的操作都不再问。
+
+**不变的**：
+
+- 不给规则候选，**不能记成永久规则**；换一个任务重新问；
+- 读到疑似注入的内容后（污染模式）照样每次问，「本任务内」也跳不过；
+- IT 的工具规则（ToolRules）、钩子照样能收紧；
+- 别的连接器不受影响，同一个任务里另一个连接器照问。
+
+**配套（A）**：办事提示词的「AI 浏览器」一段加了一句：普通的打开、点击、填写优先用内置浏览器工具（能按网站记住同意），
+只有内置做不到的（执行 JavaScript、上传文件、多标签页）才用浏览器类连接器；刷新页面用 browser_open，不为刷新去执行 JavaScript。
+
+测试：`McpTests.TaskApprovalNeedsBothTheConnectorFlagAndTheSecuritySwitch`、
+`SessionApprovalTests.ABrowserConnectorIsAskedOncePerTaskWhenItAllowsIt` / `AfterASuspectedInjectionTheBrowserConnectorAsksEveryTimeAgain`、
+`server/tests/test_mcp.py` 的 task_approval 两个用例。

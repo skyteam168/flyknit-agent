@@ -286,3 +286,25 @@ async def test_devices_cannot_mark_tools_readonly(client, device_headers):
     assert r.status_code in (401, 403)
     assert (await client.get("/api/v1/client/mcp/vendors", headers=device_headers)).json()[0]["readonly_tools"] == []
 
+
+
+# ---------- 「本任务内同意一次」（docs/approval-p0.md 第 11 节）----------
+async def test_task_approval_is_off_by_default_reaches_devices_and_old_forms_keep_it(client, device_headers):
+    out = await create(client)
+    assert out["task_approval"] is False
+    assert (await client.get("/api/v1/client/mcp/vendors", headers=device_headers)).json()[0]["task_approval"] is False
+
+    r = await client.patch("/api/v1/admin/mcp/vendors/tencent-docs", headers=ADMIN, json={"task_approval": True})
+    assert r.status_code == 200 and r.json()["task_approval"] is True
+    assert (await client.get("/api/v1/client/mcp/vendors", headers=device_headers)).json()[0]["task_approval"] is True
+    # 老后台保存表单不带这个字段：不清掉
+    r = await client.put("/api/v1/admin/mcp/vendors/tencent-docs", headers=ADMIN, json={**TENCENT_DOCS, "description": "改了介绍"})
+    assert r.json()["task_approval"] is True
+    # 员工端改不了
+    r = await client.patch("/api/v1/admin/mcp/vendors/tencent-docs", headers=device_headers, json={"task_approval": False})
+    assert r.status_code in (401, 403)
+
+
+async def test_task_approval_security_switch_is_off_and_locked_by_default(client, device_headers):
+    config = (await client.get("/api/v1/client/config", headers=device_headers)).json()
+    assert config["security"]["mcp_task_approval"] == {**config["security"]["mcp_task_approval"], "value": False, "locked": True}

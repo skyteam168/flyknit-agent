@@ -18,12 +18,15 @@ public sealed class McpTool : ITool, IParallelTool
 {
     private readonly Func<string, JsonNode?, CancellationToken, Task<McpCallResult>> _call;
     private readonly Func<bool>? _markedReadOnly;
+    private readonly Func<bool>? _taskApproval;
 
+    /// <param name="taskApproval">管理员给这个连接器勾了「本任务内同意一次」没有（每次判定时现查）。</param>
     /// <param name="markedReadOnly">管理员在后台把这个工具标成只读了没有（docs/approval-p0.md 第 6 节）。
     /// 每次判定时现查：管理员改了标注，员工端下次拉到连接器配置就生效，不用重连。</param>
     public McpTool(string serverId, string serverName, McpToolInfo info, Func<string, JsonNode?, CancellationToken, Task<McpCallResult>> call,
-        Func<bool>? markedReadOnly = null)
+        Func<bool>? markedReadOnly = null, Func<bool>? taskApproval = null)
     {
+        _taskApproval = taskApproval;
         ServerId = serverId;
         ServerName = serverName;
         Info = info;
@@ -70,6 +73,17 @@ public sealed class McpTool : ITool, IParallelTool
         var reason = $"{ServerName} 的操作会在对方系统里生效";
         if (Info.Destructive)
         {
+            // IT 给这个连接器勾了「本任务内同意一次」、安全中心也打开了（docs/approval-p0.md 第 11 节）：
+            // 员工在这个任务里选过「本任务内不再询问」，这个连接器的操作就不再问（按连接器记，换任务重新问）。
+            // 仍然不给「以后自动执行」（没有规则候选）；读到疑似注入后 AgentLoop 会改成每次都问
+            if (_taskApproval?.Invoke() == true && ctx.Security?.On(SecuritySettings.McpTaskApproval, false) == true)
+            {
+                return PolicyDecision.Confirm($"{reason}（IT 允许本任务内同意一次）") with
+                {
+                    Effect = CommandEffect.Write,
+                    SessionKey = "mcp-task:" + ServerId.ToLowerInvariant(),
+                };
+            }
             // 可能删改对方数据：每次都问，不给「以后自动执行」
             return PolicyDecision.Confirm(reason) with { Effect = CommandEffect.Destructive };
         }

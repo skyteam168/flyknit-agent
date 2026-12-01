@@ -57,6 +57,7 @@ def _admin_out(v: McpVendor) -> McpVendorOut:
         preset_masked={k: mask(val) for k, val in _preset(v).items() if val},
         oauth=v.oauth or {}, examples=v.examples or [], timeout_ms=v.timeout_ms,
         skip_tls_verify=bool(v.skip_tls_verify), readonly_tools=list(v.readonly_tools or []),
+        task_approval=bool(v.task_approval),
         sort_order=v.sort_order, enabled=v.enabled, updated_at=v.updated_at,
     )
 
@@ -75,6 +76,7 @@ def _client_out(v: McpVendor) -> McpClientVendorOut:
         needs_input=mcp_catalog.needs_input(fields, preset),
         oauth=v.oauth or {}, examples=v.examples or [], timeout_ms=v.timeout_ms,
         skip_tls_verify=bool(v.skip_tls_verify), readonly_tools=list(v.readonly_tools or []),
+        task_approval=bool(v.task_approval),
         updated_at=v.updated_at,
     )
 
@@ -95,6 +97,8 @@ def _apply(v: McpVendor, data: McpVendorIn) -> None:
         v.skip_tls_verify = False
     if data.readonly_tools is not None:
         _set_readonly(v, data.readonly_tools)
+    if data.task_approval is not None:
+        _set_task_approval(v, data.task_approval)
     v.url = v.url.strip()
     v.command = v.command.strip()
     v.examples = [e.strip() for e in data.examples if e.strip()][:8]
@@ -110,6 +114,13 @@ def _apply(v: McpVendor, data: McpVendorIn) -> None:
         keys = {f.key for f in data.fields}
         merged = {k: val for k, val in merged.items() if k in keys}
         v.preset_enc = encrypt(json.dumps(merged, ensure_ascii=False)) if merged else ""
+
+
+def _set_task_approval(v: McpVendor, on: bool) -> None:
+    """「本任务内同意一次」放宽了员工端的确认，改动记一条日志。"""
+    if bool(v.task_approval) != bool(on):
+        log.info("MCP 连接器 %s 的「本任务内同意一次」改为 %s", v.id, bool(on))
+    v.task_approval = bool(on)
 
 
 def _set_readonly(v: McpVendor, names: list[str]) -> None:
@@ -172,6 +183,8 @@ async def patch_vendor(vendor_id: str, data: McpVendorPatch, session: AsyncSessi
         v.sort_order = data.sort_order
     if data.readonly_tools is not None:
         _set_readonly(v, data.readonly_tools)
+    if data.task_approval is not None:
+        _set_task_approval(v, data.task_approval)
     await session.commit()
     config_events.bump()
     return _admin_out(v)

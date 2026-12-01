@@ -95,6 +95,7 @@ const form = reactive({
   timeoutSec: 60,
   skip_tls_verify: false,
   readonlyText: '',
+  task_approval: false,
   sort_order: 0,
   enabled: true,
 })
@@ -147,6 +148,7 @@ function fill(v: Partial<McpVendor> & { preset?: Record<string, string> }) {
   form.timeoutSec = Math.round((v.timeout_ms ?? 60000) / 1000)
   form.skip_tls_verify = !!v.skip_tls_verify
   form.readonlyText = (v.readonly_tools ?? []).join('\n')
+  form.task_approval = !!v.task_approval
   form.sort_order = v.sort_order ?? 0
   form.enabled = v.enabled ?? true
 }
@@ -224,6 +226,7 @@ function payload(): McpVendorIn {
     timeout_ms: Math.max(5, Math.min(600, form.timeoutSec || 60)) * 1000,
     skip_tls_verify: form.transport !== 'stdio' && !!form.skip_tls_verify,
     readonly_tools: form.readonlyText.split('\n').map((t) => t.trim()).filter(Boolean),
+    task_approval: !!form.task_approval,
     sort_order: form.sort_order,
     enabled: form.enabled,
   }
@@ -479,6 +482,14 @@ async function runTest() {
           <p class="hint">
             只填查询类、不会改对方数据的工具：员工用它们时不再每次确认。在线服务可以在「测试连接」里直接勾选；
             对方自己声明了「会删改数据」的工具，填了也不生效。
+          </p>
+        </el-form-item>
+        <el-form-item label="本任务内同意一次">
+          <el-checkbox v-model="form.task_approval">对方声明「会删改数据」的操作，员工在同一个任务里同意一次即可</el-checkbox>
+          <p class="hint">
+            给 playwright 这类本机浏览器自动化用：它把打开网址、点击、执行脚本都标成「会删改数据」，不勾的话每一步都要员工点。
+            勾上后员工在确认卡上选「本任务内不再询问」，这个连接器在本任务里就不再问；换一个任务重新问，不会永久记住；
+            读到疑似注入的内容后照样每次问。还要在「安全中心」打开「连接器『本任务内同意一次』」才生效（可按部门、单台电脑开）。
           </p>
         </el-form-item>
 

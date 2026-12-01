@@ -1507,6 +1507,10 @@ const zh = {
           risk: '关闭后 AI 删除的文件直接永久删除，不进回收站，无法恢复。',
         },
         network_allowlist: { title: '网络访问白名单', risk: '关闭后 AI 可以访问任意网址。' },
+        mcp_task_approval: {
+          title: '连接器「本任务内同意一次」',
+          risk: '开启后，IT 指定的连接器（如浏览器自动化）会改数据的操作，在同一个任务里同意一次就不再询问；新任务重新问，不会永久记住；读到可疑内容后照样每次问。',
+        },
         conversation_share: {
           title: '分享对话',
           risk: '开启后可以把对话里选中的消息生成链接分享给同事：选中的文字会上传一份到公司服务器，同事在员工端里只读查看。每次分享、查看都会记录审计。',
@@ -4085,6 +4089,10 @@ const vi: Messages = {
           title: 'Danh sách trang được phép truy cập',
           risk: 'Tắt rồi thì AI vào được mọi địa chỉ web.',
         },
+        mcp_task_approval: {
+          title: 'Kết nối «đồng ý một lần trong nhiệm vụ»',
+          risk: 'Bật lên thì với kết nối IT chỉ định (như tự động hóa trình duyệt), thao tác có thể sửa dữ liệu chỉ cần đồng ý một lần trong cùng nhiệm vụ; nhiệm vụ mới hỏi lại, không ghi nhớ vĩnh viễn; đọc phải nội dung đáng ngờ thì vẫn hỏi mỗi lần.',
+        },
         conversation_share: {
           title: 'Chia sẻ cuộc trò chuyện',
           risk: 'Bật lên thì có thể chọn tin nhắn trong cuộc trò chuyện để tạo liên kết chia sẻ cho đồng nghiệp: phần văn bản được chọn sẽ tải một bản lên máy chủ công ty, đồng nghiệp xem (chỉ đọc) trong ứng dụng. Mỗi lần chia sẻ, xem đều được ghi kiểm toán.',
@@ -6660,6 +6668,10 @@ const en: Messages = {
         network_allowlist: {
           title: 'Website allowlist',
           risk: 'Once off, the AI can reach any address on the web.',
+        },
+        mcp_task_approval: {
+          title: 'Connectors: approve once per task',
+          risk: 'Once on, for connectors IT picks (such as browser automation), actions that may change data need approval only once within the same task; a new task asks again, nothing is remembered for good, and after suspicious content it asks every time.',
         },
         conversation_share: {
           title: 'Share conversations',

@@ -170,6 +170,37 @@ public class McpTests
         Assert.False(store.IsAllowed(MakeTool(false, false, "create_sheet_v2").Assess(args, Ctx()).Rule));
     }
 
+    // ---------- 「本任务内同意一次」（docs/approval-p0.md 第 11 节）----------
+
+    private static McpTool Browser(string name, bool taskApproval) =>
+        new("playwright", "playwright", new McpToolInfo(name, "", "", new JsonObject { ["type"] = "object" }, false, true),
+            (_, _, _) => Task.FromResult(new McpCallResult(false, "ok")), taskApproval: () => taskApproval);
+
+    private static ToolContext WithSwitch(bool on) => new()
+    {
+        Policy = CommandPolicy.Default(),
+        ConversationId = "c1",
+        Security = new SecuritySettings(new Dictionary<string, SecurityItem> { [SecuritySettings.McpTaskApproval] = new() { Value = on, Locked = true } }),
+    };
+
+    [Fact]
+    public void TaskApprovalNeedsBothTheConnectorFlagAndTheSecuritySwitch()
+    {
+        var args = JsonDocument.Parse("{}").RootElement;
+        // 两样都开：本任务内可以放行（按连接器记），但仍然不能「以后自动执行」
+        var both = Browser("browser_evaluate", true).Assess(args, WithSwitch(true));
+        Assert.Equal(RiskLevel.Confirm, both.Level);
+        Assert.Equal(CommandEffect.Write, both.Effect);
+        Assert.False(both.Rememberable);
+        Assert.Equal("mcp-task:playwright", both.SessionKey);
+        Assert.Equal(both.SessionKey, Browser("browser_click", true).Assess(args, WithSwitch(true)).SessionKey);
+
+        // 只开一样：照旧每次都问
+        Assert.Equal(CommandEffect.Destructive, Browser("browser_evaluate", true).Assess(args, WithSwitch(false)).Effect);
+        Assert.Equal(CommandEffect.Destructive, Browser("browser_evaluate", false).Assess(args, WithSwitch(true)).Effect);
+        Assert.Equal(CommandEffect.Destructive, Browser("browser_evaluate", true).Assess(args, Ctx()).Effect); // 老服务端没下发开关
+    }
+
     // ---------- 管理员标的只读（docs/approval-p0.md 第 6 节）----------
 
     private static McpTool Marked(bool declaredReadOnly, bool destructive, Func<bool> marked) =>

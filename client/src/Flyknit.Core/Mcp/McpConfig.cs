@@ -46,6 +46,12 @@ public sealed class McpVendor
     /// 对方声明了 destructiveHint 的标了也不生效。老服务端没有这个字段，按空处理。
     /// </summary>
     [JsonPropertyName("readonly_tools")] public List<string> ReadonlyTools { get; set; } = new();
+
+    /// <summary>
+    /// 「本任务内同意一次」（docs/approval-p0.md 第 11 节）：对方声明会删改数据的工具，员工在一个任务里选过
+    /// 「本任务内不再询问」就不再问；不永久记。还要安全中心 mcp_task_approval 打开。老服务端没有这个字段，按关处理。
+    /// </summary>
+    [JsonPropertyName("task_approval")] public bool TaskApproval { get; set; }
     [JsonPropertyName("updated_at")] public DateTimeOffset UpdatedAt { get; set; }
 
     // ---- 来源（老服务端没有这些字段：按「管理员手工建的」处理）----

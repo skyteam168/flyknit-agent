@@ -146,6 +146,8 @@ export interface McpVendor {
   skip_tls_verify: boolean
   /** 标成只读的工具（对方工具原名）：员工端用它们不再每次确认；对方声明会删改数据的标了也不生效 */
   readonly_tools: string[]
+  /** 本任务内同意一次：对方声明会删改数据的操作，员工在一个任务里同意一次即可（还要安全中心 mcp_task_approval） */
+  task_approval?: boolean
   sort_order: number
   enabled: boolean
   updated_at: string
