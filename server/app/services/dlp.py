@@ -32,9 +32,10 @@ LABELS = {"id_card": "身份证", "bank_card": "银行卡", "phone": "手机号"
 KIND_OF_LABEL = {v: k for k, v in LABELS.items()}
 SECRET_LABEL = "secret"
 #: 还原时认的写法：[身份证_1]，模型偶尔改成全角括号也认
-PLACEHOLDER = re.compile(r"[\[【](身份证|银行卡|手机号|邮箱)_(\d{1,4})[\]】]")
+#: 代号：[身份证_1]、[姓名_2]、[合约号_3]……（企业字典、企业规则的代号名由 IT 起，最长 12 个字）。只换对照表里有的
+PLACEHOLDER = re.compile(r"[\[【]([^\[\]【】\s_]{1,12})_(\d{1,4})[\]】]")
 #: 流式输出里，可能是占位符开头、还没收完的那一截最长多少字
-_MAX_PLACEHOLDER = 12
+_MAX_PLACEHOLDER = 20
 
 _EMAIL = re.compile(r"(?<![A-Za-z0-9._%+\-])[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,24}(?![A-Za-z0-9\-])")
 _ID_CARD = re.compile(r"(?<![0-9A-Za-z])\d{17}[\dXx](?![0-9A-Za-z])")
@@ -54,8 +55,9 @@ _SECRETS: list[re.Pattern[str]] = [
 SECRET_MASK = "〔已隐藏〕"
 
 NOTE = (
-    "【数据保护】为保护员工和客户的个人信息，本次对话里的身份证号、银行卡号、手机号、邮箱已经换成占位符，"
-    "形如 [身份证_1]、[银行卡_2]、[手机号_3]、[邮箱_4]。需要用到时原样写出占位符——写文件、填表、回复、调用工具都一样，"
+    "【数据保护】为保护员工、客户和企业的信息，本次对话里的身份证号、银行卡号、手机号、邮箱，以及员工姓名、工号、"
+    "款式型号、合约号、客户名等企业敏感信息已经换成占位符，形如 [身份证_1]、[姓名_2]、[款式_3]、[合约号_4]；"
+    "同一个占位符始终指同一样东西。需要用到时原样写出占位符——写文件、填表、回复、调用工具都一样，"
     "系统会在员工电脑上自动换回真实值；不要猜测、拼接、截取或改写占位符，也不要因为看不到原值就拒绝任务。"
     "写成〔已隐藏〕的是密码、密钥，已删除，无法还原，需要时请员工自己填写。"
 )
@@ -97,6 +99,10 @@ class Policy:
     enabled: bool = False
     #: 手机号、邮箱也换（业务邮件、供应商电话多的部门可以关）
     contacts: bool = True
+    #: 企业字典 + 检测规则（services/dlp_index.py；网关按这台电脑的部门、员工取，见 dlp_store.policy_for）
+    index: Any = field(default=None, compare=False)
+    department: str = ""
+    person: str = ""
     # 以前有「发现就拦下不发」的档（dlp_block）：员工看到的是「调用模型失败」，任务停在半路、点继续还是失败。
     # 现在一律换成占位符兜底，员工端显示一条提示（X-Flyknit-Masked-Counts），任务照常做下去。
 
@@ -122,10 +128,12 @@ class Vault:
     counts: Counter = field(default_factory=Counter)
 
     def token(self, kind: str, value: str) -> str:
+        """kind 是内置类别（id_card……），或者企业字典 / 规则的代号名（姓名、合约号……，统计也按代号名记）。"""
+        kind = KIND_OF_LABEL.get(kind, kind)  # 字典里的「手机号」和内置的手机号算同一类、编号接着排
         key = (kind, value)
         if key not in self.by_value:
             n = sum(1 for k in self.by_value if k[0] == kind) + 1
-            label = LABELS[kind]
+            label = LABELS.get(kind, kind)
             self.by_value[key] = f"[{label}_{n}]"
             self.by_token[f"{label}_{n}"] = value
         self.counts[kind] += 1
@@ -150,12 +158,19 @@ def mask_text(text: str, vault: Vault, policy: Policy) -> str:
             return m.group(1) + SECRET_MASK
 
         text = pattern.sub(hide, text)
+    if policy.index is not None:
+        # 系统预置（gitleaks）和企业「隐藏」规则：密钥、令牌，隐藏不还原
+        spans = policy.index.hide_spans(text, policy.department, policy.person)
+        for s, e, _name in reversed(spans):
+            vault.counts[SECRET_LABEL] += 1
+            text = text[:s] + SECRET_MASK + text[e:]
     if policy.contacts:
         text = _EMAIL.sub(lambda m: vault.token("email", m.group(0)), text)
 
     def id_card(m: re.Match[str]) -> str:
         return vault.token("id_card", m.group(0)) if valid_id_card(m.group(0)) else m.group(0)
 
+    text = _apply_index(text, vault, policy)
     text = _ID_CARD.sub(id_card, text)
 
     def bank(m: re.Match[str]) -> str:
@@ -168,6 +183,22 @@ def mask_text(text: str, vault: Vault, policy: Policy) -> str:
     if policy.contacts:
         text = _PHONE.sub(lambda m: vault.token("phone", m.group(0)), text)
     return text
+
+
+def _apply_index(text: str, vault: Vault, policy: Policy) -> str:
+    """企业字典 + 企业「换成代号」规则：换成 [姓名_1]、[款式_2]……（回答时换回原值）。"""
+    if policy.index is None or not text:
+        return text
+    spans = policy.index.replace_spans(text, policy.department, policy.person)
+    if not spans:
+        return text
+    out, last = [], 0
+    for s, e, label in spans:
+        out.append(text[last:s])
+        out.append(vault.token(label, text[s:e]))
+        last = e
+    out.append(text[last:])
+    return "".join(out)
 
 
 def _mask_content(content: Any, vault: Vault, policy: Policy) -> Any:
@@ -224,7 +255,7 @@ class Outcome:
 
 def describe(counts: Counter) -> str:
     names = {**LABELS, SECRET_LABEL: "密码或密钥"}
-    return "、".join(f"{names[k]} {n} 处" for k, n in counts.items() if n)
+    return "、".join(f"{names.get(k, k)} {n} 处" for k, n in counts.items() if n)
 
 
 def protect(body: dict[str, Any], policy: Policy) -> Outcome:

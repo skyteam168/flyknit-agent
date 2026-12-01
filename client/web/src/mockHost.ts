@@ -415,8 +415,10 @@ export function createMockHost(): HostTransport {
   const shareOk = (data: unknown, id?: string) => ({ ok: true, data: data == null ? data : JSON.parse(JSON.stringify(data)), ...(id ? { link: `http://flyknit.local:8000/s/${id}` } : {}) })
   // AI 专用文件夹（trust.get / trust.set）
   const mockTrusted = new Set<string>()
+  // 我的保护词（dlp.*）
+  const mockMyTerms: { id: number; value: string; label: string; created_at: string }[] = [{ id: 1, value: '新配方A7', label: '配方', created_at: '2026-11-30T08:00:00Z' }]
   // 迁移包（migration.*）
-  const mockMigrationHistory: Record<string, unknown>[] = []
+const mockMigrationHistory: Record<string, unknown>[] = []
   // 开发预览用的假产出文件
   const mockOutputs = [
     { path: 'D:\\工作区\\日报\\营业部Q3需求沟通会.pptx', name: '营业部Q3需求沟通会.pptx', extension: 'pptx', size: 2_418_000, modifiedAt: now(), previewable: true, exists: true },
@@ -2086,6 +2088,31 @@ export function createMockHost(): HostTransport {
         const entry = { at: new Date().toISOString(), fromMachine: 'PC-QC-OLD', exportedAt: new Date(Date.now() - 3600_000).toISOString(), file: 'FlyknitBuddy-迁移包.fkmig', conversations: 37, messages: 812, schedules: 3, projects: 2, workspaces: 1, memories: 0, skipped: 4 }
         mockMigrationHistory.unshift(entry)
         return { ok: true, message: '', result: entry }
+      }
+      // 敏感保护（features/privacy）：模拟服务端的企业字典 —— 合约号、款式、几个员工名字、我的保护词
+      case 'dlp.check': {
+        const text = String(p.text ?? '')
+        const counts: Record<string, number> = {}
+        const add = (k: string, n: number) => n && (counts[k] = (counts[k] ?? 0) + n)
+        add('合约号', (text.match(/\bHT-\d{4}-\d{3,6}\b/g) ?? []).length)
+        add('款式', (text.match(/vapor[\s_-]?17|hypervenom[\s_-]?elite[\s_-]?low/gi) ?? []).length)
+        add('姓名', (text.match(/阮世明|张三|Nguyễn Văn A/g) ?? []).length)
+        add('phone', (text.match(/\b(?:\+?84|0)\d{9}\b/g) ?? []).length)
+        for (const term of mockMyTerms) add(term.label, text.split(term.value).length - 1)
+        return { ok: true, data: { enabled: true, counts } }
+      }
+      case 'dlp.myTerms':
+        return { ok: true, data: mockMyTerms }
+      case 'dlp.addTerm': {
+        const value = String(p.value ?? '').trim()
+        if (mockMyTerms.some((x) => x.value === value)) return { ok: false, status: 400, message: '已经加过了' }
+        mockMyTerms.unshift({ id: Date.now(), value, label: String(p.label ?? '').trim() || '敏感词', created_at: new Date().toISOString() })
+        return { ok: true, data: mockMyTerms }
+      }
+      case 'dlp.removeTerm': {
+        const i = mockMyTerms.findIndex((x) => x.id === p.id)
+        if (i >= 0) mockMyTerms.splice(i, 1)
+        return { ok: true, data: mockMyTerms }
       }
       case 'share.status':
         return shareOk({ allowed: true, outside_allowed: true, attachments_allowed: true, attachment_mb: 20, me: { key: 'flyknit\\nguyen.van.a', name: 'nguyen.van.a', department: '质检部' } })

@@ -39,6 +39,7 @@ import CommandsPanel from './CommandsPanel.vue'
 import ChannelsPanel from './ChannelsPanel.vue'
 import MobilePanel from './MobilePanel.vue'
 import MigrationCard from '../features/migration/MigrationCard.vue'
+import MyTermsCard from '../features/privacy/MyTermsCard.vue'
 
 const { t } = useI18n()
 const themes: Theme[] = ['system', 'light', 'dark']
@@ -624,6 +625,8 @@ const SOUND_CUES = ['done', 'attention', 'failed'] as const
             </div>
           </section>
 
+          <!-- 我的保护词（features/privacy） -->
+          <MyTermsCard />
           <!-- 换电脑：迁移包（features/migration） -->
           <MigrationCard />
         </template>

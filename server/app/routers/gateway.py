@@ -18,7 +18,7 @@ from ..db import get_session
 from ..deps import require_device
 from ..models import ChatRecord, Device, DlpEvent
 from ..db import get_sessionmaker
-from ..services import chat_archive, device_security, dlp, model_router, subtask_store, telemetry, usage_store, web_search
+from ..services import dlp_store, chat_archive, device_security, dlp, model_router, subtask_store, telemetry, usage_store, web_search
 
 log = logging.getLogger("flyknit.gateway")
 router = APIRouter(prefix="/api/v1", tags=["gateway"])
@@ -29,8 +29,8 @@ USAGE_SOURCES = {"schedule", "channel", "instruction", "mobile"}
 
 
 async def _dlp_policy(session: AsyncSession, device: Device) -> dlp.Policy:
-    """这台电脑生效的脱敏设置（全厂 → 部门 → 单台电脑）。"""
-    return dlp.Policy.from_security(await device_security.effective_for(session, device))
+    """这台电脑生效的脱敏设置（全厂 → 部门 → 单台电脑）+ 企业字典和检测规则（services/dlp_store.py）。"""
+    return await dlp_store.policy_for(session, device)
 
 
 async def _dlp_record(session: AsyncSession, device: Device, vault: dlp.Vault, scene: str, conversation_id: str, action: str) -> None:
