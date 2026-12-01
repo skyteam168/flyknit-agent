@@ -90,6 +90,8 @@ public sealed class SecuritySettings
 
     /// <summary>数据迁移（换电脑的迁移包：导出 / 导入对话、项目、定时任务）。默认关闭——导出聊天记录属于数据外带。</summary>
     public const string DataMigration = "data_migration";
+    /// <summary>后台勾了「本任务内同意一次」的连接器，会删改数据的操作在本任务内同意一次即可（McpTool.Assess）。默认关。</summary>
+    public const string McpTaskApproval = "mcp_task_approval";
 
     /// <summary>AI 专用文件夹：员工标过的工作区里普通操作不再逐个确认（见 TrustedFolders）。默认关闭。</summary>
     public const string TrustedFolders = "trusted_folders";

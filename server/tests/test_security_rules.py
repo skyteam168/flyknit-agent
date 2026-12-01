@@ -132,6 +132,8 @@ def test_a_setting_only_exists_if_something_enforces_it():
         "dlp_contacts",
         # 客户端 AgentHost 读它决定这一轮有没有浏览器工具
         "browser_tools",
+        # 客户端 McpTool.Assess 读它：后台勾了「本任务内同意一次」的连接器，会删改数据的操作在本任务内同意一次即可
+        "mcp_task_approval",
         # 客户端 ToolContext.TrustedWorkspace 读它：员工标的 AI 专用文件夹里普通操作不再逐个确认（Security/TrustedFolders.cs）
         "trusted_folders",
         # 客户端 AgentHost.Migration 读它：换电脑的迁移包（导出 / 导入对话、项目、定时任务）

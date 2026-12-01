@@ -678,6 +678,8 @@ class McpVendorIn(BaseModel):
     skip_tls_verify: bool = False
     #: 管理员标成只读的工具（对方工具原名）。不传 = 不改（老后台保存时不会把标注清掉）
     readonly_tools: list[str] | None = None
+    #: 不传 = 不改（老后台保存表单时不带这个字段）
+    task_approval: bool | None = None
     sort_order: int = 0
     enabled: bool = True
 
@@ -686,6 +688,7 @@ class McpVendorPatch(BaseModel):
     enabled: bool | None = None
     sort_order: int | None = None
     readonly_tools: list[str] | None = None
+    task_approval: bool | None = None
 
 
 class McpVendorOut(BaseModel):
@@ -720,6 +723,7 @@ class McpVendorOut(BaseModel):
     timeout_ms: int = 60000
     skip_tls_verify: bool = False
     readonly_tools: list[str] = []
+    task_approval: bool = False
     sort_order: int = 0
     enabled: bool = True
     updated_at: datetime
@@ -760,6 +764,7 @@ class McpClientVendorOut(BaseModel):
     skip_tls_verify: bool = False
     #: 管理员标成只读的工具；老员工端不认这个字段，照旧每次确认
     readonly_tools: list[str] = []
+    task_approval: bool = False
     updated_at: datetime
 
 

@@ -243,6 +243,8 @@ public class SecuritySwitchTests
             SecuritySettings.TrustedFolders,
             // AgentHost.Migration 读它：换电脑的迁移包能不能导出 / 导入（见 MigrationTests）
             SecuritySettings.DataMigration,
+            // McpTool.Assess 读它：后台勾了「本任务内同意一次」的连接器，会删改数据的操作本任务内同意一次即可（见 McpTests / SessionApprovalTests）
+            SecuritySettings.McpTaskApproval,
         };
         var declared = typeof(SecuritySettings)
             .GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)

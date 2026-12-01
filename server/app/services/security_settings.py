@@ -125,6 +125,12 @@ SETTINGS: tuple[Setting, ...] = (
         risk="调大之后，员工能把更大的文件随对话分享出去，服务器占用也更多。",
     ),
     Setting(
+        key="mcp_task_approval", kind="bool", default=False, locked=True,
+        title="连接器「本任务内同意一次」",
+        risk="打开后，后台勾了「本任务内同意一次」的连接器（如 playwright 这类浏览器自动化），声明会删改数据的操作"
+             "在同一个任务里员工同意一次就不再询问；新任务重新问，不会永久记住；读到疑似注入的内容后照样每次问。默认关闭。",
+    ),
+    Setting(
         key="delete_protection", kind="bool", default=True, locked=True,
         title="删除保护（回收站）",
         risk="关闭后 AI 删除的文件直接永久删除，不进回收站，无法恢复。",
