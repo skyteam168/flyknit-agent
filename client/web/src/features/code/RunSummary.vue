@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * 输入框上方的一行汇总（参照 Cursor）：后台有几个终端还在跑、最近一轮 AI 改了几个文件。
- * 点终端：编码模式下展开底部终端，否则打开右侧「终端」标签。
+ * 这一行只在编码模式里出现：普通办事时后台终端在右侧「终端」标签里看，改动在「改动」面板和消息下面看，不在输入框上方多占一行。
  * 改动这一行有「撤销 / 保留 / 查看」（Cursor 的 Undo / Keep / Review）：AI 的改动已经写进磁盘，
  * 保留 = 认可、不再提示；撤销 = 这一轮改过的文件恢复成这一轮之前的样子（先确认）；查看 = 打开对比。
  * 改动这一行只在编码模式下显示。编码模式下上面再放一块 ContextHint（上下文用量、建议新开任务）。
@@ -17,7 +17,8 @@ import { ide, ideActive, keepTurn, pendingTurn, planCardVisible, undoTurn } from
 
 const { t } = useI18n()
 
-const running = computed(() => (current.value ? (state.terminal[current.value.id] ?? []).filter((r) => r.running && r.background).length : 0))
+/** 后台终端这一行也只在编码模式里显示（普通办事看右侧「终端」标签） */
+const running = computed(() => (ideActive.value && current.value ? (state.terminal[current.value.id] ?? []).filter((r) => r.running && r.background).length : 0))
 /** 最近一轮还没保留、没撤销的改动；AI 还在做的时候先不问（做完再一起决定） */
 const lastTurn = computed(() => (current.value ? pendingTurn(current.value.id) : null))
 /** 改动这一行（撤销 / 保留 / 查看）只在编码模式里出现：普通办事时改动在右侧「改动」面板和消息下面的「改动了 N 个文件」里看，不再多占一行 */
@@ -35,14 +36,8 @@ function undo() {
 }
 
 function showTerminals() {
-  if (ideActive.value) {
-    ide.bottomOpen = true
-    ide.bottomTab = 'terminal'
-  } else {
-    state.sessionPanel = true
-    state.rightClosed = false
-    state.rightTab = 'terminal'
-  }
+  ide.bottomOpen = true
+  ide.bottomTab = 'terminal'
 }
 </script>
 
