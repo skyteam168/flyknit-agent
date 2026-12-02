@@ -469,3 +469,14 @@ details p { padding: 0 0 22px; color: var(--ink-2); }
   .reveal { opacity: 1; transform: none; }
   html { scroll-behavior: auto; }
 }
+
+/* ---------- 更新日志 ---------- */
+.timeline { list-style: none; margin: 0 auto; padding: 0; max-width: 860px; position: relative; }
+.timeline::before { content: ""; position: absolute; left: 7px; top: 6px; bottom: 6px; width: 2px; background: linear-gradient(var(--indigo), var(--violet)); opacity: 0.35; }
+.timeline > li { position: relative; padding: 0 0 28px 36px; }
+.timeline > li::before { content: ""; position: absolute; left: 0; top: 4px; width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 3px solid var(--indigo); }
+.timeline .t-date { font-weight: 700; font-size: 17px; margin-bottom: 8px; }
+.timeline ul { margin: 0; padding-left: 18px; color: var(--ink-2); line-height: 1.75; }
+.t-more { text-align: center; margin-top: 8px; }
+.t-more a { color: var(--indigo); font-weight: 600; text-decoration: none; }
+.t-more a:hover { text-decoration: underline; }
