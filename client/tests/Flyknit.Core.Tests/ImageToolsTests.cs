@@ -123,6 +123,46 @@ public sealed class ImageToolsTests : IDisposable
         Assert.Single(r.Outputs!);
     }
 
+    [Fact]
+    public async Task EditSendsWorkspaceImagesAsReferencesAndKeepsTheOriginal()
+    {
+        var src = Path.Combine(_ws, "跑鞋.png");
+        File.WriteAllBytes(src, Png);
+        var tool = new EditImageTool(Send);
+        var schema = tool.Parameters.ToJsonString();
+        Assert.Contains("\"images\"", schema);
+
+        var r = await tool.ExecuteAsync(Args(new { prompt = "把鞋面换成红色，其他不变", images = new[] { "跑鞋.png" } }), Ctx(), CancellationToken.None);
+        Assert.True(r.Ok, r.Output);
+        using var sent = JsonDocument.Parse(Assert.Single(_calls).Body);
+        Assert.Equal("keep", sent.RootElement.GetProperty("shape").GetString()); // 默认保持原图尺寸
+        Assert.Equal(Convert.ToBase64String(Png), sent.RootElement.GetProperty("images")[0].GetString());
+        Assert.Equal(Png, File.ReadAllBytes(src)); // 原图不动
+        Assert.Equal(Path.Combine(_ws, "图片", "跑鞋-修改.png"), r.Outputs![0]);
+        Assert.Contains("已改好", r.Output);
+    }
+
+    [Fact]
+    public async Task EditRefusesBadInputsWithoutCallingTheServer()
+    {
+        File.WriteAllText(Path.Combine(_ws, "说明.txt"), "x");
+        File.WriteAllBytes(Path.Combine(_ws, "a.png"), Png);
+        var tool = new EditImageTool(Send);
+        foreach (var (images, expect) in new (string[] Images, string Expect)[]
+                 {
+                     (Array.Empty<string>(), "images 不能为空"),
+                     (new[] { "没有这个.png" }, "找不到图片"),
+                     (new[] { "说明.txt" }, "只能用 PNG"),
+                     (new[] { "a.png", "a.png", "a.png", "a.png" }, "最多 3 张"),
+                 })
+        {
+            var r = await tool.ExecuteAsync(Args(new { prompt = "改", images }), Ctx(), CancellationToken.None);
+            Assert.False(r.Ok);
+            Assert.Contains(expect, r.Output);
+        }
+        Assert.Empty(_calls);
+    }
+
     [Theory]
     [InlineData("..\\..\\Windows\\x", "....Windowsx")]
     [InlineData("a/b:c*?\"<>|d", "abcd")]
@@ -138,6 +178,9 @@ public sealed class ImageToolsTests : IDisposable
 
         var both = await new ImageRunExtension(() => on, Send, new FakeRenderer()).PrepareAsync(agent, CancellationToken.None);
         Assert.Equal(new[] { "generate_image", "render_image" }, both!.Tools.Select(t => t.Name));
+        var withEdit = await new ImageRunExtension(() => on with { EditEnabled = true }, Send, new FakeRenderer()).PrepareAsync(agent, CancellationToken.None);
+        Assert.Equal(new[] { "generate_image", "edit_image", "render_image" }, withEdit!.Tools.Select(t => t.Name));
+        Assert.Contains("edit_image", withEdit.SystemPrompt);
         Assert.Contains("generate_image", both.SystemPrompt);
         Assert.DoesNotContain("18", both.SystemPrompt); // 剩几张会变，不放进系统提示词（会让提示词缓存失效）
 
