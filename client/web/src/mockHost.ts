@@ -356,9 +356,21 @@ export function createMockHost(): HostTransport {
     }),
   ]
   const libraryItems = [
-    { name: 'excel-report', description: '按公司模板生成 Excel 周报和月报', version: '1.2.0', author: 'IT', origin: '上传：excel-report.zip', size: 182000, required: true, installed: true, updatable: false },
-    { name: 'pdf-toolkit', description: 'PDF 合并、拆分、提取文字和表格', version: '2.0.1', author: 'community', origin: 'https://github.com/acme/agent-skills', size: 64000, required: false, installed: false, updatable: false },
-    { name: 'erp-install', description: '在新电脑上安装并配置 ERP 客户端', version: '1.0.0', author: 'IT', origin: '上传：erp-install.zip', size: 24000, required: false, installed: false, updatable: false },
+    { name: 'excel-report', description: '按公司模板生成 Excel 周报和月报', version: '1.2.0', author: 'IT', origin: '上传：excel-report.zip', size: 182000, required: true, installed: true, updatable: false, category: 'office' },
+    { name: 'pdf-toolkit', description: 'PDF 合并、拆分、提取文字和表格', version: '2.0.1', author: 'community', origin: 'https://github.com/acme/agent-skills', size: 64000, required: false, installed: false, updatable: false, category: 'office' },
+    { name: 'erp-install', description: '在新电脑上安装并配置 ERP 客户端', version: '1.0.0', author: 'IT', origin: '上传：erp-install.zip', size: 24000, required: false, installed: false, updatable: false, category: 'dev' },
+    { name: 'image-processing', description: '批量改尺寸、裁剪、压缩、转格式、加水印、拼图，原图不动', version: '1.0.0', author: 'Flyknit', origin: '内置', size: 18000, required: false, installed: false, updatable: false, category: 'design' },
+    { name: 'ppt-outline', description: '把一段文字或会议纪要整理成 PPT 大纲和讲稿', version: '0.9.0', author: 'IT', origin: '上传：ppt-outline.zip', size: 12000, required: false, installed: false, updatable: true, category: '' },
+    { name: 'quality-weekly', description: '汇总质检数据，按车间生成不良率周报和图表', version: '1.1.0', author: '品质部', origin: '上传：quality-weekly.zip', size: 40000, required: false, installed: false, updatable: false, category: 'production' },
+    { name: 'mail-polish', description: '润色邮件和通知，支持中越英三语对照', version: '1.0.3', author: 'community', origin: 'https://github.com/acme/agent-skills', size: 9000, required: false, installed: false, updatable: false, category: 'writing' },
+    { name: 'data-clean', description: '清洗 Excel / CSV：去重、补空、统一日期和单位，再做透视汇总', version: '1.4.0', author: 'IT', origin: '上传：data-clean.zip', size: 30000, required: false, installed: false, updatable: false, category: 'data' },
+    { name: 'news-brief', description: '按关键词搜集行业资讯，整理成每日简报', version: '0.5.0', author: 'community', origin: 'https://github.com/acme/agent-skills', size: 8000, required: false, installed: false, updatable: false, category: '' },
+    { name: '9f2c41ab7e03d5c8', description: '车间排产：按订单交期和机台产能排出一周生产计划', version: '1.0.0', author: '生产部', origin: '上传：schedule.zip', size: 22000, required: false, installed: false, updatable: false, category: '' },
+  ]
+  const suiteItems = [
+    { id: 'office-starter', name: '办公三件套', description: '报表、PDF、PPT 一次装好，日常文书够用', theme: 'indigo', icon: 'briefcase', skills: ['excel-report', 'pdf-toolkit', 'ppt-outline'] },
+    { id: 'factory-floor', name: '车间管理', description: '质检周报、排产计划和数据清洗，给生产和品质岗', theme: 'emerald', icon: 'factory', skills: ['quality-weekly', '9f2c41ab7e03d5c8', 'data-clean'] },
+    { id: 'creative', name: '图文宣传', description: '修图、写文案、做简报，宣传和行政常用', theme: 'rose', icon: 'palette', skills: ['image-processing', 'mail-polish', 'news-brief'] },
   ]
   let schedules: any[] = [
     {
@@ -2358,8 +2370,10 @@ const mockMigrationHistory: Record<string, unknown>[] = []
       case 'skills.installFromLibrary': {
         await sleep(900)
         const name = p.name ?? 'pdf-toolkit'
+        const lib0 = libraryItems.find((x) => x.name === name)
+        if (lib0?.updatable) lib0.updatable = false
         if (!skills.some((x) => x.name === name)) {
-          skills = [...skills, makeSkill(name, 'PDF 合并、拆分、提取文字和表格', { version: '2.0.1', origin: p.url ?? '公司技能库', scripts: ['scripts/merge.py'] })]
+          skills = [...skills, makeSkill(name, lib0?.description ?? 'PDF 合并、拆分、提取文字和表格', { version: '2.0.1', origin: p.url ?? '公司技能库', scripts: ['scripts/merge.py'] })]
           const lib = libraryItems.find((x) => x.name === name)
           if (lib) lib.installed = true
         }
@@ -2401,6 +2415,9 @@ const mockMigrationHistory: Record<string, unknown>[] = []
       case 'skills.library':
         await sleep(500)
         return libraryItems
+      case 'skills.suites':
+        await sleep(300)
+        return suiteItems
       case 'conversation.setModel':
         conversations.get(p.id)!.modelId = p.modelId
         return

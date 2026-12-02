@@ -8,6 +8,8 @@ import type { ItemScope, Skill } from '@/api/types'
 import { bytes, dateTime } from '@/utils/format'
 import SkillEditor from '@/components/SkillEditor.vue'
 import ScopeTag from '@/components/ScopeTag.vue'
+import SuitesPanel from './skills/SuitesPanel.vue'
+import { get } from '@/api/http'
 
 const skills = ref<Skill[]>([])
 const loading = ref(false)
@@ -33,11 +35,32 @@ async function load() {
     loading.value = false
   }
 }
-onMounted(load)
+onMounted(async () => {
+  await load()
+  try {
+    categories.value = (await get<{ categories: Record<string, string> }>('/skill-suites/meta')).categories
+  } catch {
+    categories.value = {}
+  }
+})
+const tab = ref('skills')
+// 分类（员工端技能广场按它分组；不选 = 员工端按名字和说明自动归类）
+const categories = ref<Record<string, string>>({})
+const category = ref('')
+async function setCategory(s: Skill, value: string) {
+  const old = s.category
+  s.category = value
+  try {
+    await api.updateSkill(s.name, { category: value })
+  } catch {
+    s.category = old
+  }
+}
 
 const filtered = computed(() => {
   const q = keyword.value.trim().toLowerCase()
-  return q ? skills.value.filter((s) => `${s.name} ${s.description} ${s.author}`.toLowerCase().includes(q)) : skills.value
+  return skills.value.filter((s) => (!q || `${s.name} ${s.description} ${s.author}`.toLowerCase().includes(q))
+    && (!category.value || (category.value === '-' ? !s.category : s.category === category.value)))
 })
 const requiredCount = computed(() => skills.value.filter((s) => s.required && s.enabled).length)
 
@@ -125,9 +148,15 @@ async function remove(s: Skill) {
       </div>
     </div>
 
+    <el-tabs v-model="tab">
+      <el-tab-pane label="全部技能" name="skills">
     <div class="panel">
       <div class="panel-title">
         <h3>全部技能 <small>共 {{ skills.length }} 个，其中 {{ requiredCount }} 个必装</small></h3>
+        <el-select v-model="category" clearable placeholder="全部分类" size="small" style="width: 140px">
+          <el-option value="-" label="未分类（自动归类）" />
+          <el-option v-for="(label, key) in categories" :key="key" :value="key" :label="label" />
+        </el-select>
       </div>
       <el-table :data="filtered" v-loading="loading" empty-text="技能库是空的：点右上角「新建技能」自己写或让 AI 写，也可以「导入技能」">
         <el-table-column label="技能" min-width="260">
@@ -136,6 +165,14 @@ async function remove(s: Skill) {
               <strong>{{ row.name }}<span v-if="row.version" class="ver">v{{ row.version }}</span></strong>
               <small>{{ row.description || '没有描述' }}</small>
             </div>
+          </template>
+        </el-table-column>
+        <el-table-column label="分类" width="150">
+          <template #default="{ row }">
+            <el-select :model-value="row.category ?? ''" size="small" placeholder="自动" @change="(v: string) => setCategory(row as Skill, v)">
+              <el-option value="" label="自动归类" />
+              <el-option v-for="(label, key) in categories" :key="key" :value="key" :label="label" />
+            </el-select>
           </template>
         </el-table-column>
         <el-table-column label="作者" width="120">
@@ -169,6 +206,9 @@ async function remove(s: Skill) {
         </el-table-column>
       </el-table>
     </div>
+      </el-tab-pane>
+      <el-tab-pane label="技能套件" name="suites" lazy><SuitesPanel :skills="skills" /></el-tab-pane>
+    </el-tabs>
 
     <SkillEditor v-model="editorOpen" :name="editing" @saved="load" />
 

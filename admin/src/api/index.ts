@@ -126,7 +126,7 @@ export const api = {
     form.append('file', file)
     return request<{ imported: string[] }>('/skills/upload', { method: 'POST', body: form, query: { required } })
   },
-  updateSkill: (name: string, body: Partial<{ required: boolean; enabled: boolean }>) =>
+  updateSkill: (name: string, body: Partial<{ required: boolean; enabled: boolean; category: string }>) =>
     patch<Skill>(`/skills/${encodeURIComponent(name)}`, body),
   deleteSkill: (name: string) => del(`/skills/${encodeURIComponent(name)}`),
   mcpRuntime: () => get<McpRuntimeConf>('/mcp-runtime'),

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UserMenu from '../features/usermenu/UserMenu.vue'
 import { openProjects } from '../features/projects/store'
 import { share, unseenCount } from '../features/share/store'
 import UpdateBar from './UpdateBar.vue'
@@ -504,6 +505,7 @@ onBeforeUnmount(() => {
   clearInterval(clock)
   clearTimeout(moreTimer)
 })
+const userMenuOpen = ref(false)
 </script>
 
 <template>
@@ -784,13 +786,22 @@ onBeforeUnmount(() => {
 
     <UpdateBar />
     <div class="user-wrap">
-      <button type="button" class="user" :class="{ 'with-bell': notices.supported }" @click="state.settingsOpen = true">
+      <!-- 点用户卡片先弹小菜单（features/usermenu），里面点「设置」才打开完整设置 -->
+      <UserMenu v-if="userMenuOpen" @close="userMenuOpen = false" />
+      <button
+        type="button"
+        class="user"
+        :class="{ 'with-bell': notices.supported, open: userMenuOpen }"
+        aria-haspopup="menu"
+        :aria-expanded="userMenuOpen"
+        @click="userMenuOpen = !userMenuOpen"
+      >
         <span class="avatar">{{ initial }}</span>
         <span class="who">
           <strong>{{ state.app?.userName }}</strong>
           <small>{{ state.app?.department || state.app?.machineName }}</small>
         </span>
-        <ChevronRight :size="16" class="go" />
+        <ChevronRight :size="16" class="go" :class="{ up: userMenuOpen }" />
       </button>
       <!-- 消息通知（features/notices）：铃铛叠在用户卡片上，不嵌在按钮里 -->
       <NoticeBell class="user-bell" @open="emit('navigate')" />
@@ -1314,8 +1325,15 @@ onBeforeUnmount(() => {
   background: var(--cloth);
   text-align: left;
 }
-.user:hover {
+.user:hover,
+.user.open {
   border-color: var(--line-strong);
+}
+.user .go {
+  transition: transform 200ms;
+}
+.user .go.up {
+  transform: rotate(-90deg);
 }
 .avatar {
   flex: none;

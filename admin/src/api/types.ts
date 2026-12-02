@@ -101,6 +101,8 @@ export interface Skill {
   file_count: number
   required: boolean
   enabled: boolean
+  /** 分类（空 = 员工端自动归类） */
+  category?: string
   updated_at: string
 }
 

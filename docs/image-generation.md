@@ -5,6 +5,7 @@
 | 工具 | 适合 | 怎么出 | 条件 |
 | --- | --- | --- | --- |
 | `generate_image` | 照片、产品效果图、插画、配色方案、创意图 | 服务端调生图模型（阿里百炼 Qwen-Image / 万相，或 OpenAI 兼容服务） | 安全中心「AI 生图」打开 + 「模型路由」给 `image` 场景配了模型 |
+| `edit_image` | 改已有图片：换背景、去杂物、改颜色、加元素，或把几张参考图合成一张 | 服务端调改图模型（千问 qwen-image-edit、万相 2.6+ 图像编辑） | 同上，并且 `image_edit` 场景配了改图模型，或 `image` 场景的模型本身能改图 |
 | `render_image` | 通知、海报、排班表、价签、流程图、数据图表（要中文字准确的） | AI 写 HTML/SVG，员工端在看不见的 WebView2 里画成 PNG | 一直有（不花钱、不联网） |
 
 两个都只在**办事**模式里有（对话模式没有工具，模型会提醒员工切到办事模式）。图片存进工作区的「图片」文件夹，
@@ -32,9 +33,23 @@
 - 内容审核挡下（`DataInspectionFailed`）、欠费、限流等都翻成员工看得懂的中文；`GET /api/v1/images/status` 告诉员工端开没开、今天还剩几张。
 - 生图场景不设备用模型（按张计费，失败多半是内容审核，换模型也一样）。
 
+### 改图（`image_edit` 场景）
+
+- 请求里带 `images`（1～3 张，base64，每张 ≤ 10 MB，png / jpeg / webp / bmp 按文件头认），服务端转成 data URI 放进
+  `input.messages[0].content`：`[{image}, {image}…, {text}]`，只走 `dashscope_sync` 协议（异步、OpenAI 兼容协议带参考图直接 503 说明不支持）。
+- 选模型：`image_edit` 场景配了就用它；没配时 `image` 场景的模型名以 `qwen-image-edit` / `wan2.6-image` / `wan2.7-image` 开头也能改图；都不行时
+  `GET /api/v1/images/status` 的 `edit_enabled=false`，员工端不注册 `edit_image`。
+- 形状默认 `keep`（不传 `size`，按原图比例出），员工要求横 / 竖 / 方时照常换尺寸。
+- 开关、每日张数、脱敏、审计和生图共用（审计摘要写「改图 N 张…参考图 N 张」）。
+
+### 图片批量处理（内置技能 `image-processing`）
+
+改尺寸、裁剪、压缩、转格式、加文字 / 图片水印、拼图、加边框这些不需要模型，走内置技能 `app/builtin_skills/image-processing`：
+`scripts/img.py` 用 Pillow 在员工电脑上处理，结果放进「处理后」文件夹、原图不动；脚本运行照常按命令策略确认。见 docs/skill-market.md。
+
 ## 员工端
 
-- `Flyknit.Core/Images/ImageTools.cs`：`GenerateImageTool`、`RenderImageTool`、`ImageRunExtension`（功能模块）。
+- `Flyknit.Core/Images/ImageTools.cs`：`GenerateImageTool`、`EditImageTool`（工作区里的 1～3 张图，png/jpg/webp/bmp、≤ 10 MB，结果存成「原名-修改」）、`RenderImageTool`、`ImageRunExtension`（功能模块）。
 - `Flyknit.Client/Services/HtmlImageRenderer.cs`：屏幕外的 WebView2，**拦下所有网络请求**（AI 写的页面不能借渲染把东西发出去）、
   不弹窗不下载；按内容算高度，短图截 2 倍清晰度，超过 16000 像素算画不了；一次只画一张。截图和「分享图片」同一套 DevTools 调用。
 - 工具结果告诉模型「你看不到图片内容」：不让它编造图里画了什么。
