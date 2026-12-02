@@ -180,3 +180,77 @@ def test_protocol_detection():
     assert t("flux-1", b="https://img.internal/v1").protocol() == "openai"
     assert t("qwen-image", api="dashscope_async").protocol() == "dashscope_async"
     assert t("qwen-image").root == DS
+
+
+# ---------- 改图（参考图） ----------
+
+async def _route(client, scene, model, base=f"{DS}/compatible-mode/v1"):
+    p = (await client.post("/api/v1/admin/providers", headers=ADMIN, json={"name": f"百炼-{scene}", "base_url": base, "api_key": "sk-ds-123456"})).json()
+    m = (await client.post("/api/v1/admin/models", headers=ADMIN, json={"provider_id": p["id"], "name": model, "model": model})).json()
+    assert (await client.put(f"/api/v1/admin/routes/{scene}", headers=ADMIN, json={"model_id": m["id"]})).status_code == 200
+
+
+@respx.mock
+async def test_edit_with_reference_images(client, device_headers):
+    await _setup(client)  # 生图：qwen-image-plus（不能改图）
+    status = (await client.get("/api/v1/images/status", headers=device_headers)).json()
+    assert status["enabled"] and status["edit_enabled"] is False
+    # 没配改图模型：说清楚
+    r = await client.post("/api/v1/images/generate", headers=device_headers,
+                          json={"prompt": "把鞋换成红色", "images": [base64.b64encode(PNG).decode()]})
+    assert r.status_code == 503 and "改图" in r.json()["error"]["message"]
+
+    await _route(client, "image_edit", "qwen-image-edit-plus")
+    assert (await client.get("/api/v1/images/status", headers=device_headers)).json()["edit_model"] == "qwen-image-edit-plus"
+    route = respx.post(f"{DS}/api/v1/services/aigc/multimodal-generation/generation").mock(return_value=httpx.Response(200, json={
+        "output": {"choices": [{"message": {"content": [{"image": "https://oss.example/e.png"}]}}]}}))
+    respx.get("https://oss.example/e.png").mock(return_value=httpx.Response(200, content=PNG))
+    r = await client.post("/api/v1/images/generate", headers=device_headers, json={
+        "prompt": "把鞋面换成红色，其他不变", "images": [base64.b64encode(PNG).decode(), "data:image/jpeg;base64," + base64.b64encode(JPG).decode()]})
+    assert r.status_code == 200, r.text
+    sent = json.loads(route.calls[0].request.content)
+    assert sent["model"] == "qwen-image-edit-plus"
+    content = sent["input"]["messages"][0]["content"]
+    assert content[0]["image"].startswith("data:image/png;base64,") and content[1]["image"].startswith("data:image/jpeg;base64,")
+    assert content[2] == {"text": "把鞋面换成红色，其他不变"}
+    assert "size" not in sent["parameters"]  # 改图默认按原图尺寸
+
+    from app.db import get_sessionmaker
+    from app.models import AuditLog
+
+    async with get_sessionmaker()() as s:
+        row = (await s.scalars(sa.select(AuditLog).where(AuditLog.tool_name == "image.generate", AuditLog.status == "ok"))).all()[-1]
+    assert "改图 1 张" in row.summary and "参考图 2 张" in row.summary
+
+
+@respx.mock
+async def test_image_model_that_can_edit_is_used_when_edit_scene_missing(client, device_headers):
+    await _setup(client, model="wan2.6-image")
+    assert (await client.get("/api/v1/images/status", headers=device_headers)).json()["edit_enabled"]
+    route = respx.post(f"{DS}/api/v1/services/aigc/multimodal-generation/generation").mock(return_value=httpx.Response(200, json={
+        "output": {"choices": [{"message": {"content": [{"image": "https://oss.example/e.png"}]}}]}}))
+    respx.get("https://oss.example/e.png").mock(return_value=httpx.Response(200, content=PNG))
+    r = await client.post("/api/v1/images/generate", headers=device_headers,
+                          json={"prompt": "换成横图海报", "shape": "landscape", "images": [base64.b64encode(PNG).decode()]})
+    assert r.status_code == 200
+    assert json.loads(route.calls[0].request.content)["parameters"]["size"] == "1440*810"  # 员工要横图才传尺寸
+
+
+async def test_bad_reference_images_are_refused(client, device_headers):
+    await _setup(client)
+    await _route(client, "image_edit", "qwen-image-edit-plus")
+    for bad, msg in [(base64.b64encode(b"MZ\x90\x00 not an image").decode(), "只支持"),
+                     ("!!!not-base64", "空"),
+                     (base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"0" * (10 * 1024 * 1024)).decode(), "太大")]:
+        r = await client.post("/api/v1/images/generate", headers=device_headers, json={"prompt": "改一下", "images": [bad]})
+        assert r.status_code == 400 and msg in r.json()["error"]["message"], r.text
+    r = await client.post("/api/v1/images/generate", headers=device_headers, json={"prompt": "改", "images": ["a", "b", "c", "d"]})
+    assert r.status_code == 422  # 最多 3 张
+
+
+async def test_openai_protocol_cannot_edit(client, device_headers):
+    await _setup(client)
+    await _route(client, "image_edit", "gpt-image-1", base="https://img.internal/v1")
+    r = await client.post("/api/v1/images/generate", headers=device_headers,
+                          json={"prompt": "改一下", "images": [base64.b64encode(PNG).decode()]})
+    assert r.status_code == 503 and "不支持参考图" in r.json()["error"]["message"]

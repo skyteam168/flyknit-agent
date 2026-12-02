@@ -462,6 +462,20 @@ export interface LibrarySkill {
   required: boolean
   installed: boolean
   updatable: boolean
+  /** IT 在后台选的分类（office / data / writing / design / research / production / dev / other），没选是空 */
+  category?: string
+}
+
+/** 技能套件：IT 打包的一组技能，一键全部安装 */
+export interface SkillSuite {
+  id: string
+  name: string
+  description: string
+  /** 封面配色：indigo / teal / amber / rose / sky / violet / emerald / slate */
+  theme: string
+  icon: string
+  /** 这台电脑能装的技能名 */
+  skills: string[]
 }
 
 // ---------- MCP 连接器 ----------

@@ -41,6 +41,10 @@ REQUEST_TIMEOUT_SECONDS = 180.0
 
 #: 走 multimodal-generation 同步接口的模型（前缀匹配，带 -plus / -max / 日期后缀的一样）
 SYNC_PREFIXES = ("qwen-image", "wan2.6", "wan2.7", "z-image", "kling-image", "vidu-image")
+#: 能带参考图改图的模型（改图场景没配时，生图场景的模型是这些也能改）
+EDIT_PREFIXES = ("qwen-image-edit", "wan2.6-image", "wan2.7-image")
+MAX_REFERENCES = 3
+MAX_REFERENCE_BYTES = 10 * 1024 * 1024
 
 #: 员工端选的「形状」→ 各协议的尺寸。百炼用 宽*高，OpenAI 用 宽x高
 SHAPES: dict[str, dict[str, str]] = {
@@ -182,17 +186,22 @@ def _sniff(data: bytes) -> str:
 
 
 def _params(target: ImageTarget, size: str, n: int, negative: str) -> dict[str, Any]:
-    p: dict[str, Any] = {"size": size, "n": n}
+    p: dict[str, Any] = {"n": n}
+    if size:  # 改图时不传尺寸：按原图来
+        p["size"] = size
     if negative:
         p["negative_prompt"] = negative
     p.update(target.parameters or {})
     return p
 
 
-async def _dashscope_sync(client, target, prompt, negative, size, n) -> tuple[list[str], int]:
+async def _dashscope_sync(client, target, prompt, negative, size, n, references=None) -> tuple[list[str], int]:
+    # 改图：参考图在前、文字在后（和官方 SDK 的 _build_multimodal_input 一样，图片用 data URI 的 base64）
+    content: list[dict[str, Any]] = [{"image": ref} for ref in references or []]
+    content.append({"text": prompt})
     body = {
         "model": target.model,
-        "input": {"messages": [{"role": "user", "content": [{"text": prompt}]}]},
+        "input": {"messages": [{"role": "user", "content": content}]},
         "parameters": _params(target, size, n, negative),
     }
     url = f"{target.root}/api/v1/services/aigc/multimodal-generation/generation"
@@ -270,16 +279,49 @@ def clean_prompt(prompt: str) -> str:
     return prompt[:MAX_PROMPT]
 
 
+def _reference_type(data: bytes) -> str | None:
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if data[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    if data[:2] == b"BM":
+        return "image/bmp"
+    return None
+
+
+def reference_uri(data: bytes) -> str:
+    """参考图 → data URI。只认常见图片格式，按文件头判断（不信员工端报的类型）。"""
+    if not data:
+        raise ImageGenError("参考图是空的", status=400, kind="invalid_request")
+    if len(data) > MAX_REFERENCE_BYTES:
+        raise ImageGenError("参考图太大了（单张最大 10 MB），请先压缩一下", status=400, kind="invalid_request")
+    mime = _reference_type(data)
+    if mime is None:
+        raise ImageGenError("参考图只支持 PNG、JPG、WEBP、BMP", status=400, kind="invalid_request")
+    return f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"
+
+
+def can_edit(target: ImageTarget) -> bool:
+    return target.model.startswith(EDIT_PREFIXES)
+
+
 async def generate(client: httpx.AsyncClient, target: ImageTarget, prompt: str, *, negative: str = "",
-                   shape: str = "square", n: int = 1) -> ImageResult:
+                   shape: str = "square", n: int = 1, references: list[str] | None = None) -> ImageResult:
     prompt = clean_prompt(prompt)
     negative = (negative or "").strip()[:MAX_NEGATIVE]
     n = max(1, min(MAX_N, int(n or 1)))
-    size = size_for(target, shape)
+    references = (references or [])[:MAX_REFERENCES]
+    # 改图默认保持原图尺寸；员工明确要横图 / 竖图 / 方图时才传
+    size = "" if references and shape in ("", "keep") else size_for(target, shape or "square")
     proto = target.protocol()
+    if references and proto != "dashscope_sync":
+        raise ImageGenError("现在配置的改图模型不支持参考图：请 IT 在「模型路由」给「AI 改图」选百炼的 qwen-image-edit-plus 这类模型",
+                            status=503, kind="image_not_configured")
     try:
         if proto == "dashscope_sync":
-            items, failed = await _dashscope_sync(client, target, prompt, negative, size, n)
+            items, failed = await _dashscope_sync(client, target, prompt, negative, size, n, references)
         elif proto == "dashscope_async":
             items, failed = await _dashscope_async(client, target, prompt, negative, size, n)
         else:

@@ -16,8 +16,8 @@ from sqlalchemy.engine import make_url
 
 from . import __version__, db
 from .config import Settings, get_settings
-from .routers import admin, agents, channels, chats, client, commands, departments, evals, events, grants, hooks, observability, plugins, tool_rules, console, experts, feedback, gateway, instructions, landing, mcp, mcp_runtime, mobile, mobile_releases, releases, speech, subtasks, teams, notices, dlp, unattended, shares, runtimes, images
-from .services import audit_chain, channel_hub, housekeeping, telemetry, unattended_service, usage_store
+from .routers import admin, agents, channels, chats, client, commands, departments, evals, events, grants, hooks, observability, plugins, tool_rules, console, experts, feedback, gateway, instructions, landing, mcp, mcp_runtime, mobile, mobile_releases, releases, speech, subtasks, teams, notices, dlp, unattended, shares, runtimes, images, skill_suites
+from .services import audit_chain, skill_market, channel_hub, housekeeping, telemetry, unattended_service, usage_store
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
@@ -91,6 +91,13 @@ async def lifespan(app: FastAPI):
                 log.info("已用 %d 条聊天记录补出按模型的用量统计", n)
     except Exception:  # noqa: BLE001  补历史数据失败不能挡住启动
         log.warning("补按模型的用量统计失败", exc_info=True)
+    try:
+        # 内置技能（app/builtin_skills/）：导入公司技能库，IT 改过、删过的不动
+        if settings.builtin_skills:
+            async with db.get_sessionmaker()() as s:
+                await skill_market.seed_builtin(s)
+    except Exception:  # noqa: BLE001  导入失败不能挡住启动
+        log.warning("导入内置技能失败", exc_info=True)
     app.state.http = httpx.AsyncClient(timeout=httpx.Timeout(settings.upstream_timeout, connect=10))
 
     # 清理过期记录和备份数据库。做成后台任务而不是写进文档让人记得跑——
@@ -167,6 +174,8 @@ app.include_router(dlp.client_router)
 app.include_router(runtimes.router)
 app.include_router(runtimes.client_router)
 app.include_router(images.router)
+app.include_router(skill_suites.router)
+app.include_router(skill_suites.client_router)
 app.include_router(subtasks.client_router)
 app.include_router(subtasks.admin_router)
 app.include_router(feedback.client_router)

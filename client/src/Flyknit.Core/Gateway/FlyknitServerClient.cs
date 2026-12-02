@@ -112,6 +112,17 @@ public sealed class ClientUpdate
 }
 
 /// <summary>公司技能库里的一个技能。</summary>
+/// <summary>技能套件：IT 把几个技能打成一包（只含这台电脑能装的）。</summary>
+public sealed class ServerSkillSuite
+{
+    [JsonPropertyName("id")] public string Id { get; set; } = "";
+    [JsonPropertyName("name")] public string Name { get; set; } = "";
+    [JsonPropertyName("description")] public string Description { get; set; } = "";
+    [JsonPropertyName("theme")] public string Theme { get; set; } = "indigo";
+    [JsonPropertyName("icon")] public string Icon { get; set; } = "package";
+    [JsonPropertyName("skills")] public List<string> Skills { get; set; } = new();
+}
+
 public sealed class ServerSkill
 {
     [JsonPropertyName("name")] public string Name { get; set; } = "";
@@ -126,6 +137,9 @@ public sealed class ServerSkill
 
     /// <summary>由哪个插件带来的（空 = 管理员直接导入）。</summary>
     [JsonPropertyName("plugin")] public string Plugin { get; set; } = "";
+
+    /// <summary>分类（技能广场分组；空 = 员工端按名字和说明自动归类）。旧服务端没有这一项。</summary>
+    [JsonPropertyName("category")] public string Category { get; set; } = "";
 
     [JsonPropertyName("updated_at")] public DateTimeOffset UpdatedAt { get; set; }
 }
@@ -1176,6 +1190,19 @@ public sealed class FlyknitServerClient : IChatGateway, IEmbeddingGateway, Flykn
         using var resp = await SendAsync(req, ct);
         await EnsureOk(resp, ct);
         return await resp.Content.ReadFromJsonAsync<List<ServerSkill>>(cancellationToken: ct) ?? new();
+    }
+
+    /// <summary>技能套件（技能广场的「专业套件」）。旧服务端没有这个接口：返回空。</summary>
+    public async Task<List<ServerSkillSuite>> GetSkillSuitesAsync(CancellationToken ct)
+    {
+        using var req = Authorized(HttpMethod.Get, "api/v1/client/skill-suites");
+        using var resp = await SendAsync(req, ct);
+        if (resp.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return new();
+        }
+        await EnsureOk(resp, ct);
+        return await resp.Content.ReadFromJsonAsync<List<ServerSkillSuite>>(cancellationToken: ct) ?? new();
     }
 
     /// <summary>下载技能包到本地文件。</summary>

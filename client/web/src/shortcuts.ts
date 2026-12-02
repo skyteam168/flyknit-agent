@@ -60,6 +60,11 @@ export function setBindings(list: ShortcutInfo[]) {
   bindings = list
 }
 
+/** 某个命令现在绑的键（员工可能改过），菜单里提示用；没绑是空串 */
+export function keysFor(id: string): string {
+  return bindings.find((b) => b.id === id)?.binding ?? ''
+}
+
 /** 正在录制新按键时，所有快捷键暂停，否则按下的键会被当成命令执行 */
 let capturing = false
 

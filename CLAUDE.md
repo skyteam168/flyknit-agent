@@ -75,6 +75,7 @@ flyknitbuddy/
 | `embedding` | 向量（记忆语义检索） |
 | `asr` | 语音识别（speech 路由） |
 | `image` | AI 生图（`/api/v1/images/generate`，百炼同步 / 异步任务 / OpenAI 兼容，见 docs/image-generation.md） |
+| `image_edit` | AI 改图（带参考图，千问 qwen-image-edit / 万相 2.6+ 图像编辑；没配时 `image` 场景的模型能改图就用它） |
 | `background` | 后台整理：压缩、复盘、整理记忆、看门狗、调度（按 `flyknit_purpose` 由网关改路由；未配置 / 带工具或图片 / 太长时照原场景） |
 
 用量按「设备 + 日期 + 场景」在服务端累加；超额 `429` + `quota_exceeded`。
@@ -107,7 +108,7 @@ flyknitbuddy/
   沙箱任务（安全中心 `sandbox_tasks`，还要开发者工具；见 `docs/sandbox-execution-design.md`）：同名的文件 / 命令 / git 工具换成在容器里执行的版本，`create_pull_request` 换成出口
   命令行 / IDE 接入（安全中心 `cli_access`，默认关；`Flyknit.Core/Headless`，见 `docs/cli-and-acp.md`）：`flyknit -p` 需要确认的操作默认全拒，`--allow-writes` 只放行能记成规则的非高危操作；ACP 的确认交给 IDE，高危不给「总是允许」；没有完全权限、记忆、浏览器、连接器、子代理；审计 actor 记 `cli` / `ide`
   开发者工具（安全中心 `developer_tools`，默认关，任务走 `code` 场景）：`grep` `multi_edit` `git_status` `git_diff` `git_log` `git_commit`，PR：`create_pull_request` `pr_status` `watch_pull_request`（走员工电脑上的 `gh` 和员工自己的登录，令牌不经过服务端）
-  出图（`Flyknit.Core/Images`，办事模式）：`generate_image`（安全中心 `image_generation` 默认关 + `image` 场景配了模型）、`render_image`（HTML/SVG 在本机画成 PNG，渲染时拦下所有网络请求）
+  出图（`Flyknit.Core/Images`，办事模式）：`generate_image`（安全中心 `image_generation` 默认关 + `image` 场景配了模型）、`edit_image`（同一开关 + 有改图模型）、`render_image`（HTML/SVG 在本机画成 PNG，渲染时拦下所有网络请求）
   语言服务（开发者工具 + 员工信任的项目 + IT 装了语言服务，`Flyknit.Core/Lsp`，只读）：`code_diagnostics` `go_to_definition` `find_references` `document_symbols`
 - **新工具**：实现 `ITool` → 注册；`ToolResult.Outputs` 报产出；确认走 Policy，禁止私自绕过。
 - **新预览**：`IPreviewProvider`；UI 只认宿主返回的 `kind`。
@@ -151,7 +152,7 @@ flyknitbuddy/
 | 新桥接 API/事件 | `bridge.ts` + `types`；宿主侧属于某个功能的放它的 `IBridgeModule`，底座通用的才进 `WebBridge.cs` |
 | 新管理配置项 | server settings/security_settings + admin 视图 + client 拉取与生效点 |
 | 新场景模型 | 后台场景配置 + gateway/model_router；客户端只传场景名 |
-| 技能包 | 社区 `SKILL.md` 标准；服务端库 + 客户端 `Skills/`；拒绝 zip slip 与危险脚本 |
+| 技能包 | 社区 `SKILL.md` 标准；服务端库 + 客户端 `Skills/`；拒绝 zip slip 与危险脚本；分类 / 套件 / 内置技能见 `docs/skill-market.md` |
 | 快捷键 | `Shortcuts.cs` + web handler + i18n |
 
 ## 7. 测试与验证

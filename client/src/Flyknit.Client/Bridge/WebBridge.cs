@@ -1791,8 +1791,24 @@ public sealed class WebBridge : IHostEvents, IConfirmationHandler, IBatchConfirm
                     origin = s.Origin,
                     size = s.Size,
                     required = s.Required,
+                    category = s.Category,
                     installed = installed.ContainsKey(s.Name),
                     updatable = installed.TryGetValue(s.Name, out var v) && s.Version.Length > 0 && v != s.Version,
+                }).ToList();
+            }
+
+            case "skills.suites":
+            {
+                // 技能广场的套件（旧服务端没有：空列表）。装没装、能不能更新由界面拿 skills.library 对
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+                return (await _host.Server.GetSkillSuitesAsync(cts.Token)).Select(s => new
+                {
+                    id = s.Id,
+                    name = s.Name,
+                    description = s.Description,
+                    theme = s.Theme,
+                    icon = s.Icon,
+                    skills = s.Skills,
                 }).ToList();
             }
 

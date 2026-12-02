@@ -39,6 +39,7 @@ import type {
   MemoryConsolidateResult,
   MemoryKind,
   LibrarySkill,
+  SkillSuite,
   McpVendor,
   MemoryOverview,
   SkillActionResult,
@@ -280,6 +281,8 @@ class Bridge {
     this.call<SkillInstallOutcome | null>('skills.installFolder', path ? { path } : {}, undefined, path ? 180_000 : 0)
   installSkillFromUrl = (url: string) => this.call<SkillInstallOutcome>('skills.installFromUrl', { url }, undefined, 200_000)
   skillLibrary = () => this.call<LibrarySkill[]>('skills.library')
+  /** 技能广场的套件（旧服务端没有：空列表） */
+  skillSuites = () => this.call<SkillSuite[]>('skills.suites')
 
   // ---------- MCP 连接器（和技能是两组调用，互不影响） ----------
   listMcp = (refresh = false) => this.call<McpVendor[]>('mcp.list', { refresh })

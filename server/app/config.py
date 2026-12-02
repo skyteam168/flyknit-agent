@@ -43,6 +43,8 @@ class Settings(BaseSettings):
     housekeeping: bool = True
     #: 审计日志哈希链的后台封存（docs/audit-chain.md）。关掉后只在后台点「校验完整性」时封；测试里关掉，测试自己控制什么时候封
     audit_chain_sealer: bool = True
+    #: 启动时把内置技能（app/builtin_skills/）导入公司技能库。测试里关掉，免得每个用例的技能库里都多出几个
+    builtin_skills: bool = True
 
 
     @model_validator(mode="after")

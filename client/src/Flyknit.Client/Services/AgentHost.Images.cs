@@ -29,7 +29,7 @@ public sealed partial class AgentHost
             bool B(string name) => body.TryGetProperty(name, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.True;
             int I(string name) => body.TryGetProperty(name, out var v) && v.TryGetInt32(out var n) ? n : 0;
             _imageStatus = new ImageStatus(B("enabled"), I("remaining"), I("daily_limit"),
-                body.TryGetProperty("model", out var m) ? m.GetString() ?? "" : "");
+                body.TryGetProperty("model", out var m) ? m.GetString() ?? "" : "", B("edit_enabled") && B("switch"));
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {

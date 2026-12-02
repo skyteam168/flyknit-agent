@@ -7,7 +7,7 @@ Scene = Literal["chat", "agent", "code", "translate", "title", "vision", "asr"]
 # asr 是语音转文字，和对话模型不通用，所以它没有回退场景
 # embedding：把文字转成向量，员工端用来按意思检索记忆；没配置时员工端只按字面匹配
 # code：开了「开发者工具」的办事任务（读代码、改代码、跑 git）；没单独配置时回退到 agent
-SCENES: tuple[str, ...] = ("chat", "agent", "code", "translate", "title", "vision", "asr", "embedding", "background", "image")
+SCENES: tuple[str, ...] = ("chat", "agent", "code", "translate", "title", "vision", "asr", "embedding", "background", "image", "image_edit")
 
 # 「深度思考」开关的写法（客户端统一发 enable_thinking: bool，网关按模型配置换成上游认的参数）：
 #   enable_thinking       原样转发（通义千问 / 百炼等）
@@ -447,6 +447,8 @@ class SkillOut(BaseModel):
     enabled: bool = True
     #: 由哪个插件带来的（空 = 管理员直接导入）
     plugin: str = ""
+    #: 分类（空 = 员工端自动归类）
+    category: str = ""
     updated_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
@@ -462,6 +464,7 @@ class SkillImportIn(BaseModel):
 class SkillPatch(BaseModel):
     required: bool | None = None
     enabled: bool | None = None
+    category: str | None = Field(default=None, max_length=32)
 
 
 class SkillFileIn(BaseModel):

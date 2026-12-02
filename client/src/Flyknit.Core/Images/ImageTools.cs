@@ -11,7 +11,7 @@ using Flyknit.Core.Tools;
 namespace Flyknit.Core.Images;
 
 /// <summary>服务端说这台电脑能不能生图（GET /api/v1/images/status）。</summary>
-public sealed record ImageStatus(bool Enabled, int Remaining, int DailyLimit, string Model)
+public sealed record ImageStatus(bool Enabled, int Remaining, int DailyLimit, string Model, bool EditEnabled = false)
 {
     public static readonly ImageStatus Off = new(false, 0, 0, "");
 }
@@ -52,6 +52,59 @@ public static class ImageFiles
             path = Path.Combine(dir, $"{name}-{i}{ext}");
         }
         return path;
+    }
+
+    /// <summary>
+    /// 把服务端 /images/generate 的回应存成文件（generate_image、edit_image 共用）。返回存好的路径；一张都没有返回空列表。
+    /// </summary>
+    public static async Task<List<string>> SaveAsync(JsonElement body, string workspace, string name, ToolContext ctx, string tool, CancellationToken ct)
+    {
+        var saved = new List<string>();
+        if (!body.TryGetProperty("images", out var images) || images.ValueKind != JsonValueKind.Array)
+        {
+            return saved;
+        }
+        foreach (var img in images.EnumerateArray())
+        {
+            var data = img.TryGetProperty("data", out var d) ? d.GetString() : null;
+            if (string.IsNullOrEmpty(data))
+            {
+                continue;
+            }
+            byte[] bytes;
+            try
+            {
+                bytes = Convert.FromBase64String(data);
+            }
+            catch (FormatException)
+            {
+                continue;
+            }
+            var mime = img.TryGetProperty("mime", out var m) ? m.GetString() ?? "image/png" : "image/png";
+            var path = NextPath(workspace, name, ExtOf(mime));
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            await File.WriteAllBytesAsync(path, bytes, ct).ConfigureAwait(false);
+            ctx.NoteChange(new FileChange(path, FileChange.Created, null, tool));
+            saved.Add(path);
+        }
+        return saved;
+    }
+
+    /// <summary>生成 / 改图成功后给模型的说明。</summary>
+    public static string Report(string verb, IReadOnlyList<string> saved, JsonElement body)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine($"已{verb} {saved.Count} 张图片（模型：{(body.TryGetProperty("model", out var model) ? model.GetString() : "")}），员工在界面上能直接看到：");
+        foreach (var p in saved)
+        {
+            sb.AppendLine("- " + p);
+        }
+        if (body.TryGetProperty("note", out var note) && note.GetString() is { Length: > 0 } n)
+        {
+            sb.AppendLine(n);
+        }
+        sb.Append("你看不到图片内容：不要描述图里具体画了什么，请员工看一下是否满意，需要的话按员工的意见改描述重新生成。");
+        return sb.ToString();
     }
 
     public static string ExtOf(string mime) => mime switch
@@ -119,52 +172,133 @@ public sealed class GenerateImageTool : ITool
                                    (r.Status is 403 or 503 ? "。需要文字准确的图（海报、通知、图表）可以改用 render_image" : ""));
         }
         var name = ImageFiles.SafeName(args.Str("file_name"), $"AI生图-{DateTime.Now:MMdd-HHmm}");
-        var saved = new List<string>();
-        if (body.TryGetProperty("images", out var images) && images.ValueKind == JsonValueKind.Array)
-        {
-            foreach (var img in images.EnumerateArray())
-            {
-                var data = img.TryGetProperty("data", out var d) ? d.GetString() : null;
-                if (string.IsNullOrEmpty(data))
-                {
-                    continue;
-                }
-                byte[] bytes;
-                try
-                {
-                    bytes = Convert.FromBase64String(data);
-                }
-                catch (FormatException)
-                {
-                    continue;
-                }
-                var mime = img.TryGetProperty("mime", out var m) ? m.GetString() ?? "image/png" : "image/png";
-                var path = ImageFiles.NextPath(workspace, name, ImageFiles.ExtOf(mime));
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                await File.WriteAllBytesAsync(path, bytes, ct).ConfigureAwait(false);
-                ctx.NoteChange(new FileChange(path, FileChange.Created, null, Name));
-                saved.Add(path);
-            }
-        }
+        var saved = await ImageFiles.SaveAsync(body, workspace, name, ctx, Name, ct).ConfigureAwait(false);
         if (saved.Count == 0)
         {
             return ToolResult.Fail("生图服务没有返回图片，换个说法再试一次");
         }
-        var sb = new StringBuilder();
-        sb.AppendLine($"已生成 {saved.Count} 张图片（模型：{(body.TryGetProperty("model", out var model) ? model.GetString() : "")}），员工在界面上能直接看到：");
-        foreach (var p in saved)
-        {
-            sb.AppendLine("- " + p);
-        }
-        if (body.TryGetProperty("note", out var note) && note.GetString() is { Length: > 0 } n2)
-        {
-            sb.AppendLine(n2);
-        }
-        sb.Append("你看不到图片内容：不要描述图里具体画了什么，请员工看一下是否满意，需要的话按员工的意见改描述重新生成。");
-        return new ToolResult(true, sb.ToString()) { Outputs = saved };
+        return new ToolResult(true, ImageFiles.Report("生成", saved, body)) { Outputs = saved };
     }
 
     private static string Clip(string s, int max) => s.Length > max ? s[..max] + "…" : s;
+}
+
+/// <summary>
+/// edit_image：拿工作区里的图片当参考，让服务端的改图模型（百炼 qwen-image-edit / 万相 2.6 image 等）改：
+/// 换颜色、换背景、改局部、出同款不同配色、按参考图出海报。原图不动，结果另存到「图片」文件夹。
+/// </summary>
+public sealed class EditImageTool : ITool
+{
+    public const int MaxImages = 3;
+    public const long MaxBytes = 10 * 1024 * 1024;
+    private static readonly HashSet<string> Extensions = new(StringComparer.OrdinalIgnoreCase) { ".png", ".jpg", ".jpeg", ".webp", ".bmp" };
+
+    private readonly Func<HttpMethod, string, object?, CancellationToken, Task<ShareResponse>> _send;
+
+    public EditImageTool(Func<HttpMethod, string, object?, CancellationToken, Task<ShareResponse>> send) => _send = send;
+
+    public string Name => "edit_image";
+
+    public string Description =>
+        "按员工的要求修改已有的图片（换颜色、换背景、改局部、去掉某样东西、出同款不同配色、照参考图出新图）。" +
+        "参考图是工作区里的图片文件（1–3 张，PNG/JPG/WEBP/BMP，单张不超过 10 MB），原图不动，结果另存到「图片」文件夹。按张计费。";
+
+    public JsonObject Parameters
+    {
+        get
+        {
+            var schema = ToolArgs.Schema(
+                ("prompt", "string", "怎么改：要改什么、哪里不要动，写具体（比如：把鞋面换成红色，鞋底和背景保持不变）", true),
+                ("shape", "string", "不填 = 保持原图尺寸；要改成 square / landscape / portrait 时才填", false),
+                ("n", "integer", "要几张（1–4，默认 1）", false),
+                ("file_name", "string", "文件名（不含扩展名），比如：跑鞋-红色", false));
+            ((JsonObject)schema["properties"]!)["images"] = new JsonObject
+            {
+                ["type"] = "array",
+                ["description"] = "参考图的路径（工作区里的图片，1–3 张；多张时第一张是主图）",
+                ["items"] = new JsonObject { ["type"] = "string" },
+            };
+            ((JsonArray)schema["required"]!).Add("images");
+            return schema;
+        }
+    }
+
+    public PolicyDecision Assess(JsonElement args, ToolContext ctx) =>
+        ctx.Workspace is { Length: > 0 } ws
+            ? ctx.AssessWrite(Path.Combine(ws, ImageFiles.Folder, "x.png"))
+            : PolicyDecision.Blocked("这个对话还没有工作区，图片没地方存：请先选一个工作区");
+
+    public string Describe(JsonElement args) => $"修改图片：{args.Str("prompt")}";
+
+    public async Task<ToolResult> ExecuteAsync(JsonElement args, ToolContext ctx, CancellationToken ct)
+    {
+        if (ctx.Workspace is not { Length: > 0 } workspace)
+        {
+            return ToolResult.Fail("这个对话还没有工作区，图片没地方存：请员工先选一个工作区");
+        }
+        var prompt = args.Str("prompt").Trim();
+        if (prompt.Length == 0)
+        {
+            return ToolResult.Fail("prompt 不能为空：写清楚要怎么改");
+        }
+        var paths = args.TryGetProperty("images", out var arr) && arr.ValueKind == JsonValueKind.Array
+            ? arr.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).Where(x => x.Trim().Length > 0).ToList()
+            : new List<string>();
+        if (paths.Count == 0)
+        {
+            return ToolResult.Fail("images 不能为空：给出要改的图片路径");
+        }
+        if (paths.Count > MaxImages)
+        {
+            return ToolResult.Fail($"参考图最多 {MaxImages} 张");
+        }
+        var encoded = new List<string>();
+        foreach (var raw in paths)
+        {
+            string full;
+            try
+            {
+                full = ctx.ResolvePath(raw);
+            }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException or UnauthorizedAccessException)
+            {
+                return ToolResult.Fail($"路径不对：{raw}");
+            }
+            if (!File.Exists(full))
+            {
+                return ToolResult.Fail($"找不到图片：{full}");
+            }
+            if (!Extensions.Contains(Path.GetExtension(full)))
+            {
+                return ToolResult.Fail($"只能用 PNG、JPG、WEBP、BMP 图片当参考：{Path.GetFileName(full)}");
+            }
+            if (new FileInfo(full).Length > MaxBytes)
+            {
+                return ToolResult.Fail($"图片太大（单张最大 10 MB），可以先压缩：{Path.GetFileName(full)}");
+            }
+            encoded.Add(Convert.ToBase64String(await File.ReadAllBytesAsync(full, ct).ConfigureAwait(false)));
+        }
+        var shape = args.Str("shape").Trim().ToLowerInvariant() is "square" or "landscape" or "portrait" ? args.Str("shape").Trim().ToLowerInvariant() : "keep";
+        var r = await _send(HttpMethod.Post, "api/v1/images/generate", new
+        {
+            prompt,
+            shape,
+            n = Math.Clamp(args.Int("n", 1), 1, 4),
+            images = encoded,
+            conversation_id = ctx.ConversationId,
+        }, ct).ConfigureAwait(false);
+        if (!r.Ok || r.Body is not { } body)
+        {
+            return ToolResult.Fail("改图没成功：" + (r.Error.Length > 0 ? r.Error : $"HTTP {r.Status}"));
+        }
+        var name = ImageFiles.SafeName(args.Str("file_name"), Path.GetFileNameWithoutExtension(paths[0]) + "-修改");
+        var saved = await ImageFiles.SaveAsync(body, workspace, name, ctx, Name, ct).ConfigureAwait(false);
+        if (saved.Count == 0)
+        {
+            return ToolResult.Fail("改图服务没有返回图片，换个说法再试一次");
+        }
+        return new ToolResult(true, ImageFiles.Report("改好", saved, body)) { Outputs = saved };
+    }
 }
 
 /// <summary>
@@ -266,6 +400,10 @@ public sealed class ImageRunExtension : IRunExtension<RunScope>
         {
             tools.Add(new GenerateImageTool(_send));
         }
+        if (status.EditEnabled)
+        {
+            tools.Add(new EditImageTool(_send));
+        }
         if (_renderer is not null)
         {
             tools.Add(new RenderImageTool(_renderer));
@@ -283,6 +421,10 @@ public sealed class ImageRunExtension : IRunExtension<RunScope>
         if (status.Enabled)
         {
             sb.AppendLine("- 照片、产品效果图、插画、配色方案、创意图：用 generate_image（按张计费、每天有上限：不要一次要太多，不要反复重试同一个描述）。");
+        }
+        if (status.EditEnabled)
+        {
+            sb.AppendLine("- 改已有的图（换颜色、换背景、改局部、出同款不同配色）：用 edit_image，传工作区里的图片路径，原图不动、结果另存。");
         }
         if (canRender)
         {
