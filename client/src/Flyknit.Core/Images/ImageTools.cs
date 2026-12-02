@@ -432,6 +432,8 @@ public sealed class ImageRunExtension : IRunExtension<RunScope>
                           (status.Enabled ? "" : "这台电脑没开 AI 生图，员工要照片类的图时如实说明，能用排版表达的就用 render_image。"));
         }
         sb.AppendLine("- 员工说「出张图」「画一下」时直接出图，不要只给文字描述或提示词；出完说明存在哪、请员工看看是否满意。");
+        // 界面的「生图」入口（Composer / 首页）就是在消息开头加这几个字，见 client/web 的 ui.imageEntry.lead
+        sb.AppendLine("- 员工的话以「生成图片：」「Tạo ảnh:」「Generate an image:」开头，是点了界面上的「生图」：这一轮一定要交出图片。");
         return sb.ToString();
     }
 }

@@ -74,6 +74,7 @@ flyknitbuddy/
 | `vision` | 带图 |
 | `embedding` | 向量（记忆语义检索） |
 | `asr` | 语音识别（speech 路由） |
+| `tts` | 朗读（文字转语音，`/api/v1/speech/synthesize`，百炼 qwen3-tts / cosyvoice / OpenAI 兼容，见 docs/read-aloud.md；没配时员工端用电脑自带语音） |
 | `image` | AI 生图（`/api/v1/images/generate`，百炼同步 / 异步任务 / OpenAI 兼容，见 docs/image-generation.md） |
 | `image_edit` | AI 改图（带参考图，千问 qwen-image-edit / 万相 2.6+ 图像编辑；没配时 `image` 场景的模型能改图就用它） |
 | `background` | 后台整理：压缩、复盘、整理记忆、看门狗、调度（按 `flyknit_purpose` 由网关改路由；未配置 / 带工具或图片 / 太长时照原场景） |

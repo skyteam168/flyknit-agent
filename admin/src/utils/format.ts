@@ -58,6 +58,7 @@ export const SCENE_LABELS: Record<string, string> = {
   background: '后台整理',
   image: 'AI 生图',
   image_edit: 'AI 改图',
+  tts: '朗读',
   // 不是选模型用的场景，是按发起方单独统计的用量（模型照样按「任务」路由）
   schedule: '定时任务',
   channel: '钉钉/企业微信',

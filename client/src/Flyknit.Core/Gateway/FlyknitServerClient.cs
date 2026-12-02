@@ -300,7 +300,8 @@ public sealed class ChannelBindCode
 
 /// <summary>与 Flyknit 服务端通信：模型网关、设备注册、配置、审计。</summary>
 public sealed class FlyknitServerClient : IChatGateway, IEmbeddingGateway, Flyknit.Core.Mcp.IMcpRuntimeSource, Flyknit.Core.Experts.Delegation.ISubtaskRegistry,
-    Flyknit.Core.Teams.ITeamService, Flyknit.Core.Notices.INoticeService, Flyknit.Core.Security.IHookClient, Flyknit.Core.Sharing.IShareServer
+    Flyknit.Core.Teams.ITeamService, Flyknit.Core.Notices.INoticeService, Flyknit.Core.Security.IHookClient, Flyknit.Core.Sharing.IShareServer,
+    Flyknit.Core.Speech.ISpeechSynthesisService
 {
     private HttpClient _http;
     private string? _token;
@@ -720,6 +721,67 @@ public sealed class FlyknitServerClient : IChatGateway, IEmbeddingGateway, Flykn
         await EnsureOk(resp, ct);
         return await resp.Content.ReadFromJsonAsync<TranscriptResult>(cancellationToken: ct) ?? new TranscriptResult();
     }
+
+    /// <summary>朗读：服务端配没配朗读模型（老服务端没有这个接口时返回 null）。</summary>
+    public async Task<Flyknit.Core.Speech.TtsStatus?> GetTtsStatusAsync(CancellationToken ct)
+    {
+        using var req = Authorized(HttpMethod.Get, "api/v1/speech/tts-status");
+        using var resp = await SendAsync(req, ct);
+        if (resp.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+        await EnsureOk(resp, ct);
+        using var doc = await JsonDocument.ParseAsync(await resp.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
+        var root = doc.RootElement;
+        var enabled = root.TryGetProperty("enabled", out var e) && e.ValueKind == JsonValueKind.True;
+        var langs = root.TryGetProperty("languages", out var l) && l.ValueKind == JsonValueKind.Array
+            ? l.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToList()
+            : new List<string>();
+        return new Flyknit.Core.Speech.TtsStatus(enabled, langs);
+    }
+
+    /// <summary>朗读一段文字：服务端调上游语音模型、下载音频再交回来。失败时按服务端给的 kind 回报（界面据此退回本机语音）。</summary>
+    public async Task<Flyknit.Core.Speech.SpeechAudioResult> SynthesizeSpeechAsync(string text, string language, CancellationToken ct)
+    {
+        using var req = Authorized(HttpMethod.Post, "api/v1/speech/synthesize");
+        req.Content = JsonContent.Create(new { text, language });
+        using var resp = await SendAsync(req, ct);
+        if (resp.IsSuccessStatusCode)
+        {
+            var data = await resp.Content.ReadAsByteArrayAsync(ct);
+            var mime = resp.Content.Headers.ContentType?.MediaType ?? "audio/wav";
+            return new Flyknit.Core.Speech.SpeechAudioResult(true, data, mime, "", "");
+        }
+        if (resp.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return Flyknit.Core.Speech.SpeechAudioResult.Fail("not_configured", "服务器还不支持朗读");
+        }
+        var kind = "tts_failed";
+        var message = $"朗读失败（HTTP {(int)resp.StatusCode}）";
+        try
+        {
+            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+            if (doc.RootElement.TryGetProperty("error", out var err) && err.ValueKind == JsonValueKind.Object)
+            {
+                if (err.TryGetProperty("kind", out var k) && k.ValueKind == JsonValueKind.String)
+                {
+                    kind = k.GetString()!;
+                }
+                if (err.TryGetProperty("message", out var m) && m.ValueKind == JsonValueKind.String)
+                {
+                    message = m.GetString()!;
+                }
+            }
+        }
+        catch (JsonException)
+        {
+        }
+        return Flyknit.Core.Speech.SpeechAudioResult.Fail(kind, message);
+    }
+
+    Task<Flyknit.Core.Speech.SpeechAudioResult> Flyknit.Core.Speech.ISpeechSynthesisService.SynthesizeAsync(string text, string language, CancellationToken ct) =>
+        SynthesizeSpeechAsync(text, language, ct);
 
     /// <summary>「意见反馈」：问题描述、截图，员工勾了「上传日志」就带上日志包。</summary>
     public async Task SubmitFeedbackAsync(string text, IReadOnlyList<Diagnostics.FeedbackImage> images, byte[]? logs, CancellationToken ct)

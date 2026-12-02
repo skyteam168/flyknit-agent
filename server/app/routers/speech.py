@@ -9,13 +9,14 @@
 import logging
 
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db import get_session
 from ..deps import require_device
 from ..models import Device
-from ..services import asr, model_router, settings_store, usage_store
+from ..services import asr, dlp, dlp_store, model_router, settings_store, tts, usage_store
 
 log = logging.getLogger("flyknit.speech")
 router = APIRouter(prefix="/api/v1", tags=["speech"])
@@ -108,3 +109,85 @@ async def transcribe(
         "transport": result.transport,
         "model": target.display_name,
     }
+
+
+# ---------- 文字转语音（朗读回答，docs/read-aloud.md） ----------
+
+
+async def build_tts_target(session: AsyncSession) -> tts.TtsTarget:
+    """「朗读」场景（tts）配的模型。音色、language_type、语速等写在模型配置的 extra_body 里。"""
+    t = (await model_router.resolve(session, "tts"))[0]
+    extra = t.extra_body or {}
+
+    def table(key: str) -> dict[str, str]:
+        value = extra.get(key)
+        return {str(k): str(v) for k, v in value.items() if v} if isinstance(value, dict) else {}
+
+    return tts.TtsTarget(
+        model=t.upstream_model,
+        base_url=t.url.rsplit("/chat/completions", 1)[0],
+        api_key=t.api_key,
+        display_name=t.display_name,
+        api=str(extra.get("tts_api") or "auto"),
+        voices=table("tts_voices"),
+        language_types=table("tts_language_types"),
+        parameters=extra.get("tts_parameters") if isinstance(extra.get("tts_parameters"), dict) else None,
+        extra_input=extra.get("tts_input") if isinstance(extra.get("tts_input"), dict) else None,
+    )
+
+
+def _tts_error(status: int, message: str, kind: str) -> JSONResponse:
+    return JSONResponse({"error": {"message": message, "kind": kind, "retryable": kind == "busy"}}, status_code=status)
+
+
+@router.get("/speech/tts-status")
+async def tts_status(device: Device = Depends(require_device), session: AsyncSession = Depends(get_session)):
+    """员工端打开时问一次：配了就走线上朗读，没配就用电脑自带的语音（不用每段都试一次）。"""
+    try:
+        target = await build_tts_target(session)
+    except model_router.NoRouteError:
+        return {"enabled": False, "languages": []}
+    langs = [lang for lang in ("zh", "en", "vi") if target.voice_for(lang)]
+    return {"enabled": True, "model": target.display_name, "languages": langs}
+
+
+class SynthesizeIn(BaseModel):
+    text: str = Field(..., max_length=tts.MAX_TEXT * 2)
+    language: str = Field("zh-CN", max_length=16)
+
+
+@router.post("/speech/synthesize")
+async def synthesize(
+    body: SynthesizeIn,
+    request: Request,
+    device: Device = Depends(require_device),
+    session: AsyncSession = Depends(get_session),
+):
+    try:
+        target = await build_tts_target(session)
+    except model_router.NoRouteError:
+        return _tts_error(503, "还没有配置朗读模型，请联系 IT 在「模型路由」给「朗读」选一个模型", "not_configured")
+
+    # 朗读的是 AI 的回答，里面可能有网关替员工还原回来的姓名、手机号、合约号……
+    # 换成代号再念没有意义，所以有这类内容的这一段不发出去，员工端改用电脑自带的语音念（不出公司）
+    policy = await dlp_store.policy_for(session, device)
+    if policy.enabled:
+        _masked, vault = dlp.protect_texts([body.text], policy)
+        if vault.total:
+            return _tts_error(422, "这段内容里有受保护的信息，改用电脑自带的语音朗读", "protected")
+
+    try:
+        audio = await tts.synthesize(request.app.state.http, target, body.text, body.language)
+    except tts.TtsError as exc:
+        return _tts_error(exc.status, exc.args[0], exc.kind)
+    except Exception:  # noqa: BLE001
+        log.exception("语音合成异常 device=%s", device.id)
+        return _tts_error(502, "语音合成出错了，请再试一次", "busy")
+
+    # 和语音识别一样只记次数（按字数计费，不往 token 统计里灌）
+    try:
+        await usage_store.record_request(session, device.id, "tts")
+    except Exception:  # noqa: BLE001
+        log.warning("记录朗读用量失败 device=%s", device.id, exc_info=True)
+    log.info("朗读 device=%s 字数=%s 字节=%s 模型=%s", device.id, len(body.text), len(audio.data), target.display_name)
+    return Response(content=audio.data, media_type=audio.mime, headers={"Cache-Control": "no-store"})

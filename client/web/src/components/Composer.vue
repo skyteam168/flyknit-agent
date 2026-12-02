@@ -6,6 +6,7 @@ import {
   ArrowLeftRight,
   ArrowUp,
   Brain,
+  ImagePlus,
   Check,
   ChevronDown,
   ChevronRight,
@@ -646,7 +647,21 @@ function appendBlock(value: string) {
   })
 }
 
-defineExpose({ fill, appendBlock, useSkill, focusInput, preview })
+// ---------- 生图入口（办事模式）：在开头加上「生成图片：」，AI 会用出图工具（AI 生图，没开时排版成图）出图 ----------
+const imageLead = computed(() => t('ui.imageEntry.lead'))
+const imageOn = computed(() => text.value.startsWith(imageLead.value))
+function toggleImage(force?: boolean) {
+  const on = force ?? !imageOn.value
+  if (on && !imageOn.value) text.value = imageLead.value + text.value.replace(/^\s+/, '')
+  else if (!on && imageOn.value) text.value = text.value.slice(imageLead.value.length)
+  void nextTick(() => {
+    resize()
+    box.value?.focus()
+    box.value?.setSelectionRange(text.value.length, text.value.length)
+  })
+}
+
+defineExpose({ fill, appendBlock, useSkill, focusInput, preview, toggleImage })
 
 // ---------- 增强提示词：AI 把这句话改写清楚，原文留着可以一键恢复 ----------
 const enhancing = ref(false)
@@ -724,7 +739,7 @@ const barKeys = () => [
   'quota',
   ...(mode.value !== 'translate' ? ['deep'] : []),
   ...(mode.value === 'chat' ? ['web'] : []),
-  ...(mode.value === 'agent' ? ['skills', 'mcp'] : []),
+  ...(mode.value === 'agent' ? ['image', 'skills', 'mcp'] : []),
 ]
 const footKeys = () =>
   mode.value === 'agent'
@@ -942,6 +957,21 @@ function openFromMore(which: 'skills' | 'mcp', close: () => void) {
           <span class="hide-narrow">{{ t('input.webSearch') }}</span>
         </button>
 
+        <!-- 生图（办事模式）：点一下在开头加上「生成图片：」，再点去掉 -->
+        <button
+          v-if="mode === 'agent'"
+          type="button"
+          class="tool-btn"
+          data-ov="image"
+          :class="{ on: imageOn, 'ov-hide': barOv.isHidden('image') }"
+          :aria-pressed="imageOn"
+          :title="t('ui.imageEntry.hint')"
+          @click="toggleImage()"
+        >
+          <ImagePlus :size="15" />
+          <span class="hide-narrow">{{ t('ui.imageEntry.button') }}</span>
+        </button>
+
         <!-- 技能（办事模式） -->
         <Popover v-if="mode === 'agent'" ref="skillsPop" :width="300" data-ov="skills" :class="{ 'ov-hide': barOv.isHidden('skills') }">
           <template #trigger="{ toggle, open }">
@@ -1021,6 +1051,11 @@ function openFromMore(which: 'skills' | 'mcp', close: () => void) {
               <Globe :size="16" class="ico" :class="{ on: webSearchOn }" />
               <span class="pop-text"><strong>{{ t('input.webSearch') }}</strong></span>
               <CheckIcon v-if="webSearchOn" :size="15" class="tick" />
+            </button>
+            <button v-if="barOv.isHidden('image')" type="button" class="pop-opt" @click="close(); toggleImage()">
+              <ImagePlus :size="16" class="ico" :class="{ on: imageOn }" />
+              <span class="pop-text"><strong>{{ t('ui.imageEntry.button') }}</strong></span>
+              <CheckIcon v-if="imageOn" :size="15" class="tick" />
             </button>
             <button v-if="barOv.isHidden('skills')" type="button" class="pop-opt" @click="openFromMore('skills', close)">
               <Puzzle :size="16" class="ico" />

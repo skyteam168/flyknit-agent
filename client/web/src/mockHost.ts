@@ -2415,6 +2415,12 @@ const mockMigrationHistory: Record<string, unknown>[] = []
       case 'skills.library':
         await sleep(500)
         return libraryItems
+      // 朗读：?tts=1 时模拟服务端配了朗读模型（模拟环境没有真音频，返回 busy，界面会改用浏览器自带语音）
+      case 'readAloud.status':
+        return { enabled: new URLSearchParams(location.search).has('tts'), languages: ['zh', 'en'] }
+      case 'readAloud.synthesize':
+        await sleep(600)
+        return { ok: false, kind: 'busy', message: '模拟环境没有语音服务' }
       case 'skills.suites':
         await sleep(300)
         return suiteItems
