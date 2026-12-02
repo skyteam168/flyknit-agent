@@ -447,6 +447,8 @@ class SkillOut(BaseModel):
     enabled: bool = True
     #: 由哪个插件带来的（空 = 管理员直接导入）
     plugin: str = ""
+    #: 分类（空 = 员工端自动归类）
+    category: str = ""
     updated_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
@@ -462,6 +464,7 @@ class SkillImportIn(BaseModel):
 class SkillPatch(BaseModel):
     required: bool | None = None
     enabled: bool | None = None
+    category: str | None = Field(default=None, max_length=32)
 
 
 class SkillFileIn(BaseModel):

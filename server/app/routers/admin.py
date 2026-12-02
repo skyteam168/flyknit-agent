@@ -64,7 +64,7 @@ from ..schemas import (
     SmbOut,
     SyncResult,
 )
-from ..services import config_events, department_store, device_identity, device_security, expert_registry, legal_store, security_settings, settings_store, skill_author, skill_library, usage_store
+from ..services import config_events, skill_market, department_store, device_identity, device_security, expert_registry, legal_store, security_settings, settings_store, skill_author, skill_library, usage_store
 from ..services.model_router import NON_CHAT_MODEL, Target, build_body, headers_for
 
 log = logging.getLogger("flyknit.admin")
@@ -599,6 +599,11 @@ async def update_skill(name: str, data: SkillPatch, session: AsyncSession = Depe
         skill.required = data.required
     if data.enabled is not None:
         skill.enabled = data.enabled
+    if data.category is not None:
+        try:
+            skill.category = skill_market.clean_category(data.category)
+        except ValueError as exc:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
     await session.commit()
     return skill
 
@@ -606,9 +611,12 @@ async def update_skill(name: str, data: SkillPatch, session: AsyncSession = Depe
 @router.delete("/skills/{name}", status_code=204)
 async def delete_skill(name: str, session: AsyncSession = Depends(get_session)):
     skill = await _get_or_404(session, SkillPackage, name)
+    builtin = skill.origin == skill_market.BUILTIN_ORIGIN
     await session.delete(skill)
     await session.commit()
     (_skill_dir() / f"{name}.zip").unlink(missing_ok=True)
+    if builtin:
+        await skill_market.note_removed(session, name)  # 内置技能删了就是不要：下次启动不再加回来
 
 
 # ---------- 设备 ----------

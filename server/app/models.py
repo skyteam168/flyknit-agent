@@ -226,6 +226,31 @@ class SkillPackage(Base):
     #: 插件带来的条目还要同时在插件的下发范围里。范围在服务端算，见 services/item_scope.py
     scope_departments: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
     scope_devices: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
+    #: 分类（services/skill_market.CATEGORIES 的键，空 = 员工端按名字和说明自动归类）
+    category: Mapped[str] = mapped_column(String(32), default="", server_default=text("''"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class SkillSuite(Base):
+    """
+    技能套件：IT 把几个技能打成一包（「质检员」「跟单员」「设计部」……），员工在技能广场一键全部安装。
+    套件只是一份清单，技能本身还在 skill_packages 里，范围照旧按技能自己的算（看不到的技能不会因为在套件里就能装）。
+    """
+
+    __tablename__ = "skill_suites"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    #: 封面配色（services/skill_market.THEMES）和图标（员工端认得的图标名）
+    theme: Mapped[str] = mapped_column(String(20), default="indigo")
+    icon: Mapped[str] = mapped_column(String(32), default="package")
+    skills: Mapped[list] = mapped_column(JSON, default=list)
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    #: 只给这些部门看（空 = 全公司）
+    scope_departments: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
