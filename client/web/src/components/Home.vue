@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   Code2,
@@ -68,6 +68,11 @@ async function startImage() {
   imageMode.value = true
   composer.value?.toggleImage(true)
 }
+
+// 搜索面板里的「生图」操作：新建任务回到首页后，像点了首页「生图」一样
+const onImageEntry = () => void startImage()
+onMounted(() => window.addEventListener('flyknit:image-entry', onImageEntry))
+onBeforeUnmount(() => window.removeEventListener('flyknit:image-entry', onImageEntry))
 
 const chips = computed(() => {
   if (imageMode.value && draftMode.mode === 'agent') return imageChips

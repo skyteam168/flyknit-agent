@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { openSearch as openSearchUi } from '../features/search/store'
 import UserMenu from '../features/usermenu/UserMenu.vue'
 import { openProjects } from '../features/projects/store'
 import { share, unseenCount } from '../features/share/store'
@@ -506,6 +507,11 @@ onBeforeUnmount(() => {
   clearTimeout(moreTimer)
 })
 const userMenuOpen = ref(false)
+const searchKeys = computed(() => state.shortcuts.find((s) => s.id === 'search.open')?.binding || 'Ctrl+K')
+function openSearchPalette() {
+  openSearchUi()
+  emit('navigate')
+}
 </script>
 
 <template>
@@ -525,6 +531,12 @@ const userMenuOpen = ref(false)
         <Plus :size="16" />
         <span>{{ t('sidebar.newChat') }}</span>
         <kbd>Ctrl N</kbd>
+      </button>
+      <!-- 搜索（参照 Claude 桌面端）：点了弹出搜索面板，也可以按 Ctrl+K -->
+      <button class="new-task search-row" type="button" @click="openSearchPalette">
+        <Search :size="16" />
+        <span>{{ t('ui.search.title') }}</span>
+        <kbd>{{ searchKeys }}</kbd>
       </button>
 
       <nav class="nav">
@@ -1001,10 +1013,14 @@ const userMenuOpen = ref(false)
 .new-task.on {
   background: color-mix(in srgb, var(--ink) 7%, transparent);
 }
-/* 快捷键提示悬停时才出现（各家都不常驻显示） */
+/* 快捷键提示悬停时才出现（各家都不常驻显示）；搜索那一行常驻（Claude 的做法，提醒有 Ctrl+K） */
 .new-task:hover kbd,
-.new-task:focus-visible kbd {
+.new-task:focus-visible kbd,
+.new-task.search-row kbd {
   opacity: 1;
+}
+.search-row {
+  font-weight: 400;
 }
 .new-task kbd {
   margin-left: auto;

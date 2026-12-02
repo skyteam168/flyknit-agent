@@ -44,6 +44,7 @@ public static class Shortcuts
         new ShortcutCommand("font.reset", "view", "Ctrl+0"),
 
         // 面板
+        new ShortcutCommand("search.open", "panel", "Ctrl+K"),
         new ShortcutCommand("settings.open", "panel", "Ctrl+,"),
         new ShortcutCommand("skills.open", "panel", "Ctrl+Shift+S"),
         new ShortcutCommand("memory.open", "panel", "Ctrl+Shift+M"),

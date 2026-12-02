@@ -233,6 +233,12 @@ class Bridge {
   readAloudStatus = () => this.call<{ enabled: boolean; languages: string[] }>('readAloud.status')
   readAloudSynthesize = (text: string, language: string) =>
     this.call<{ ok: true; mime: string; data: string } | { ok: false; kind: string; message: string }>('readAloud.synthesize', { text, language }, undefined, 90_000)
+  /** 搜索面板（features/search）：按标题和内容找任务，内容命中的带片段 */
+  searchConversations = (query: string, limit = 30) =>
+    this.call<{ id: string; title: string; mode: Mode; workspace: string | null; expertId: string | null; updatedAt: string; snippet: string }[]>(
+      'search.conversations',
+      { query, limit },
+    )
   noticeStatus = () => this.call<{ supported: boolean; unread: number }>('notices.status')
   listNotices = () => this.call<NoticeList>('notices.list')
   getNotice = (id: string) => this.call<Notice | null>('notices.get', { id })
