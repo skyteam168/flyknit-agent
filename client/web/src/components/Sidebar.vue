@@ -1030,11 +1030,11 @@ const userMenuOpen = ref(false)
   padding: 0 12px;
   border-radius: 8px;
   font-size: calc(13.5px * var(--font-scale));
-  color: var(--ink-soft);
+  /* 菜单文字默认就是主文字色（深色主题是白色），和千问 / WorkBuddy / Claude 一致；灰色只留给分组标题、时间这类次要信息 */
+  color: var(--ink);
 }
 .nav button svg {
   flex: none;
-  opacity: 0.85;
 }
 .more-nav .end {
   margin-left: auto;
@@ -1110,7 +1110,7 @@ const userMenuOpen = ref(false)
   height: 32px;
   padding: 0 6px 0 6px;
   border-radius: 8px;
-  color: var(--ink-soft);
+  color: var(--ink);
   font-size: var(--t-sm);
   cursor: pointer;
   user-select: none;
@@ -1205,7 +1205,7 @@ const userMenuOpen = ref(false)
   padding: 0 6px 0 12px;
   border-radius: 8px;
   cursor: pointer;
-  color: var(--ink-soft);
+  color: var(--ink);
   font-size: var(--t-sm);
 }
 .item:hover,
