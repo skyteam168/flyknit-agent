@@ -229,6 +229,10 @@ class Bridge {
   listExperts = () => this.call<Expert[]>('experts.list')
   listTeams = () => this.call<Team[]>('teams.list')
   // ---------- 消息通知（docs/notices.md）----------
+  /** 朗读（features/readaloud）：服务端配没配朗读模型；一段文字换成音频（base64）。失败时 kind 告诉界面要不要改用本机语音 */
+  readAloudStatus = () => this.call<{ enabled: boolean; languages: string[] }>('readAloud.status')
+  readAloudSynthesize = (text: string, language: string) =>
+    this.call<{ ok: true; mime: string; data: string } | { ok: false; kind: string; message: string }>('readAloud.synthesize', { text, language }, undefined, 90_000)
   noticeStatus = () => this.call<{ supported: boolean; unread: number }>('notices.status')
   listNotices = () => this.call<NoticeList>('notices.list')
   getNotice = (id: string) => this.call<Notice | null>('notices.get', { id })

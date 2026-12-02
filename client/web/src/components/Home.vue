@@ -3,6 +3,11 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   Code2,
+  ImagePlus,
+  Megaphone,
+  Palette,
+  ShoppingBag,
+  Sparkles,
   ArrowLeft,
   AppWindow,
   Eye,
@@ -41,7 +46,31 @@ const modes: { key: Mode; icon: unknown }[] = [
   { key: 'translate', icon: Languages },
 ]
 
+/** 首页「生图」：其实是办事模式 + 输入框开头的「生成图片：」，换一组出图的示例 */
+const imageMode = ref(false)
+const imageChips = [
+  { key: 'product', icon: ShoppingBag },
+  { key: 'colorway', icon: Palette },
+  { key: 'poster', icon: Megaphone },
+  { key: 'notice', icon: FileText },
+  { key: 'illustration', icon: Sparkles },
+  { key: 'chart', icon: BarChart3 },
+]
+
+async function pickMode(key: Mode) {
+  imageMode.value = false
+  composer.value?.toggleImage(false)
+  await setMode(key)
+}
+
+async function startImage() {
+  if (draftMode.mode !== 'agent') await setMode('agent')
+  imageMode.value = true
+  composer.value?.toggleImage(true)
+}
+
 const chips = computed(() => {
+  if (imageMode.value && draftMode.mode === 'agent') return imageChips
   switch (draftMode.mode) {
     case 'agent':
       return [
@@ -80,13 +109,22 @@ function isActiveChip(key: string) {
   return draftMode.mode === 'translate' && draftMode.translateTo === targetCode[key]
 }
 
+function chipLabel(key: string) {
+  return imageMode.value && draftMode.mode === 'agent' ? t(`ui.imageEntry.chips.${key}`) : t(`ui.chips.${draftMode.mode}.${key}`)
+}
+function chipPrompt(key: string) {
+  return imageMode.value && draftMode.mode === 'agent'
+    ? t('ui.imageEntry.lead') + t(`ui.imageEntry.prompts.${key}`)
+    : t(`ui.prompts.${draftMode.mode}.${key}`)
+}
+
 async function pick(key: string) {
   if (draftMode.mode === 'translate') {
     await setTranslate('auto', targetCode[key])
     window.dispatchEvent(new CustomEvent('flyknit:focus-input'))
     return
   }
-  composer.value?.fill(t(`ui.prompts.${draftMode.mode}.${key}`))
+  composer.value?.fill(chipPrompt(key))
 }
 </script>
 
@@ -136,12 +174,24 @@ async function pick(key: string) {
           :key="m.key"
           type="button"
           role="radio"
-          :aria-checked="draftMode.mode === m.key"
-          :class="{ on: draftMode.mode === m.key }"
-          @click="setMode(m.key)"
+          :aria-checked="draftMode.mode === m.key && !imageMode"
+          :class="{ on: draftMode.mode === m.key && !(imageMode && m.key === 'agent') }"
+          @click="pickMode(m.key)"
         >
           <span class="dot"><component :is="m.icon" :size="15" /></span>
           {{ t(`mode.${m.key}`) }}
+        </button>
+        <!-- 生图：办事模式 + 输入框开头「生成图片：」（AI 生图没开时 AI 排好版画成图片，一定能出图） -->
+        <button
+          type="button"
+          role="radio"
+          :aria-checked="imageMode && draftMode.mode === 'agent'"
+          :class="{ on: imageMode && draftMode.mode === 'agent' }"
+          :title="t('ui.imageEntry.hint')"
+          @click="startImage"
+        >
+          <span class="dot"><ImagePlus :size="15" /></span>
+          {{ t('ui.imageEntry.button') }}
         </button>
         <!-- 编码模式：开发者工具开着时显示，点了在当前工作区开一个任务、直接进 IDE（没选工作区先选文件夹） -->
         <button v-if="state.app?.developerTools" type="button" role="radio" :aria-checked="false" :title="t('ui.home.codeHint')" @click="startCoding">
@@ -156,12 +206,12 @@ async function pick(key: string) {
           :key="c.key"
           type="button"
           :class="{ on: isActiveChip(c.key) }"
-          @mouseenter="draftMode.mode !== 'translate' && composer?.preview(t(`ui.prompts.${draftMode.mode}.${c.key}`))"
+          @mouseenter="draftMode.mode !== 'translate' && composer?.preview(chipPrompt(c.key))"
           @mouseleave="composer?.preview(null)"
           @click="pick(c.key)"
         >
           <component :is="c.icon" :size="15" />
-          {{ t(`ui.chips.${draftMode.mode}.${c.key}`) }}
+          {{ chipLabel(c.key) }}
         </button>
       </div>
 

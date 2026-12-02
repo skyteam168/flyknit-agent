@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Activity, Archive, ArrowDown, Brain, Info, Check, ChevronRight, ChevronUp, Clock, FilePen, GitBranch, ListChecks, Copy, Cpu, FileText, ImageIcon, OctagonAlert, Pencil, RefreshCw, RotateCcw, Share2, Square, ThumbsDown, ThumbsUp, Volume2 } from '@lucide/vue'
+import { Activity, Archive, ArrowDown, Brain, Info, Check, ChevronRight, ChevronUp, Clock, FilePen, GitBranch, ListChecks, Copy, Cpu, FileText, ImageIcon, Loader2, OctagonAlert, Pencil, RefreshCw, RotateCcw, Share2, Square, ThumbsDown, ThumbsUp, Volume2 } from '@lucide/vue'
 import { share, startShare } from '../features/share/store'
 import { readAloud, readAloudSupported, toggleReading } from '../features/readaloud/store'
 import { renderMarkdown, stripToolMarkup } from '../markdown'
@@ -567,17 +567,18 @@ const isImage = (mime: string) => mime.startsWith('image/')
             <button type="button" class="icon-btn" :title="t('message.copy')" @click.stop="copy(m)">
               <component :is="copiedId === m.id ? Check : Copy" :size="15" />
             </button>
-            <!-- 朗读（features/readaloud）：用这台电脑的系统语音念这条回答，再点一下停 -->
+            <!-- 朗读（features/readaloud）：IT 配了朗读模型时走线上语音，否则用这台电脑的系统语音；再点一下停 -->
             <button
               v-if="readAloudSupported"
               type="button"
               class="icon-btn"
               :class="{ on: readAloud.id === m.id }"
-              :title="readAloud.id === m.id ? t('ui.readAloud.stop') : t('ui.readAloud.start')"
+              :title="readAloud.id === m.id ? (readAloud.loading ? t('ui.readAloud.loading') : t('ui.readAloud.stop')) : t('ui.readAloud.start')"
               :aria-pressed="readAloud.id === m.id"
               @click.stop="toggleReading(m.id, m.content)"
             >
-              <component :is="readAloud.id === m.id ? Square : Volume2" :size="15" />
+              <Loader2 v-if="readAloud.id === m.id && readAloud.loading" :size="15" class="spin" />
+              <component :is="readAloud.id === m.id ? Square : Volume2" v-else :size="15" />
             </button>
             <button
               type="button"
@@ -1455,5 +1456,13 @@ const isImage = (mime: string) => mime.startsWith('image/')
   color: var(--loom);
   font-size: 11px;
   font-weight: 600;
+}
+.actions .spin {
+  animation: read-spin 900ms linear infinite;
+}
+@keyframes read-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 </style>

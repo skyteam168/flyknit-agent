@@ -1,20 +1,37 @@
 /**
- * 语音朗读（第一期）：用浏览器内核自带的 speechSynthesis，调这台电脑 Windows 里装的语音。
- * 不联网、不花额度、不经过服务端；声音取决于系统装了哪些语音（越南语要装 Windows 越南语语言包）。
- * 第二期如果 IT 在后台配了 tts 场景，再改成经服务端网关取音频，这里留着当回退。
+ * 语音朗读（docs/read-aloud.md）。
+ *
+ * 第二期：IT 在后台「模型路由」给「朗读」配了模型（阿里百炼 qwen3-tts-flash 等）时，经服务端网关取音频，
+ * 声音自然、不用每台电脑装语音包；一边播当前段，一边取下一段，段与段之间不卡顿。
+ * 下面这些情况这一段改用这台电脑自带的语音（第一期的 speechSynthesis，不联网、不花额度）：
+ *   - 没配朗读模型 / 老服务端；
+ *   - 这种语言没配音色（比如 qwen3-tts-flash 不支持越南语）；
+ *   - 这段里有受保护的信息（姓名、手机号、合约号……不发给语音服务）；
+ *   - 语音服务忙、连不上、内容审核没过。
  *
  * 同一时间只念一条：念别的、切换对话、AI 开始新一轮时停掉。
  */
 import { reactive, watch } from 'vue'
+import { bridge } from '../../bridge'
 import { current, state, toast } from '../../store'
 import { i18n } from '../../i18n'
 import { detectLang, splitSentences, toSpeakable, type SpeechLang } from './text'
 
-export const readAloud = reactive<{ id: string | null }>({ id: null })
+export const readAloud = reactive<{ id: string | null; loading: boolean }>({ id: null, loading: false })
 
-export const readAloudSupported = typeof window !== 'undefined' && 'speechSynthesis' in window
+const localSupported = typeof window !== 'undefined' && 'speechSynthesis' in window
+/** 线上朗读不依赖本机语音，所以按钮总是在；两样都没有时点了会提示 */
+export const readAloudSupported = typeof window !== 'undefined'
 
 let session = 0
+let audio: HTMLAudioElement | null = null
+
+/** 线上一段最多多少字（服务端单次上限 500，按句子切时留余量） */
+const ONLINE_MAX = 280
+/** 本机语音一段太长会念到一半停掉 */
+const LOCAL_MAX = 180
+/** 这些失败只影响这一段：改用本机语音念，后面的段照样试线上 */
+const FALL_BACK = new Set(['protected', 'content_blocked', 'busy'])
 
 function pickVoice(lang: SpeechLang): SpeechSynthesisVoice | null {
   const voices = window.speechSynthesis.getVoices()
@@ -26,7 +43,7 @@ function pickVoice(lang: SpeechLang): SpeechSynthesisVoice | null {
 
 /** 语音列表是异步加载的：第一次调用时可能还是空的，等一下 */
 function voicesReady(): Promise<void> {
-  if (window.speechSynthesis.getVoices().length) return Promise.resolve()
+  if (!localSupported || window.speechSynthesis.getVoices().length) return Promise.resolve()
   return new Promise((resolve) => {
     const done = () => {
       window.speechSynthesis.removeEventListener('voiceschanged', done)
@@ -40,11 +57,57 @@ function voicesReady(): Promise<void> {
 export function stopReading() {
   session++
   readAloud.id = null
-  if (readAloudSupported) window.speechSynthesis.cancel()
+  readAloud.loading = false
+  if (localSupported) window.speechSynthesis.cancel()
+  if (audio) {
+    audio.pause()
+    audio.removeAttribute('src')
+    audio = null
+  }
+}
+
+/** 用本机语音念一段；念完 resolve(true)，没有这种语言的语音 resolve(false) */
+function speakLocal(text: string, lang: SpeechLang, mine: number): Promise<boolean> {
+  if (!localSupported) return Promise.resolve(false)
+  const voice = pickVoice(lang)
+  if (!voice) return Promise.resolve(false)
+  return new Promise((resolve, reject) => {
+    const u = new SpeechSynthesisUtterance(text)
+    u.voice = voice
+    u.lang = voice.lang
+    u.onend = () => resolve(true)
+    u.onerror = (e) => {
+      // 被 cancel 打断的不算出错
+      if (mine === session && e.error !== 'interrupted' && e.error !== 'canceled') reject(new Error(e.error))
+      else resolve(true)
+    }
+    window.speechSynthesis.speak(u)
+  })
+}
+
+/** 播一段线上音频，播完 resolve */
+function playAudio(mime: string, data: string, mine: number): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (mine !== session) return resolve()
+    const el = new Audio(`data:${mime};base64,${data}`)
+    audio = el
+    el.onended = () => resolve()
+    el.onerror = () => (mine === session ? reject(new Error('audio')) : resolve())
+    el.play().catch((e) => (mine === session ? reject(e) : resolve()))
+  })
+}
+
+type Fetched = { ok: true; mime: string; data: string } | { ok: false; kind: string; message: string }
+
+async function fetchAudio(text: string, lang: SpeechLang): Promise<Fetched> {
+  try {
+    return await bridge.readAloudSynthesize(text, lang)
+  } catch (e) {
+    return { ok: false, kind: 'busy', message: e instanceof Error ? e.message : String(e) }
+  }
 }
 
 export async function toggleReading(id: string, markdown: string) {
-  if (!readAloudSupported) return
   if (readAloud.id === id) {
     stopReading()
     return
@@ -56,36 +119,63 @@ export async function toggleReading(id: string, markdown: string) {
   const lang = detectLang(text, (i18n.global.locale.value as SpeechLang) ?? 'zh-CN')
   const mine = ++session
   readAloud.id = id
-  await voicesReady()
+  readAloud.loading = true
+
+  const status = await bridge.readAloudStatus().catch(() => ({ enabled: false, languages: [] as string[] }))
   if (mine !== session) return
-  const voice = pickVoice(lang)
-  if (!voice) {
-    readAloud.id = null
+  let online = status.enabled && status.languages.includes(lang.slice(0, 2))
+  if (!online) await voicesReady()
+  if (mine !== session) return
+  if (!online && !(localSupported && pickVoice(lang))) {
+    stopReading()
     toast(t('ui.readAloud.noVoice', { lang: t(`ui.readAloud.lang.${lang}`) }))
     return
   }
-  const chunks = splitSentences(text)
-  let i = 0
-  const next = () => {
-    if (mine !== session) return
-    if (i >= chunks.length) {
-      readAloud.id = null
-      return
-    }
-    const u = new SpeechSynthesisUtterance(chunks[i++])
-    u.voice = voice
-    u.lang = voice.lang
-    u.onend = next
-    u.onerror = (e) => {
-      // 被 cancel 打断的不算出错
-      if (mine === session && e.error !== 'interrupted' && e.error !== 'canceled') {
-        readAloud.id = null
-        toast(t('ui.readAloud.failed'))
+
+  const chunks = splitSentences(text, online ? ONLINE_MAX : LOCAL_MAX)
+  // 边播边取：播第 i 段时下一段已经在路上
+  const pending = new Map<number, Promise<Fetched>>()
+  const fetchAt = (i: number) => {
+    if (i < chunks.length && !pending.has(i)) pending.set(i, fetchAudio(chunks[i], lang))
+    return pending.get(i)!
+  }
+
+  try {
+    for (let i = 0; i < chunks.length; i++) {
+      if (mine !== session) return
+      if (online) {
+        const got = await fetchAt(i)
+        fetchAt(i + 1)
+        if (mine !== session) return
+        readAloud.loading = false
+        if (got.ok) {
+          await playAudio(got.mime, got.data, mine)
+          continue
+        }
+        if (!FALL_BACK.has(got.kind)) {
+          // 没配、这种语言没音色、服务端出错：剩下的都用本机语音
+          online = false
+          if (got.kind !== 'not_configured' && got.kind !== 'unsupported_language') toast(t('ui.readAloud.onlineFailed'))
+        }
+      }
+      readAloud.loading = false
+      // 本机语音一段太长会断，线上切的段再按本机长度切一次
+      for (const piece of splitSentences(chunks[i], LOCAL_MAX)) {
+        if (mine !== session) return
+        if (!(await speakLocal(piece, lang, mine))) {
+          stopReading()
+          toast(t('ui.readAloud.noVoice', { lang: t(`ui.readAloud.lang.${lang}`) }))
+          return
+        }
       }
     }
-    window.speechSynthesis.speak(u)
+    if (mine === session) stopReading()
+  } catch {
+    if (mine === session) {
+      stopReading()
+      toast(t('ui.readAloud.failed'))
+    }
   }
-  next()
 }
 
 // 切换对话、AI 开始新一轮：停掉
