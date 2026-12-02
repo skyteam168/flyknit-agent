@@ -41,6 +41,8 @@ class Settings(BaseSettings):
     cors_origins: list[str] = ["*"]
     #: 后台的定期清理与备份。测试里关掉，免得每个用例都起一个任务
     housekeeping: bool = True
+    #: 审计日志哈希链的后台封存（docs/audit-chain.md）。关掉后只在后台点「校验完整性」时封；测试里关掉，测试自己控制什么时候封
+    audit_chain_sealer: bool = True
 
 
     @model_validator(mode="after")

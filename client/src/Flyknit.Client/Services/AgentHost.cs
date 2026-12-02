@@ -94,6 +94,9 @@ public sealed partial class AgentHost : IDisposable
     /// <summary>分享对话（Core/Sharing，docs/conversation-share.md）：链接、附件、分享图片。</summary>
     public Flyknit.Core.Sharing.ShareFeature Shares { get; }
 
+    /// <summary>运行环境包（docs/runtime-pack.md）：IT 上传的 Python / Node / Git，装到用户目录、加进命令的 PATH。</summary>
+    public Flyknit.Core.Runtimes.RuntimeManager Runtimes { get; }
+
     /// <summary>AI 专用文件夹（员工标的、IT 允许时里面的普通操作不再逐个确认）。</summary>
     public Flyknit.Core.Security.TrustedFolderFeature TrustedFolders { get; }
 
@@ -416,6 +419,13 @@ public sealed partial class AgentHost : IDisposable
         };
         Projects = new Flyknit.Core.Projects.ProjectFeature(new Flyknit.Core.Projects.ProjectStore(Path.Combine(AppPaths.Root, "projects.json")), message => Log.Info(message));
         Code = new Flyknit.Core.Code.CodeFeature(WorkspaceOf, message => Log.Info(message)) { Summarize = HandoffSummaryAsync };
+        Runtimes = new Flyknit.Core.Runtimes.RuntimeManager(Flyknit.Core.Runtimes.RuntimeManager.DefaultRoot(), async (url, dest, ct) =>
+        {
+            var r = await Server.DownloadShareFileAsync(url, dest, ct);
+            return r.Ok ? null : (r.Error.Length > 0 ? r.Error : $"HTTP {r.Status}");
+        }, Log.Info);
+        // 上次装好的先用起来（不联网）；服务端的新清单到了再同步
+        Runtimes.LoadInstalled();
         // 功能模块（docs/extension-architecture.md）：底座只认扩展点，团队、派遣专家、子代理都从这里接进来。
         // 注册顺序就是出场顺序；互斥由各扩展自己声明（团队出场时派遣专家、子代理不出场）
         Teams = new Flyknit.Core.Teams.TeamFeature(Security, Server, id => Experts.Get(id), () => Dispatcher, message => Log.Warn(message),
@@ -432,6 +442,8 @@ public sealed partial class AgentHost : IDisposable
                 new Flyknit.Core.Lsp.LspRunExtension(Lsp.Hub, () => Security.On(SecuritySettings.DeveloperTools, fallback: false)),
                 // 电脑操作（desktop_* 工具，UI Automation）：IT 打开「电脑操作」+ 办事对话；能操作哪些程序看命令策略 desktop_apps
                 new Flyknit.Core.Desktop.DesktopRunExtension(() => DesktopEnabled, DesktopFor, DesktopOptionsNow),
+                // 运行环境包：告诉模型这台电脑有哪些 Python / Node / Git（Core/Runtimes）
+                new Flyknit.Core.Runtimes.RuntimeRunExtension(Runtimes),
                 new Flyknit.Core.Experts.Delegation.DelegationRunExtension(DelegationEnabled, () => Experts.All, () => Dispatcher),
                 new Flyknit.Core.Agent.SubAgents.SubAgentRunExtension(Security,
                     scope => new Flyknit.Core.Agent.SubAgents.SubAgentRunner(Server, scope.Confirm, () => AgentOptionsFor(scope.Conversation), _auditSink, Approvals, Store, DelegationEvents,
@@ -651,6 +663,11 @@ public sealed partial class AgentHost : IDisposable
             ToolRules = new Flyknit.Core.Security.ToolRules(config.ToolRules);
             // IT 的钩子（docs/hooks.md）：同样下一轮起生效；总开关关着时服务端下发的是空的
             ToolHooks = config.Hooks.Count > 0 ? new Flyknit.Core.Security.ToolHooks(config.Hooks, Server) : null;
+            // 运行环境包：后台同步（缺的下载、不要的删掉），不耽误拉配置
+            if (config.Runtimes is { } runtimes)
+            {
+                _ = Task.Run(() => Runtimes.SyncAsync(runtimes, CancellationToken.None));
+            }
             RefreshTaskBudget();
             _configTimer.Change(TimeSpan.FromMinutes(10), Timeout.InfiniteTimeSpan);
             // 顺带把本机信息报上去。配置拉得到就说明在线，两件事本来就是同一个信号。

@@ -14,6 +14,23 @@ public class PromptCacheTests : IDisposable
         try { Directory.Delete(_dir, true); } catch (IOException) { }
     }
 
+    /// <summary>交付纪律：说做完前核实、不悄悄降级、没拿回结果先查状态、确认不了就说。只在办事模式、放在系统提示词里（不随轮次变）。</summary>
+    [Fact]
+    public void AgentModeCarriesDeliveryDisciplineInTheStableSystemPrompt()
+    {
+        var builder = new PromptBuilder(null, null);
+        var (system, turn) = builder.BuildSplit(new PromptContext { Mode = ConversationMode.Agent, Query = "生成月报" });
+        Assert.Contains("说「做完了」之前先确认结果真的在", system);
+        Assert.Contains("不要用「简化版」「示例数据」「先占个位」悄悄降低要求", system);
+        Assert.Contains("没拿回结果不等于失败", system);
+        Assert.Contains("不要重复提交、重复发送、重复下单", system);
+        Assert.Contains("这点我确认不了，请你看一下", system);
+        Assert.DoesNotContain("没拿回结果不等于失败", turn);
+
+        var (chat, _) = builder.BuildSplit(new PromptContext { Mode = ConversationMode.Chat, Query = "你好" });
+        Assert.DoesNotContain("没拿回结果不等于失败", chat); // 对话模式没有工具，用不上
+    }
+
     [Fact]
     public void StablePartsComeFirstAndPerTurnPartsLast()
     {

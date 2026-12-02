@@ -37,6 +37,12 @@
 | `translate` | 翻译模式 |
 | `title` | 会话标题总结、记忆整理 |
 | `vision` | 带图片的请求 |
+| `background` | 后台整理（见下） |
+
+**后台整理**：客户端在请求里带 `flyknit_purpose`（compact / session_memory / reflect / memory / watchdog / router 这些员工看不到结果的调用），
+IT 给 `background` 配了模型时，网关（`model_router.background_route`）把这类请求改走它——通常是便宜快速的模型，主模型的花费和排队都省下来。
+没配、请求带工具或图片、请求估算长度超过那个模型上下文的 90% 时，照原来的场景走（宁可贵一点，也不能把压缩做坏）。
+员工在输入框选的模型只管正常对话，后台调用不占它。用量按 `background` 单独记。
 
 主模型请求失败（连接失败、5xx、超时）且尚未开始输出时，自动切换到该场景配置的备用模型。
 

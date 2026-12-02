@@ -112,6 +112,39 @@ async def prefer_mobile(session: AsyncSession, scene: str, model_id: int | None 
     return await resolve(session, scene)
 
 
+#: 员工看不到结果、只是给主任务打下手的调用（用途见 usage_store.PURPOSES）：IT 配了「后台整理」场景就改走那里（便宜模型）
+BACKGROUND_PURPOSES = frozenset({"compact", "session_memory", "reflect", "memory", "watchdog", "router"})
+
+
+def estimate_tokens(body: dict) -> int:
+    """粗估请求有多少 token（中文一个字约一个 token，英文约四个字母一个）：按字符数 / 2 取个偏大的数，再加上要生成的。"""
+    chars = 0
+    for m in body.get("messages") or []:
+        content = m.get("content") if isinstance(m, dict) else None
+        if isinstance(content, str):
+            chars += len(content)
+        elif isinstance(content, list):
+            chars += sum(len(p.get("text") or "") for p in content if isinstance(p, dict))
+    out = body.get("max_tokens")
+    return chars // 2 + (out if isinstance(out, int) and out > 0 else 2048)
+
+
+async def background_route(session: AsyncSession, purpose: str, body: dict) -> list[Target] | None:
+    """
+    压缩、复盘、整理记忆、看门狗、调度这类后台调用：IT 在「场景路由」里给「后台整理」配了模型，就走那里。
+    没配、请求带工具或图片、请求比那个模型的上下文还长：返回 None，照原来的路由走（不能因为省钱把压缩做坏）。
+    """
+    if purpose not in BACKGROUND_PURPOSES or body.get("tools") or has_image(body.get("messages") or []):
+        return None
+    try:
+        targets = await resolve(session, "background")
+    except NoRouteError:
+        return None
+    need = estimate_tokens(body)
+    fit = [t for t in targets if need <= t.context_length * 0.9]
+    return fit or None
+
+
 async def resolve(session: AsyncSession, scene: str, model_id: int | None = None) -> list[Target]:
     """返回按优先级排列的候选模型（主模型、备用模型）。chat 场景未配置时回退到 agent，反之亦然。
 
@@ -140,6 +173,7 @@ async def resolve(session: AsyncSession, scene: str, model_id: int | None = None
         order.append("agent")
     if scene == "code":
         order.append("agent")
+    # background 不回退：没配就由调用方照原来的场景走（见 background_route）
     if scene in ("agent", "code"):
         order.append("chat")
 

@@ -47,6 +47,11 @@ async def purge(session: AsyncSession, retention: dict | None = None) -> dict[st
     conf = {**DEFAULT_RETENTION, **(retention or {})}
     removed: dict[str, int] = {}
 
+    # 审计哈希链：删之前记下被删的最后一条的哈希，剩下的第一条要接得上（services/audit_chain.py）
+    from . import audit_chain
+
+    await audit_chain.note_pruned(session, cutoff(conf["audit_days"]))
+
     for name, model, days in (
         ("chat", ChatRecord, conf["chat_days"]),
         ("audit", AuditLog, conf["audit_days"]),

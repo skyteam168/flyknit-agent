@@ -74,6 +74,7 @@ flyknitbuddy/
 | `vision` | 带图 |
 | `embedding` | 向量（记忆语义检索） |
 | `asr` | 语音识别（speech 路由） |
+| `background` | 后台整理：压缩、复盘、整理记忆、看门狗、调度（按 `flyknit_purpose` 由网关改路由；未配置 / 带工具或图片 / 太长时照原场景） |
 
 用量按「设备 + 日期 + 场景」在服务端累加；超额 `429` + `quota_exceeded`。
 
