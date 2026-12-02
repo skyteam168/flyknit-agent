@@ -125,6 +125,17 @@ SETTINGS: tuple[Setting, ...] = (
         risk="调大之后，员工能把更大的文件随对话分享出去，服务器占用也更多。",
     ),
     Setting(
+        key="image_generation", kind="bool", default=False, locked=True,
+        title="AI 生图",
+        risk="打开后员工可以让 AI 生成图片（按张计费，比文字贵）；描述照常经过数据脱敏，每次生成记审计。"
+             "还要在「模型路由」给「生图」场景配好模型。默认关闭。",
+    ),
+    Setting(
+        key="image_daily_limit", kind="int", default=20, locked=True, minimum=1, maximum=1000,
+        title="AI 生图：每台电脑每天最多几张",
+        risk="调大之后单台电脑一天能生成更多图片，费用相应增加。",
+    ),
+    Setting(
         key="mcp_task_approval", kind="bool", default=False, locked=True,
         title="连接器「本任务内同意一次」",
         risk="打开后，后台勾了「本任务内同意一次」的连接器（如 playwright 这类浏览器自动化），声明会删改数据的操作"

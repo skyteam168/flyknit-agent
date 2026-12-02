@@ -36,10 +36,11 @@ const SCENE_HINTS: Record<string, string> = {
   vision: '带图片的请求，需要模型支持识图',
   asr: '语音转文字。详细参数在「语音转文字」页配置',
   embedding: '把文字转成向量，员工端按意思检索记忆（如问“发邮件”也能想起“Outlook 账户”）。选向量模型，如 text-embedding-v4；不配置就只按字面匹配',
+  image: 'AI 生图：员工让 AI 画图时用。阿里百炼选 qwen-image-plus / qwen-image-max（千问生图，中文好）或 wan2.x-t2i（万相）；其他厂商填 OpenAI 兼容的 /images/generations 地址。还要在「安全中心」打开「AI 生图」，每台电脑每天的张数也在那里设',
   background: '后台整理：压缩长对话、任务复盘、整理记忆、判断任务是否卡住。员工看不到结果，选便宜快速、上下文够长的模型即可（建议 3 万 token 以上）。不配置就和原来一样用任务模型；请求太长、带工具或图片时也自动用任务模型',
 }
-/** 这些场景的模型之间不能互相顶替：语音模型参数各不相同，两个向量模型算出的向量没法比 */
-const NO_FALLBACK = new Set(['asr', 'embedding'])
+/** 这些场景的模型之间不能互相顶替：语音模型参数各不相同，两个向量模型算出的向量没法比，生图按张计费、失败多半是内容审核（换模型也一样） */
+const NO_FALLBACK = new Set(['asr', 'embedding', 'image'])
 const savingScene = ref('')
 async function saveRoute(r: RouteRule) {
   savingScene.value = r.scene

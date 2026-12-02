@@ -41,6 +41,7 @@ export default defineConfig({
             { text: '消息通知', link: '/guide/notices' },
             { text: '分享对话', link: '/guide/share' },
             { text: '朗读回答', link: '/guide/read-aloud' },
+            { text: '让 AI 出图', link: '/guide/images' },
           ],
         },
         {
