@@ -578,7 +578,12 @@ const isImage = (mime: string) => mime.startsWith('image/')
               @click.stop="toggleReading(m.id, m.content)"
             >
               <Loader2 v-if="readAloud.id === m.id && readAloud.loading" :size="15" class="spin" />
-              <component :is="readAloud.id === m.id ? Square : Volume2" v-else :size="15" />
+              <!-- 正在读：音波动画（几根竖条高低起伏）；鼠标移上去换成「停止」方块 -->
+              <template v-else-if="readAloud.id === m.id">
+                <span class="wave" aria-hidden="true"><i /><i /><i /><i /></span>
+                <Square :size="15" class="wave-stop" />
+              </template>
+              <Volume2 v-else :size="15" />
             </button>
             <button
               type="button"
@@ -1463,6 +1468,58 @@ const isImage = (mime: string) => mime.startsWith('image/')
 @keyframes read-spin {
   to {
     transform: rotate(360deg);
+  }
+}
+/* 朗读中的音波动画：4 根竖条错开节奏上下跳，表示「正在读」 */
+.actions .wave {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 15px;
+}
+.actions .wave i {
+  display: block;
+  width: 2.5px;
+  height: 100%;
+  border-radius: 2px;
+  background: currentColor;
+  transform-origin: center;
+  animation: read-wave 1s ease-in-out infinite;
+}
+.actions .wave i:nth-child(1) {
+  animation-delay: -0.45s;
+}
+.actions .wave i:nth-child(2) {
+  animation-delay: -0.15s;
+}
+.actions .wave i:nth-child(3) {
+  animation-delay: -0.6s;
+}
+.actions .wave i:nth-child(4) {
+  animation-delay: -0.3s;
+}
+.actions .wave-stop {
+  display: none;
+}
+.actions button:hover .wave {
+  display: none;
+}
+.actions button:hover .wave-stop {
+  display: block;
+}
+@keyframes read-wave {
+  0%,
+  100% {
+    transform: scaleY(0.3);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .actions .wave i {
+    animation: none;
+    transform: scaleY(0.6);
   }
 }
 </style>

@@ -2415,12 +2415,26 @@ const mockMigrationHistory: Record<string, unknown>[] = []
       case 'skills.library':
         await sleep(500)
         return libraryItems
-      // 朗读：?tts=1 时模拟服务端配了朗读模型（模拟环境没有真音频，返回 busy，界面会改用浏览器自带语音）
+      // 朗读：?tts=1 时模拟服务端配了朗读模型（返回静音音频）
       case 'readAloud.status':
         return { enabled: new URLSearchParams(location.search).has('tts'), languages: ['zh', 'en'] }
-      case 'readAloud.synthesize':
+      case 'readAloud.synthesize': {
+        // 模拟环境：每段回一段 2 秒的静音 WAV，用来看朗读按钮的音波动画
         await sleep(600)
-        return { ok: false, kind: 'busy', message: '模拟环境没有语音服务' }
+        const rate = 8000
+        const n = rate * 2
+        const buf = new ArrayBuffer(44 + n)
+        const v = new DataView(buf)
+        const w = (o: number, t: string) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)))
+        w(0, 'RIFF'); v.setUint32(4, 36 + n, true); w(8, 'WAVE'); w(12, 'fmt ')
+        v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true)
+        v.setUint32(24, rate, true); v.setUint32(28, rate, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true)
+        w(36, 'data'); v.setUint32(40, n, true)
+        for (let i = 0; i < n; i++) v.setUint8(44 + i, 128)
+        let bin = ''
+        new Uint8Array(buf).forEach((b) => (bin += String.fromCharCode(b)))
+        return { ok: true, mime: 'audio/wav', data: btoa(bin) }
+      }
       case 'skills.suites':
         await sleep(300)
         return suiteItems
