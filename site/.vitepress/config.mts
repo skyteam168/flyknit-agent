@@ -39,6 +39,9 @@ export default defineConfig({
             { text: '长任务与定时任务', link: '/guide/tasks' },
             { text: '翻译、截图与快捷键', link: '/guide/shortcuts' },
             { text: '消息通知', link: '/guide/notices' },
+            { text: '分享对话', link: '/guide/share' },
+            { text: '朗读回答', link: '/guide/read-aloud' },
+            { text: '让 AI 出图', link: '/guide/images' },
           ],
         },
         {

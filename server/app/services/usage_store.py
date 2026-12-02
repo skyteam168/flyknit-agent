@@ -27,7 +27,7 @@ DEFAULT_QUOTA = {
 }
 
 # 统计里展示的场景（title 场景只是生成标题，并入对话）
-SCENES = ("agent", "code", "chat", "translate", "vision", "title", "asr", "embedding", "background",
+SCENES = ("agent", "code", "chat", "translate", "vision", "title", "asr", "embedding", "background", "image",
           # 不是选模型用的场景：按发起方单独统计的用量（定时任务、钉钉/企业微信、IT 指令），见 gateway.USAGE_SOURCES
           "schedule", "channel", "instruction", "mobile")
 
@@ -181,6 +181,19 @@ async def backfill_model_usage(session: AsyncSession, tz_offset_hours: int = 8) 
     await settings_store.set_value(session, MODEL_BACKFILL_KEY, {"rows": n})
     await session.commit()
     return n
+
+
+async def record_requests(session: AsyncSession, device_id: int, scene: str, count: int) -> None:
+    """记几次调用（生图按张记）。"""
+    scene = scene if scene in SCENES else "chat"
+    await _bump(session, UsageDaily, {"device_id": device_id, "day": today(), "scene": scene}, {"requests": max(0, count)})
+    await session.commit()
+
+
+async def requests_today(session: AsyncSession, device_id: int, scene: str) -> int:
+    row = await session.scalar(select(UsageDaily).where(UsageDaily.device_id == device_id, UsageDaily.day == today(),
+                                                        UsageDaily.scene == scene))
+    return int(row.requests or 0) if row else 0
 
 
 async def record_request(session: AsyncSession, device_id: int, scene: str) -> None:

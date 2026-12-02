@@ -444,6 +444,8 @@ public sealed partial class AgentHost : IDisposable
                 new Flyknit.Core.Desktop.DesktopRunExtension(() => DesktopEnabled, DesktopFor, DesktopOptionsNow),
                 // 运行环境包：告诉模型这台电脑有哪些 Python / Node / Git（Core/Runtimes）
                 new Flyknit.Core.Runtimes.RuntimeRunExtension(Runtimes),
+                // 出图：generate_image（服务端生图模型）+ render_image（本机 HTML 排版成 PNG）（Core/Images）
+                new Flyknit.Core.Images.ImageRunExtension(() => _imageStatus, Server.SendShareAsync, _imageRenderer),
                 new Flyknit.Core.Experts.Delegation.DelegationRunExtension(DelegationEnabled, () => Experts.All, () => Dispatcher),
                 new Flyknit.Core.Agent.SubAgents.SubAgentRunExtension(Security,
                     scope => new Flyknit.Core.Agent.SubAgents.SubAgentRunner(Server, scope.Confirm, () => AgentOptionsFor(scope.Conversation), _auditSink, Approvals, Store, DelegationEvents,
@@ -664,6 +666,8 @@ public sealed partial class AgentHost : IDisposable
             // IT 的钩子（docs/hooks.md）：同样下一轮起生效；总开关关着时服务端下发的是空的
             ToolHooks = config.Hooks.Count > 0 ? new Flyknit.Core.Security.ToolHooks(config.Hooks, Server) : null;
             // 运行环境包：后台同步（缺的下载、不要的删掉），不耽误拉配置
+            // 能不能生图（IT 的开关、模型、今天还剩几张）
+            _ = RefreshImageStatusAsync();
             if (config.Runtimes is { } runtimes)
             {
                 _ = Task.Run(() => Runtimes.SyncAsync(runtimes, CancellationToken.None));

@@ -175,6 +175,10 @@ def test_a_setting_only_exists_if_something_enforces_it():
         # 同上：分享时能不能带附件、单个附件多大（按分享人的电脑算）
         "share_attachments",
         "share_attachment_mb",
+        # 服务端生图接口读这两项（routers/images.py）：能不能生图、每台电脑每天最多几张。
+        # 员工端不读，按 /images/status 的回应决定有没有 generate_image 工具
+        "image_generation",
+        "image_daily_limit",
         # 服务端 /agent/poll 读它（按这台电脑的部门 / 单台设置），回应里的 self_update 决定运维代理
         # 能不能把自己换成新版本（Flyknit.Agent Worker）。员工端不读，只在安全中心里显示
         "agent_self_update",

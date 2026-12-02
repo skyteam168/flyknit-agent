@@ -59,7 +59,8 @@
       </a>
       <nav class="nav-links" aria-label="主导航">
         <a href="#features" data-i18n="nav.features">功能</a>
-        <a href="#new" data-i18n="nav.new">新功能</a>
+        <a href="#latest" data-i18n="nav.new">新功能</a>
+        <a href="#changelog" data-i18n="nav.changelog">更新日志</a>
         <a href="#mobile" data-i18n="nav.mobile">手机 App</a>
         <a href="#scenes" data-i18n="nav.scenes">场景</a>
         <a href="#experts" data-i18n="nav.experts">专家</a>
@@ -159,23 +160,44 @@
       </div>
     </section>
 
-    <!-- ============ 最近更新 ============ -->
+    <!-- ============ 最近上线（每次发版更新这里和下面的更新日志） ============ -->
+    <section class="section" id="latest">
+      <div class="wrap">
+        <div class="head reveal">
+          <p class="kicker" data-i18n="lt.kicker">最近上线</p>
+          <h2 data-i18n="lt.title">一直在升级，新功能不断上线</h2>
+          <p data-i18n="lt.sub">员工端自动升级，不用重新安装。下面是最近一个月上线的，完整记录见下方「更新日志」。</p>
+        </div>
+        <div class="cards">
+          <article class="card reveal"><span class="c-ic indigo"><svg class="ic"><use href="#i-terminal" /></svg></span><span class="badge-new" data-i18n="new.tag">新</span><h3 data-i18n="lt.c1t">编码模式</h3><p data-i18n="lt.c1p">在 FlyknitBuddy 里像用 VS Code 一样写代码：AI 的改动实时对比，自己也能编辑、全局搜索、提交 Git。</p></article>
+          <article class="card reveal"><span class="c-ic teal"><svg class="ic"><use href="#i-folder" /></svg></span><span class="badge-new" data-i18n="new.tag">新</span><h3 data-i18n="lt.c2t">项目</h3><p data-i18n="lt.c2p">把文件夹建成项目，写好目标和说明，随时回来接着做；还能挂上只读的参考文件夹。</p></article>
+          <article class="card reveal"><span class="c-ic amber"><svg class="ic"><use href="#i-mouse" /></svg></span><span class="badge-new" data-i18n="new.tag">新</span><h3 data-i18n="lt.c3t">操作老程序</h3><p data-i18n="lt.c3p">没有网页版的 ERP、WMS 客户端，AI 也能替你查询、填写、翻页；只能操作 IT 允许的程序，按 Esc 立刻停。</p></article>
+          <article class="card reveal"><span class="c-ic violet"><svg class="ic"><use href="#i-users" /></svg></span><span class="badge-new" data-i18n="new.tag">新</span><h3 data-i18n="lt.c4t">团队模式</h3><p data-i18n="lt.c4p">几位专家组成团队，队长分工、一起推进，看板上实时看进度，最后交一份汇总报告。</p></article>
+          <article class="card reveal"><span class="c-ic blue"><svg class="ic"><use href="#i-chat" /></svg></span><span class="badge-new" data-i18n="new.tag">新</span><h3 data-i18n="lt.c5t">分享对话</h3><p data-i18n="lt.c5p">把一段对话分享给同事，对方收到通知，手机上也能看；附件可以一起带上，还能生成一张长图。</p></article>
+          <article class="card reveal"><span class="c-ic green"><svg class="ic"><use href="#i-wrench" /></svg></span><span class="badge-new" data-i18n="new.tag">新</span><h3 data-i18n="lt.c6t">Python / Node 统一下发</h3><p data-i18n="lt.c6p">IT 在后台上传一次，每台电脑自动备好；AI 写脚本处理表格直接就能跑，不再说「这台电脑没装 Python」。</p></article>
+          <article class="card reveal"><span class="c-ic pink"><svg class="ic"><use href="#i-sparkles" /></svg></span><span class="badge-new" data-i18n="new.tag">新</span><h3 data-i18n="lt.c7t">朗读回答</h3><p data-i18n="lt.c7p">用电脑自带的语音把回答读出来，自动认中文、越南语、英语；不联网、不花额度，边听边干活。</p></article>
+          <article class="card reveal"><span class="c-ic slate"><svg class="ic"><use href="#i-clock" /></svg></span><span class="badge-new" data-i18n="new.tag">新</span><h3 data-i18n="lt.c8t">关机也出报告</h3><p data-i18n="lt.c8p">定时报告交给常开的电脑去做，员工电脑关了也照常生成，结果送进消息中心。</p></article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 办事能力 ============ -->
     <section class="section alt" id="new">
       <div class="wrap">
         <div class="head reveal">
-          <p class="kicker" data-i18n="new.kicker">最近更新</p>
+          <p class="kicker" data-i18n="new.kicker">办事能力</p>
           <h2 data-i18n="new.title">大任务放心交给它，做了什么一清二楚</h2>
-          <p data-i18n="new.sub">这一版重点加强了「办事」：能连续做几百步的大任务，做的过程中随时能插话、暂停、查看改动，做完一键还原。</p>
+          <p data-i18n="new.sub">能连续做几百步的大任务，做的过程中随时能插话、暂停、查看改动，做完一键还原。</p>
         </div>
         <div class="cards">
-          <article class="card reveal"><span class="c-ic indigo"><svg class="ic"><use href="#i-history" /></svg></span><span class="badge-new" data-i18n="new.tag">新</span><h3 data-i18n="new.c1t">长任务与任务中心</h3><p data-i18n="new.c1p">几百步的大任务自动接着做；程序关了、电脑重启了，回来点「接着做」从断点继续。任务中心一眼看到进度。</p></article>
-          <article class="card reveal"><span class="c-ic teal"><svg class="ic"><use href="#i-chat" /></svg></span><span class="badge-new" data-i18n="new.tag">新</span><h3 data-i18n="new.c2t">做事时随时插话</h3><p data-i18n="new.c2p">不用等它做完：补一句要求它马上接上，也可以打断、排队，或者先暂停一下。</p></article>
-          <article class="card reveal"><span class="c-ic amber"><svg class="ic"><use href="#i-diff" /></svg></span><span class="badge-new" data-i18n="new.tag">新</span><h3 data-i18n="new.c3t">改动一览、一键还原</h3><p data-i18n="new.c3p">每一轮改了哪些文件都列出来，Excel 精确到格子对比；点一行写意见让 AI 改，不满意一键还原。</p></article>
-          <article class="card reveal"><span class="c-ic violet"><svg class="ic"><use href="#i-ask" /></svg></span><span class="badge-new" data-i18n="new.tag">新</span><h3 data-i18n="new.c4t">顺便问一句</h3><p data-i18n="new.c4p">任务进行中按 <kbd>Ctrl</kbd>+<kbd>;</kbd> 在旁边问问题，不打断、不弄乱正在做的事。</p></article>
-          <article class="card reveal"><span class="c-ic blue"><svg class="ic"><use href="#i-browser" /></svg></span><span class="badge-new" data-i18n="new.tag">新</span><h3 data-i18n="new.c5t">AI 浏览器</h3><p data-i18n="new.c5p">在看得见的浏览器窗口里打开 ERP、OA 等内部网页，查数据、填表单；提交前先问你，密码由你自己输。</p></article>
-          <article class="card reveal"><span class="c-ic green"><svg class="ic"><use href="#i-globe" /></svg></span><span class="badge-new" data-i18n="new.tag">新</span><h3 data-i18n="new.c6t">联网搜索与深度思考</h3><p data-i18n="new.c6p">对话时打开「联网」查最新资料并列出来源；难一点的问题打开「深度思考」，想清楚再回答。</p></article>
-          <article class="card reveal"><span class="c-ic slate"><svg class="ic"><use href="#i-terminal" /></svg></span><span class="badge-new" data-i18n="new.tag">新</span><h3 data-i18n="new.c7t">终端</h3><p data-i18n="new.c7p">AI 执行的每条命令和输出实时显示在右侧；调试程序时开发服务器在后台运行，你随时能停。</p></article>
-          <article class="card reveal"><span class="c-ic pink"><svg class="ic"><use href="#i-bulb" /></svg></span><span class="badge-new" data-i18n="new.tag">新</span><h3 data-i18n="new.c8t">建议新任务</h3><p data-i18n="new.c8p">做事时发现了别的问题，不擅自扩大范围，而是给你一张卡片，点一下新开一个任务去处理。</p></article>
+          <article class="card reveal"><span class="c-ic indigo"><svg class="ic"><use href="#i-history" /></svg></span><h3 data-i18n="new.c1t">长任务与任务中心</h3><p data-i18n="new.c1p">几百步的大任务自动接着做；程序关了、电脑重启了，回来点「接着做」从断点继续。任务中心一眼看到进度。</p></article>
+          <article class="card reveal"><span class="c-ic teal"><svg class="ic"><use href="#i-chat" /></svg></span><h3 data-i18n="new.c2t">做事时随时插话</h3><p data-i18n="new.c2p">不用等它做完：补一句要求它马上接上，也可以打断、排队，或者先暂停一下。</p></article>
+          <article class="card reveal"><span class="c-ic amber"><svg class="ic"><use href="#i-diff" /></svg></span><h3 data-i18n="new.c3t">改动一览、一键还原</h3><p data-i18n="new.c3p">每一轮改了哪些文件都列出来，Excel 精确到格子对比；点一行写意见让 AI 改，不满意一键还原。</p></article>
+          <article class="card reveal"><span class="c-ic violet"><svg class="ic"><use href="#i-ask" /></svg></span><h3 data-i18n="new.c4t">顺便问一句</h3><p data-i18n="new.c4p">任务进行中按 <kbd>Ctrl</kbd>+<kbd>;</kbd> 在旁边问问题，不打断、不弄乱正在做的事。</p></article>
+          <article class="card reveal"><span class="c-ic blue"><svg class="ic"><use href="#i-browser" /></svg></span><h3 data-i18n="new.c5t">AI 浏览器</h3><p data-i18n="new.c5p">在看得见的浏览器窗口里打开 ERP、OA 等内部网页，查数据、填表单；提交前先问你，密码由你自己输。</p></article>
+          <article class="card reveal"><span class="c-ic green"><svg class="ic"><use href="#i-globe" /></svg></span><h3 data-i18n="new.c6t">联网搜索与深度思考</h3><p data-i18n="new.c6p">对话时打开「联网」查最新资料并列出来源；难一点的问题打开「深度思考」，想清楚再回答。</p></article>
+          <article class="card reveal"><span class="c-ic slate"><svg class="ic"><use href="#i-terminal" /></svg></span><h3 data-i18n="new.c7t">终端</h3><p data-i18n="new.c7p">AI 执行的每条命令和输出实时显示在右侧；调试程序时开发服务器在后台运行，你随时能停。</p></article>
+          <article class="card reveal"><span class="c-ic pink"><svg class="ic"><use href="#i-bulb" /></svg></span><h3 data-i18n="new.c8t">建议新任务</h3><p data-i18n="new.c8p">做事时发现了别的问题，不擅自扩大范围，而是给你一张卡片，点一下新开一个任务去处理。</p></article>
         </div>
       </div>
     </section>
@@ -458,7 +480,47 @@
           <article class="card reveal"><span class="c-ic"><svg class="ic"><use href="#i-trash" /></svg></span><h3 data-i18n="sec.c4t">改错了能找回</h3><p data-i18n="sec.c4p">修改文件前自动备份，删除的文件进回收站；每一轮改动都能对比、一键还原。</p></article>
           <article class="card reveal"><span class="c-ic"><svg class="ic"><use href="#i-list" /></svg></span><h3 data-i18n="sec.c5t">全程留痕</h3><p data-i18n="sec.c5p">每一次执行命令、写文件、被拦截都记入审计日志，员工自己能看，IT 后台能查。</p></article>
           <article class="card reveal"><span class="c-ic"><svg class="ic"><use href="#i-settings" /></svg></span><h3 data-i18n="sec.c6t">IT 统一管理</h3><p data-i18n="sec.c6p">模型、额度、专家、技能、安全策略在管理后台一处配置；新版本自动推送，无需逐台安装。</p></article>
+          <article class="card reveal"><span class="c-ic"><svg class="ic"><use href="#i-shield" /></svg></span><h3 data-i18n="sec.c7t">敏感信息不给模型看</h3><p data-i18n="sec.c7p">姓名、工号、手机号、款式、合约号、密钥，发给模型前换成代号，回答时再换回来；企业字典 IT 自己维护。</p></article>
+          <article class="card reveal"><span class="c-ic"><svg class="ic"><use href="#i-check" /></svg></span><h3 data-i18n="sec.c8t">审计记录防篡改</h3><p data-i18n="sec.c8p">每条操作记录和前一条串在一起，改、删、插任何一条都能查出来，一键校验完整性。</p></article>
+          <article class="card reveal"><span class="c-ic"><svg class="ic"><use href="#i-users" /></svg></span><h3 data-i18n="sec.c9t">按部门管</h3><p data-i18n="sec.c9p">技能、专家、连接器、安全设置可以按全厂、部门、单台电脑分别配置，谁能用什么一清二楚。</p></article>
         </div>
+      </div>
+    </section>
+
+    <!-- ============ 更新日志（每次发版在最上面加一组；完整的在帮助中心「最近更新」） ============ -->
+    <section class="section alt" id="changelog">
+      <div class="wrap">
+        <div class="head reveal">
+          <p class="kicker" data-i18n="cl.kicker">更新日志</p>
+          <h2 data-i18n="cl.title">我们一直在维护和升级</h2>
+          <p data-i18n="cl.sub">员工端自动升级到最新版；每次更新都在这里记一笔。</p>
+        </div>
+        <ol class="timeline">
+          <li class="reveal">
+            <div class="t-date" data-i18n="cl.d1">2026 年 12 月</div>
+            <ul>
+              <li data-i18n="cl.d1g">办事模式里能直接出图：照片、效果图用 AI 生图（接入阿里百炼），海报、通知、图表排好版画成图片，字一定准确</li>
+              <li data-i18n="cl.d1a">IT 可以统一下发 Python、Node.js、Git，AI 写脚本处理数据不再卡在「没装」</li>
+              <li data-i18n="cl.d1b">敏感保护：企业字典和检测规则，发消息前提示会替换哪些内容；员工可以加自己的保护词</li>
+              <li data-i18n="cl.d1c">审计记录防篡改，后台一键校验完整性</li>
+              <li data-i18n="cl.d1d">操作老程序更稳妥：按 Esc 立刻停，打字前确认光标位置</li>
+              <li data-i18n="cl.d1e">分享对话：发成通知、手机查看、附件一起带、生成长图；回答可以朗读</li>
+              <li data-i18n="cl.d1f">压缩长对话、复盘这类后台工作可以用更省钱的模型</li>
+            </ul>
+          </li>
+          <li class="reveal">
+            <div class="t-date" data-i18n="cl.d2">2026 年 11 月</div>
+            <ul>
+              <li data-i18n="cl.d2a">编码模式：像 VS Code 一样写代码，全局搜索、Git、语言服务（跳转、诊断）</li>
+              <li data-i18n="cl.d2b">项目：把文件夹建成项目，随时回来接着做；可以挂只读的参考文件夹</li>
+              <li data-i18n="cl.d2c">AI 能操作没有网页版的老程序（ERP、WMS 客户端）</li>
+              <li data-i18n="cl.d2d">团队模式：几位专家分工合作，看板看进度</li>
+              <li data-i18n="cl.d2e">定时报告交给常开的电脑，员工电脑关机也照常出</li>
+              <li data-i18n="cl.d2f">换电脑一键迁移；少弹确认（AI 专用文件夹、定时任务预先授权）；视频音频直接预览</li>
+            </ul>
+          </li>
+        </ol>
+        <p class="t-more reveal"><a href="/help/guide/whats-new" data-i18n="cl.more">查看完整更新日志 →</a></p>
       </div>
     </section>
 
