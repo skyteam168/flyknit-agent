@@ -13,6 +13,7 @@ import {
   CornerDownLeft,
   FolderKanban,
   ImagePlus,
+  AudioLines,
   Languages,
   MessageSquare,
   Plus,
@@ -27,6 +28,7 @@ import { newConversation, openConversation, openSchedules, openSkills, state } f
 import { openProjects, projects, loadProjects, selectProject } from '../projects/store'
 import type { Mode } from '../../types'
 import { closeSearch } from './store'
+import { meeting, openMeeting } from '../meeting/store'
 
 const { t } = useI18n()
 
@@ -159,6 +161,7 @@ const actionRows = computed<Row[]>(() => {
           void nextTick(() => window.dispatchEvent(new CustomEvent('flyknit:image-entry')))
         }),
     },
+    ...(meeting.enabled ? [{ key: 'a:meeting', kind: 'action' as const, icon: AudioLines, title: t('ui.search.meeting'), run: () => go(openMeeting) }] : []),
     { key: 'a:skills', kind: 'action', icon: Puzzle, title: t('ui.search.openSkills'), run: () => go(openSkills) },
     { key: 'a:schedules', kind: 'action', icon: CalendarClock, title: t('ui.search.openSchedules'), run: () => go(openSchedules) },
     { key: 'a:settings', kind: 'action', icon: Settings, title: t('ui.search.openSettings'), run: () => go(() => (state.settingsOpen = true)) },

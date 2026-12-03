@@ -685,6 +685,7 @@ zip 里必须有 `FlyknitBuddy.exe` 和 `FlyknitUpdater.exe`。缺了更新器�
 | --- | --- |
 | Ctrl + Alt + Space | 打开 / 收起主窗口 |
 | Ctrl + Alt + T | 划词翻译：在任何程序里选中文字后按，鼠标旁弹出译文 |
+| Ctrl + Alt + R | 录音纪要：打开；录音中暂停 / 继续 |
 | Ctrl + N | 新建任务 |
 | Enter / Shift + Enter | 发送 / 换行 |
 | 双击标题 | 重命名任务 |

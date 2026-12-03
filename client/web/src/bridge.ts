@@ -8,6 +8,7 @@
  * 在普通浏览器中运行（npm run dev）时，使用 mockHost 模拟宿主。
  */
 import type { ProjectInfo } from './features/projects/types'
+import type { MeetingDetail, MeetingReply, MeetingState, MeetingStatus, MeetingSummary } from './features/meeting/types'
 import type { CodeSearchResult, LspDiagnostic, LspReply, LspStatus, ScmResult, ScmStatus } from './features/code/types'
 import type { DocModel } from './documents'
 import type {
@@ -233,6 +234,29 @@ class Bridge {
   readAloudStatus = () => this.call<{ enabled: boolean; languages: string[] }>('readAloud.status')
   readAloudSynthesize = (text: string, language: string) =>
     this.call<{ ok: true; mime: string; data: string } | { ok: false; kind: string; message: string }>('readAloud.synthesize', { text, language }, undefined, 90_000)
+  /** 录音纪要（features/meeting） */
+  meetingStatus = () => this.call<MeetingStatus>('meeting.status', {}, undefined, 20_000)
+  meetingStart = (language: string, mic: boolean, system: boolean, template = 'general') =>
+    this.call<MeetingReply<{ state: MeetingState }>>('meeting.start', { language, mic, system, template }, undefined, 40_000)
+  meetingPause = () => this.call<MeetingReply<{ state: MeetingState }>>('meeting.pause', {}, undefined, 20_000)
+  meetingResume = () => this.call<MeetingReply<{ state: MeetingState }>>('meeting.resume', {}, undefined, 40_000)
+  meetingSources = (mic: boolean, system: boolean) => this.call<MeetingReply<{ state: MeetingState }>>('meeting.sources', { mic, system })
+  meetingNotes = (text: string) => this.call<{ ok: boolean }>('meeting.notes', { text })
+  meetingStop = (notes: string) =>
+    this.call<MeetingReply<{ id: string; title: string; durationMs: number; chars: number; segments: number; transcriptPath: string; audioPath: string }>>(
+      'meeting.stop',
+      { notes },
+      undefined,
+      40_000,
+    )
+  meetingList = () => this.call<MeetingSummary[]>('meeting.list')
+  meetingLink = (id: string, conversationId: string) => this.call<{ ok: boolean }>('meeting.link', { id, conversationId })
+  meetingGet = (id: string) => this.call<MeetingReply<MeetingDetail>>('meeting.get', { id })
+  meetingTranslate = (id: string, index: number, target: string) =>
+    this.call<MeetingReply<{ text: string }>>('meeting.translate', { id, index, target }, undefined, 60_000)
+  meetingRetemplate = (id: string, template: string) =>
+    this.call<MeetingReply<{ transcriptPath: string; chars: number; title: string; templateName: string }>>('meeting.retemplate', { id, template })
+  meetingReminder = (on?: boolean) => this.call<{ ok: boolean; on: boolean }>('meeting.reminder', on === undefined ? {} : { on })
   /** 搜索面板（features/search）：按标题和内容找任务，内容命中的带片段 */
   searchConversations = (query: string, limit = 30) =>
     this.call<{ id: string; title: string; mode: Mode; workspace: string | null; expertId: string | null; updatedAt: string; snippet: string }[]>(

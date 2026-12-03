@@ -6,6 +6,7 @@ import Sidebar from './components/Sidebar.vue'
 import TopBar from './components/TopBar.vue'
 import Home from './components/Home.vue'
 import SearchPalette from './features/search/SearchPalette.vue'
+import MeetingPage from './features/meeting/MeetingPage.vue'
 import { openSearch, searchUi } from './features/search/store'
 import SkillsPage from './components/SkillsPage.vue'
 import ConnectorsPage from './components/ConnectorsPage.vue'
@@ -379,6 +380,8 @@ onBeforeUnmount(() => {
         <!-- 左侧「项目」（features/projects） -->
         <ProjectsPage v-else-if="state.view === 'projects'" />
         <SharesPage v-else-if="state.view === 'shares'" />
+        <!-- 录音纪要（features/meeting） -->
+        <MeetingPage v-else-if="state.view === 'meeting'" />
         <div
           v-else-if="inConversation"
           v-show="!(state.rightMax && showRight && !ideActive)"

@@ -10,6 +10,7 @@ import DocumentTab from './DocumentTab.vue'
 import BackgroundTab from './BackgroundTab.vue'
 import FilesTab from './FilesTab.vue'
 import TeamPanel from '../features/teams/TeamPanel.vue'
+import MeetingPanel from '../features/meeting/MeetingPanel.vue'
 
 /** 右侧面板里的一格：按标签显示对应的内容（分屏时上下两格各用一个） */
 defineProps<{ tab: string }>()
@@ -17,6 +18,7 @@ defineProps<{ tab: string }>()
 
 <template>
   <TeamPanel v-if="tab === 'team'" class="body" />
+  <MeetingPanel v-else-if="tab === 'meeting'" class="body" />
   <DocumentTab v-else-if="tab === 'document'" class="body" />
   <PlanPanel v-else-if="tab === 'plan' && currentState" :plan="currentState.plan" class="body" />
   <PreviewPane v-else-if="tab === 'preview'" class="body" />

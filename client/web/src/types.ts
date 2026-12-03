@@ -1059,6 +1059,14 @@ export type ConfirmChoice = 'allowOnce' | 'allowForSession' | 'allowAlways' | 'r
 
 // ---------- 宿主推送的事件 ----------
 export type HostEvent =
+  // 录音纪要（features/meeting）
+  | { type: 'meeting.state'; state: unknown }
+  | { type: 'meeting.segment'; segment: { begin: number; end: number; text: string; speaker?: string; translations?: Record<string, string> }; index?: number }
+  | { type: 'meeting.hotkey' }
+  | { type: 'meeting.open' }
+  | { type: 'meeting.partial'; text: string }
+  | { type: 'meeting.level'; level: number; elapsedMs: number }
+  | { type: 'meeting.error'; kind: string; message: string }
   | { type: 'chat.delta'; conversationId: string; text: string }
   | { type: 'chat.reasoning'; conversationId: string; text: string }
   | { type: 'chat.sources'; conversationId: string; sources: WebSource[] }

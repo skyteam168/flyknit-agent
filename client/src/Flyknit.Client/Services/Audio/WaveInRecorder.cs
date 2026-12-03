@@ -36,6 +36,12 @@ public sealed class WaveInRecorder : IDisposable
     /// <summary>每收到一小段音频触发一次，参数是 0~1 的响度，用来画动效。</summary>
     public event Action<double>? LevelChanged;
 
+    /// <summary>每收到一小段音频（16kHz 单声道 16 位）触发一次。录音纪要用它边录边送。</summary>
+    public event Action<byte[]>? DataAvailable;
+
+    /// <summary>录下来的音频要不要留在内存里（语音输入要，录音纪要边录边写文件、不留，几小时的会议不占内存）。</summary>
+    public bool KeepAudio { get; init; } = true;
+
     public long ByteCount => Interlocked.Read(ref _bytes);
     public double Peak { get { lock (_gate) { return _peak; } } }
     public TimeSpan Elapsed => RecordingLimits.DurationOf(ByteCount);
@@ -141,10 +147,11 @@ public sealed class WaveInRecorder : IDisposable
         var level = LevelMeter.Measure(data);
         lock (_gate)
         {
-            _chunks.Add(data);
+            if (KeepAudio) { _chunks.Add(data); }
             if (level > _peak) { _peak = level; }
         }
         Interlocked.Add(ref _bytes, data.Length);
+        try { DataAvailable?.Invoke(data); } catch (Exception) { /* 订阅方出错不能拖垮录音 */ }
 
         // 回调跑在系统的音频线程上，这里不做任何重活，界面那边自己切回 UI 线程
         try { LevelChanged?.Invoke(level); } catch (Exception) { /* 订阅方出错不能拖垮录音 */ }

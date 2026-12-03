@@ -2709,13 +2709,22 @@ public sealed class WebBridge : IHostEvents, IConfirmationHandler, IBatchConfirm
 
     private static string PasteDir => Path.Combine(AppPaths.Temp, "paste");
 
-    /// <summary>宿主自己存下的粘贴文本（files.saveBlob 写到临时目录里的 .txt）才能整段放进消息</summary>
+    /// <summary>
+    /// 宿主自己存下的粘贴文本（files.saveBlob 写到临时目录里的 .txt）才能整段放进消息；
+    /// 录音纪要的转写稿（meetings\{id}\transcript.txt）也是宿主自己写的，结束后自动开的纪要任务靠它把转写稿交给 AI
+    /// </summary>
     private static bool IsPastedText(string path)
     {
         try
         {
             var full = Path.GetFullPath(path);
             var dir = Path.GetFullPath(PasteDir).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            var meetings = Path.GetFullPath(AppPaths.Meetings).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            if (full.StartsWith(meetings, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(Path.GetFileName(full), "transcript.txt", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
             return full.StartsWith(dir, StringComparison.OrdinalIgnoreCase)
                    && string.Equals(Path.GetExtension(full), ".txt", StringComparison.OrdinalIgnoreCase);
         }

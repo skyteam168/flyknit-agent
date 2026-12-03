@@ -136,6 +136,18 @@ SETTINGS: tuple[Setting, ...] = (
         risk="调大之后单台电脑一天能生成更多图片，费用相应增加。",
     ),
     Setting(
+        key="meeting_minutes", kind="bool", default=False, locked=True,
+        title="录音纪要",
+        risk="打开后员工可以录会议（麦克风和电脑播放的声音），实时转成文字并让 AI 整理纪要。录音存在员工自己的电脑上，"
+             "转写经服务端交给「实时语音识别」场景配的模型；开始录音时会提醒员工告知参会人。还要在「模型路由」给「实时语音识别」"
+             "配好模型。默认关闭。",
+    ),
+    Setting(
+        key="meeting_daily_minutes", kind="int", default=240, locked=True, minimum=10, maximum=1440,
+        title="录音纪要：每台电脑每天最多转写几分钟",
+        risk="实时识别按时长计费，调大之后单台电脑一天能转写更久，费用相应增加。",
+    ),
+    Setting(
         key="mcp_task_approval", kind="bool", default=False, locked=True,
         title="连接器「本任务内同意一次」",
         risk="打开后，后台勾了「本任务内同意一次」的连接器（如 playwright 这类浏览器自动化），声明会删改数据的操作"

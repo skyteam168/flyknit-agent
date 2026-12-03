@@ -783,6 +783,52 @@ public sealed class FlyknitServerClient : IChatGateway, IEmbeddingGateway, Flykn
     Task<Flyknit.Core.Speech.SpeechAudioResult> Flyknit.Core.Speech.ISpeechSynthesisService.SynthesizeAsync(string text, string language, CancellationToken ct) =>
         SynthesizeSpeechAsync(text, language, ct);
 
+    /// <summary>录音纪要：这台电脑能不能用、今天还剩多少（老服务端没有这个接口时返回 null）。</summary>
+    public async Task<Flyknit.Core.Meetings.MeetingServerStatus?> GetMeetingStatusAsync(CancellationToken ct)
+    {
+        using var req = Authorized(HttpMethod.Get, "api/v1/speech/meeting-status");
+        using var resp = await SendAsync(req, ct);
+        if (resp.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+        await EnsureOk(resp, ct);
+        using var doc = await JsonDocument.ParseAsync(await resp.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
+        var root = doc.RootElement;
+        bool B(string n) => root.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.True;
+        int I(string n) => root.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var x) ? x : 0;
+        return new Flyknit.Core.Meetings.MeetingServerStatus(B("enabled"), B("configured"), I("daily_minutes"), I("left_seconds"));
+    }
+
+    /// <summary>录音纪要：连服务端的实时转写（WebSocket，设备令牌放请求头）。</summary>
+    public async Task<System.Net.WebSockets.WebSocket> ConnectRealtimeSpeechAsync(CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(_token))
+        {
+            throw new GatewayException("这台电脑还没有注册");
+        }
+        var baseUri = new Uri(_serverUrl.TrimEnd('/') + "/");
+        var builder = new UriBuilder(new Uri(baseUri, "api/v1/speech/realtime"))
+        {
+            Scheme = baseUri.Scheme == Uri.UriSchemeHttps ? "wss" : "ws",
+        };
+        var ws = new System.Net.WebSockets.ClientWebSocket();
+        ws.Options.SetRequestHeader("Authorization", $"Bearer {_token}");
+        ws.Options.KeepAliveInterval = TimeSpan.FromSeconds(20);
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(15));
+            await ws.ConnectAsync(builder.Uri, timeout.Token);
+            return ws;
+        }
+        catch
+        {
+            ws.Dispose();
+            throw;
+        }
+    }
+
     /// <summary>「意见反馈」：问题描述、截图，员工勾了「上传日志」就带上日志包。</summary>
     public async Task SubmitFeedbackAsync(string text, IReadOnlyList<Diagnostics.FeedbackImage> images, byte[]? logs, CancellationToken ct)
     {

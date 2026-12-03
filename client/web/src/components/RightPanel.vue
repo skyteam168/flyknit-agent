@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Activity, Eye, FilePen, FileText, FolderTree, Globe, Info, ListChecks, Maximize2, Minimize2, Rows2, SquareTerminal, Users, X } from '@lucide/vue'
+import { Activity, AudioLines, Eye, FilePen, FileText, FolderTree, Globe, Info, ListChecks, Maximize2, Minimize2, Rows2, SquareTerminal, Users, X } from '@lucide/vue'
 import { closeRightPanel, current, currentState, rightPanelWide, setPanelWidth, setPreviewWidth, setRightRatio, setRightSplit, setRightTab2, state } from '../store'
 import RightPaneBody from './RightPaneBody.vue'
 import { currentTeamRun } from '../features/teams/store'
 import { backgroundCount, hasBackground } from '../background'
+import { meetingOf } from '../features/meeting/store'
 
 /**
  * 右侧面板：文档、计划、文件预览、改动的文件、AI 浏览器、终端、会话信息放在同一块地方，用标签切换。
@@ -18,14 +19,16 @@ import { backgroundCount, hasBackground } from '../background'
  */
 const { t } = useI18n()
 
-type Tab = 'team' | 'document' | 'plan' | 'preview' | 'changes' | 'browser' | 'terminal' | 'files' | 'background' | 'session'
-const icons = { team: Users, document: FileText, plan: ListChecks, preview: Eye, changes: FilePen, browser: Globe, terminal: SquareTerminal, files: FolderTree, background: Activity, session: Info }
+type Tab = 'team' | 'meeting' | 'document' | 'plan' | 'preview' | 'changes' | 'browser' | 'terminal' | 'files' | 'background' | 'session'
+const icons = { team: Users, meeting: AudioLines, document: FileText, plan: ListChecks, preview: Eye, changes: FilePen, browser: Globe, terminal: SquareTerminal, files: FolderTree, background: Activity, session: Info }
 
 const tabs = computed<Tab[]>(() => {
   const list: Tab[] = []
   const id = current.value?.id
   // 团队任务（docs/team-mode.md 7.5）：成员进度、共享看板
   if (currentTeamRun.value) list.push('team')
+  // 录音纪要的纪要任务：录音回放、转写、章节（features/meeting/MeetingPanel.vue）
+  if (meetingOf(id)) list.push('meeting')
   if (id && state.docs[id]) list.push('document')
   if (currentState.value?.plan.length) list.push('plan')
   if (state.preview) list.push('preview')

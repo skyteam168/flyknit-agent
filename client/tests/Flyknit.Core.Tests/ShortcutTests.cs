@@ -115,11 +115,11 @@ public class ShortcutTests
     }
 
     [Fact]
-    public void OnlyWindowToggleSelectionTranslateAndScreenshotAreGlobalHotkeys()
+    public void OnlyWindowToggleSelectionTranslateScreenshotAndMeetingAreGlobalHotkeys()
     {
         // 全局热键会抢占整个系统的按键，多了会和别的软件打架。
-        // 划词翻译、截图提问必须是全局的：它们就是在别的程序里用的。
+        // 划词翻译、截图提问、录音纪要必须是全局的：它们就是在别的程序里（开会时）用的。
         var global = Shortcuts.All.Where(c => c.Global).Select(c => c.Id).ToList();
-        Assert.Equal(new[] { "window.toggle", "selection.translate", "screenshot.ask" }, global);
+        Assert.Equal(new[] { "window.toggle", "selection.translate", "screenshot.ask", "meeting.toggle" }, global);
     }
 }
