@@ -97,7 +97,19 @@ public sealed class MeetingSession : IAsyncDisposable
         Record.Template = MeetingTemplates.Normalize(template);
         _store.Save(Record);
         _wav = new WavFileWriter(_store.AudioPath(Record.Id));
-        await BeginSegmentAsync(ct);
+        try
+        {
+            await BeginSegmentAsync(ct);
+        }
+        catch (MeetingException)
+        {
+            // 一路声音都开不了：这场没录成，别在历史里留一条空记录
+            _wav.Dispose();
+            _wav = null;
+            _store.Delete(Record.Id);
+            Record = null;
+            throw;
+        }
     }
 
     public async Task PauseAsync()
@@ -204,21 +216,40 @@ public sealed class MeetingSession : IAsyncDisposable
         _segmentOffsetMs = ElapsedMs;
         _mixer.SetEnabled(Mic, rec.Mic);
         _mixer.SetEnabled(System, rec.System);
-        try
+        // 两路分开开：一路开不了（比如声卡不支持录电脑声音）就用另一路接着录，提示一下，不整场失败
+        var failures = new List<string>();
+        foreach (var (index, on) in new[] { (Mic, rec.Mic), (System, rec.System) })
         {
-            if (rec.Mic)
+            if (!on || _sources[index] is not { } source)
             {
-                _sources[Mic]?.Start();
+                continue;
             }
-            if (rec.System)
+            try
             {
-                _sources[System]?.Start();
+                source.Start();
+            }
+            catch (Exception ex)
+            {
+                failures.Add(ex.Message);
+                _mixer.SetEnabled(index, false);
+                if (index == Mic)
+                {
+                    rec.Mic = false;
+                }
+                else
+                {
+                    rec.System = false;
+                }
             }
         }
-        catch (Exception ex)
+        if (!rec.Mic && !rec.System)
         {
             StopSources();
-            throw new MeetingException(ex.Message, "no_device");
+            throw new MeetingException(string.Join("；", failures), "no_device");
+        }
+        if (failures.Count > 0)
+        {
+            _post(new { type = "meeting.error", kind = "no_device", message = failures[0] + "。先只录另一路声音，可以在设置按钮里再试" });
         }
         Status = "recording";
         // 先开始录（声音一刻不丢），再连转写；连上之前的那几百毫秒只进录音文件

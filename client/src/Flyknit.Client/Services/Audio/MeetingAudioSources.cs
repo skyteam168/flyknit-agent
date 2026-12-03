@@ -126,18 +126,7 @@ public sealed class LoopbackAudioSource : IAudioSource
         {
             enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorComObject();
             Check(enumerator.GetDefaultAudioEndpoint(EDataFlow.Render, ERole.Console, out device));
-            var iidClient = typeof(IAudioClient).GUID;
-            Check(device!.Activate(ref iidClient, ClsCtxAll, IntPtr.Zero, out var clientObj));
-            client = (IAudioClient)clientObj;
-            Check(client.GetMixFormat(out format));
-            var wf = Marshal.PtrToStructure<WaveFormatEx>(format);
-            var isFloat = wf.wFormatTag == WaveFormatIeeeFloat
-                          || (wf.wFormatTag == WaveFormatExtensible && wf.wBitsPerSample == 32 && IsFloatSubFormat(format));
-            if (!isFloat && wf.wBitsPerSample != 16)
-            {
-                throw new NotSupportedException($"声卡格式不支持（{wf.wBitsPerSample} 位）");
-            }
-            Check(client.Initialize(ShareModeShared, StreamFlagsLoopback, 10_000_000, 0, format, IntPtr.Zero));
+            (client, format, var wf, var isFloat) = OpenLoopback(device!);
             var iidCapture = typeof(IAudioCaptureClient).GUID;
             Check(client.GetService(ref iidCapture, out var captureObj));
             capture = (IAudioCaptureClient)captureObj;
@@ -205,6 +194,82 @@ public sealed class LoopbackAudioSource : IAudioSource
         }
     }
 
+    /// <summary>
+    /// 打开环回采集。先用声卡自己的混音格式；有的声卡驱动（音效增强、杜比 / 空间音效、蓝牙耳机等）
+    /// 拿混音格式做环回也会报「格式不支持」(AUDCLNT_E_UNSUPPORTED_FORMAT)，
+    /// 这时换成标准格式（32 位浮点 / 16 位，立体声），让 Windows 自动转换（AUTOCONVERTPCM）。
+    /// 返回的 format 由调用方用 FreeCoTaskMem 释放。
+    /// </summary>
+    private static (IAudioClient Client, IntPtr Format, WaveFormatEx Wf, bool IsFloat) OpenLoopback(IMMDevice device)
+    {
+        IAudioClient Activate()
+        {
+            var iid = typeof(IAudioClient).GUID;
+            Check(device.Activate(ref iid, ClsCtxAll, IntPtr.Zero, out var obj));
+            return (IAudioClient)obj;
+        }
+
+        var client = Activate();
+        Check(client.GetMixFormat(out var mix));
+        var wf = Marshal.PtrToStructure<WaveFormatEx>(mix);
+        var isFloat = wf.wFormatTag == WaveFormatIeeeFloat
+                      || (wf.wFormatTag == WaveFormatExtensible && wf.wBitsPerSample == 32 && IsFloatSubFormat(mix));
+        var rate = wf.nSamplesPerSec is >= 8000 and <= 192000 ? wf.nSamplesPerSec : 48000u;
+        int hr = AudclntUnsupportedFormat;
+        if (isFloat || wf.wBitsPerSample == 16)
+        {
+            hr = client.Initialize(ShareModeShared, StreamFlagsLoopback, 10_000_000, 0, mix, IntPtr.Zero);
+            if (hr == 0)
+            {
+                return (client, mix, wf, isFloat);
+            }
+        }
+        Marshal.FreeCoTaskMem(mix);
+        Marshal.ReleaseComObject(client);
+        if (hr != AudclntUnsupportedFormat)
+        {
+            Check(hr);
+        }
+        Log.Warn($"录电脑声音：声卡混音格式不能直接环回（{wf.wFormatTag}/{wf.wBitsPerSample} 位/{wf.nChannels} 声道/{wf.nSamplesPerSec}），改用自动转换");
+
+        // 第二、三次：标准格式 + 让 Windows 转换（每次都要新的 IAudioClient，初始化失败过的不能再用）
+        foreach (var (tag, bits) in new[] { (WaveFormatIeeeFloat, (short)32), ((short)1, (short)16) })
+        {
+            var fmt = new WaveFormatEx
+            {
+                wFormatTag = tag,
+                nChannels = 2,
+                nSamplesPerSec = rate,
+                wBitsPerSample = bits,
+                nBlockAlign = (short)(2 * bits / 8),
+                nAvgBytesPerSec = rate * (uint)(2 * bits / 8),
+                cbSize = 0,
+            };
+            var ptr = Marshal.AllocCoTaskMem(Marshal.SizeOf<WaveFormatEx>());
+            Marshal.StructureToPtr(fmt, ptr, false);
+            client = Activate();
+            hr = client.Initialize(ShareModeShared, StreamFlagsLoopback | StreamFlagsAutoConvertPcm | StreamFlagsSrcDefaultQuality,
+                10_000_000, 0, ptr, IntPtr.Zero);
+            if (hr == 0)
+            {
+                return (client, ptr, fmt, tag == WaveFormatIeeeFloat);
+            }
+            Marshal.FreeCoTaskMem(ptr);
+            Marshal.ReleaseComObject(client);
+        }
+        throw new InvalidOperationException(Describe(hr));
+    }
+
+    /// <summary>常见的 WASAPI 错误说成人话（带上原始代码，IT 好查）</summary>
+    public static string Describe(int hr) => (uint)hr switch
+    {
+        0x88890008 => $"声卡不支持录这种格式，可以试试在 Windows 声音设置里关掉「音频增强 / 空间音效」，或换个播放设备（0x{hr:X8}）",
+        0x8889000A => $"播放设备被别的程序独占了，请关掉独占它的程序再试（0x{hr:X8}）",
+        0x88890004 => $"播放设备刚刚变了（拔插耳机、切换设备），请再点一次开始（0x{hr:X8}）",
+        0x88890010 => $"Windows 音频服务没有运行（0x{hr:X8}）",
+        _ => $"0x{hr:X8}",
+    };
+
     private static bool IsFloatSubFormat(IntPtr format)
     {
         // WAVEFORMATEXTENSIBLE：WAVEFORMATEX(18) + Samples(2) + ChannelMask(4) 之后是 SubFormat GUID
@@ -216,13 +281,16 @@ public sealed class LoopbackAudioSource : IAudioSource
     {
         if (hr != 0)
         {
-            Marshal.ThrowExceptionForHR(hr);
+            throw new InvalidOperationException(Describe(hr), Marshal.GetExceptionForHR(hr));
         }
     }
 
     private const int ClsCtxAll = 23;
     private const int ShareModeShared = 0;
     private const int StreamFlagsLoopback = 0x00020000;
+    private const int StreamFlagsAutoConvertPcm = unchecked((int)0x80000000);
+    private const int StreamFlagsSrcDefaultQuality = 0x08000000;
+    private const int AudclntUnsupportedFormat = unchecked((int)0x88890008);
     private const int BufferFlagsSilent = 0x2;
     private const short WaveFormatIeeeFloat = 3;
     private const short WaveFormatExtensible = unchecked((short)0xFFFE);
