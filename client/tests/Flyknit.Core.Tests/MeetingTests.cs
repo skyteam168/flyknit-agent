@@ -111,8 +111,9 @@ public sealed class MeetingTests : IDisposable
         public int Starts;
         public int Stops;
         public bool Running;
+        public string? Fail;
         public event Action<short[]>? Samples;
-        public void Start() { Starts++; Running = true; }
+        public void Start() { Starts++; if (Fail is not null) throw new InvalidOperationException(Fail); Running = true; }
         public void Stop() { Stops++; Running = false; }
         public void Emit(short[] s) => Samples?.Invoke(s);
         public void Dispose() { }
@@ -433,5 +434,32 @@ public sealed class MeetingTests : IDisposable
         Assert.Null(gate.Observe(new[] { zoom }, t.AddMinutes(41), recording: true)); // 正在录不提醒
         Assert.Null(gate.Observe(Array.Empty<string>(), t.AddMinutes(42), false));
         Assert.Equal("Zoom", gate.Observe(new[] { zoom }, t.AddMinutes(43), false));
+    }
+
+    [Fact]
+    public async Task OneSourceFailingKeepsRecordingWithTheOther()
+    {
+        var (s, mic, sys, events) = NewSession();
+        sys.Fail = "声卡不支持录这种格式（0x88890008）";
+        await s.StartAsync("zh-CN", mic: true, system: true, CancellationToken.None);
+        Assert.Equal("recording", s.Status);
+        Assert.True(mic.Running);
+        Assert.False(s.Record!.System);
+        Assert.True(s.Record.Mic);
+        Assert.Contains(events, e => e.Contains("meeting.error") && e.Contains("0x88890008"));
+        await s.StopAsync("");
+    }
+
+    [Fact]
+    public async Task AllSourcesFailingLeavesNoEmptyRecord()
+    {
+        var (s, mic, sys, _) = NewSession();
+        mic.Fail = "麦克风被占用";
+        sys.Fail = "0x88890008";
+        var ex = await Assert.ThrowsAsync<MeetingException>(() => s.StartAsync("zh-CN", true, true, CancellationToken.None));
+        Assert.Equal("no_device", ex.Kind);
+        Assert.Contains("0x88890008", ex.Message);
+        Assert.Empty(new MeetingStore(_dir).List());
+        Assert.Null(s.Record);
     }
 }

@@ -95,6 +95,24 @@ public sealed class MeetingStore
         }
     }
 
+    /// <summary>删掉一场（只用于没录成的空记录）</summary>
+    public void Delete(string id)
+    {
+        lock (_gate)
+        {
+            try
+            {
+                if (Directory.Exists(DirOf(id)))
+                {
+                    Directory.Delete(DirOf(id), recursive: true);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+    }
+
     /// <summary>最近的录音纪要（新的在前）</summary>
     public IReadOnlyList<MeetingRecord> List(int limit = 50)
     {
