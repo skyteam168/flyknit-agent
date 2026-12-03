@@ -312,4 +312,126 @@ public sealed class MeetingTests : IDisposable
         var status = Json(await feature.HandleAsync("meeting.status", Args(new { }), CancellationToken.None));
         Assert.False(status.GetProperty("supported").GetBoolean());
     }
+
+    // ---------- 第二期：说话人、模板、翻译、开会提醒 ----------
+
+    [Fact]
+    public void MixerReportsEnergyPerSource()
+    {
+        var m = new PcmMixer(2);
+        m.Push(0, new short[] { 1000, 1000 });
+        m.Push(1, new short[] { 10, -10 });
+        var energies = new double[2];
+        m.Pull(2, energies);
+        Assert.True(energies[0] > energies[1] * 100);
+    }
+
+    [Fact]
+    public async Task AttributesSpeakerByLouderChannelOrModelSpeakerId()
+    {
+        var (s, mic, sys, events) = NewSession();
+        await s.StartAsync("zh-CN", mic: true, system: true, "production", CancellationToken.None);
+        Assert.Equal("production", s.Record!.Template);
+        // 0～500 毫秒：麦克风响；500～1000：电脑声音响；1000～1500：差不多
+        for (var i = 0; i < 5; i++) await s.ProcessFrameAsync(Frame(), new[] { 1e6, 1e3 });
+        for (var i = 0; i < 5; i++) await s.ProcessFrameAsync(Frame(), new[] { 1e3, 1e6 });
+        for (var i = 0; i < 5; i++) await s.ProcessFrameAsync(Frame(), new[] { 1e6, 0.8e6 });
+        var asr = FakeAsr.Made.Single();
+        asr.Raise(new TranscriptEvent("final", "我们先看产量", 0, 400));
+        asr.Raise(new TranscriptEvent("final", "好的我这边说一下", 500, 900));
+        asr.Raise(new TranscriptEvent("final", "一起", 1000, 1400));
+        asr.Raise(new TranscriptEvent("final", "模型分出来的", 1000, 1400, Speaker: 1));
+        Assert.Equal(new[] { "me", "remote", "", "s1" }, s.Record.Segments.Select(x => x.Speaker).ToArray());
+        Assert.Contains(events, e => e.Contains("\"index\":3"));
+
+        // 只开了一路时不标（分不出）
+        Assert.Equal("", new MeetingSession(new MeetingStore(_dir), new FakeSource(), null, () => new FakeAsr(), _ => { }).Attribute(0, 100));
+
+        s.SetTranslation(0, "en", "Let's look at output first");
+        Assert.Equal(("我们先看产量", (string?)"Let's look at output first"), s.Segment(0, "en"));
+        Assert.Null(s.Segment(9, "en"));
+        var record = await s.StopAsync("");
+        var text = File.ReadAllText(new MeetingStore(_dir).TranscriptPath(record.Id));
+        Assert.Contains("纪要模板：生产例会", text);
+        Assert.Contains("[00:00] 我：我们先看产量", text);
+        Assert.Contains("[00:00] 对方：好的我这边说一下", text);
+        Assert.Contains("[00:01] 一起", text);
+        Assert.Contains("[00:01] 发言人2：模型分出来的", text);
+        Assert.Contains("## 章节", text);
+        Assert.Equal("Let's look at output first", new MeetingStore(_dir).Load(record.Id)!.Segments[0].Translations["en"]);
+    }
+
+    [Fact]
+    public void ParsesSpeakerFromServer()
+    {
+        Assert.Equal(2, ServerRealtimeTranscriber.Parse("""{"type":"final","text":"a","begin":0,"end":1,"speaker":2}""").Speaker);
+        Assert.Equal(-1, ServerRealtimeTranscriber.Parse("""{"type":"final","text":"a"}""").Speaker);
+        Assert.Equal("发言人1", MeetingStore.SpeakerLabel("s0"));
+        Assert.Equal("", MeetingStore.SpeakerLabel("sx"));
+        Assert.Equal("general", MeetingTemplates.Normalize("../evil"));
+    }
+
+    [Fact]
+    public async Task FeatureTranslatesOnceCachesAndRetemplates()
+    {
+        var store = new MeetingStore(_dir);
+        var r = store.Create(DateTimeOffset.Now, "zh-CN", true, false);
+        r.Segments.Add(new MeetingSegment { Begin = 0, End = 900, Text = "交期提前一周" });
+        store.Save(r);
+        var calls = new List<(string, string)>();
+        var feature = new MeetingFeature(store, () => null, () => null, () => new FakeAsr(),
+            _ => Task.FromResult<MeetingServerStatus?>(null), _ => { },
+            (text, target, _) => { calls.Add((text, target)); return Task.FromResult(" <ship one week early> "); });
+
+        var t1 = Json(await feature.HandleAsync("meeting.translate", Args(new { id = r.Id, index = 0, target = "en" }), CancellationToken.None));
+        Assert.Equal("<ship one week early>", t1.GetProperty("text").GetString());
+        var t2 = Json(await feature.HandleAsync("meeting.translate", Args(new { id = r.Id, index = 0, target = "en" }), CancellationToken.None));
+        Assert.Equal("<ship one week early>", t2.GetProperty("text").GetString());
+        Assert.Single(calls); // 第二次用存下的
+        Assert.Equal("<ship one week early>", store.Load(r.Id)!.Segments[0].Translations["en"]);
+
+        var bad = Json(await feature.HandleAsync("meeting.translate", Args(new { id = r.Id, index = 0, target = "xx-evil" }), CancellationToken.None));
+        Assert.Equal("bad_request", bad.GetProperty("kind").GetString());
+        var missing = Json(await feature.HandleAsync("meeting.translate", Args(new { id = r.Id, index = 5, target = "vi" }), CancellationToken.None));
+        Assert.Equal("not_found", missing.GetProperty("kind").GetString());
+
+        var get = Json(await feature.HandleAsync("meeting.get", Args(new { id = r.Id }), CancellationToken.None));
+        Assert.Equal("交期提前一周", get.GetProperty("segments")[0].GetProperty("text").GetString());
+        Assert.Equal("general", get.GetProperty("template").GetString());
+
+        var re = Json(await feature.HandleAsync("meeting.retemplate", Args(new { id = r.Id, template = "quality" }), CancellationToken.None));
+        Assert.Equal("质量会议", re.GetProperty("templateName").GetString());
+        Assert.Contains("纪要模板：质量会议", File.ReadAllText(re.GetProperty("transcriptPath").GetString()!));
+        Assert.Equal("quality", store.Load(r.Id)!.Template);
+
+        Assert.False(Json(await feature.HandleAsync("meeting.reminder", Args(new { }), CancellationToken.None)).GetProperty("on").GetBoolean());
+        Assert.True(Json(await feature.HandleAsync("meeting.reminder", Args(new { on = true }), CancellationToken.None)).GetProperty("on").GetBoolean());
+    }
+
+    [Fact]
+    public void RecognizesMeetingAppsUsingTheMic()
+    {
+        Assert.Equal("腾讯会议", MeetingAppDetector.Recognize("C:#Program Files#Tencent#WeMeet#3.20#wemeetapp.exe"));
+        Assert.Equal("钉钉", MeetingAppDetector.Recognize("C:#Program Files (x86)#DingDing#main#current#DingTalk.exe"));
+        Assert.Equal("Microsoft Teams", MeetingAppDetector.Recognize("MSTeams_8wekyb3d8bbwe"));
+        Assert.Null(MeetingAppDetector.Recognize("C:#Program Files#Audacity#audacity.exe"));
+        Assert.Null(MeetingAppDetector.Recognize(""));
+    }
+
+    [Fact]
+    public void ReminderFiresOnceWhenAMeetingAppStartsUsingTheMic()
+    {
+        var gate = new MeetingReminderGate();
+        var t = DateTimeOffset.Parse("2026-12-03T09:00:00+08:00");
+        const string zoom = "C:#Users#a#AppData#Roaming#Zoom#bin#Zoom.exe";
+        Assert.Null(gate.Observe(new[] { "C:#x#audacity.exe" }, t, recording: false));
+        Assert.Equal("Zoom", gate.Observe(new[] { zoom }, t, false));
+        Assert.Null(gate.Observe(new[] { zoom }, t.AddSeconds(10), false)); // 一直开着不重复
+        Assert.Null(gate.Observe(Array.Empty<string>(), t.AddMinutes(5), false));
+        Assert.Null(gate.Observe(new[] { zoom }, t.AddMinutes(10), false)); // 30 分钟内不再提醒
+        Assert.Null(gate.Observe(Array.Empty<string>(), t.AddMinutes(40), false));
+        Assert.Null(gate.Observe(new[] { zoom }, t.AddMinutes(41), recording: true)); // 正在录不提醒
+        Assert.Null(gate.Observe(Array.Empty<string>(), t.AddMinutes(42), false));
+        Assert.Equal("Zoom", gate.Observe(new[] { zoom }, t.AddMinutes(43), false));
+    }
 }

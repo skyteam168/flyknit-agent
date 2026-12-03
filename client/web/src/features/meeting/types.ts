@@ -3,6 +3,10 @@ export interface MeetingSegment {
   begin: number
   end: number
   text: string
+  /** me（我）/ remote（线上会议的对方）/ s0、s1…（模型分出的发言人）/ 空（分不出） */
+  speaker?: string
+  /** 译文：语言代码 → 文字 */
+  translations?: Record<string, string>
 }
 
 export interface MeetingState {
@@ -14,6 +18,7 @@ export interface MeetingState {
   startedAt: string | null
   elapsedMs: number
   language: string | null
+  template?: string
   mic: boolean
   system: boolean
   notes: string
@@ -33,6 +38,9 @@ export interface MeetingStatus {
   mic: boolean
   system: boolean
   state: MeetingState | null
+  /** 开会提醒（默认关） */
+  reminder?: boolean
+  templates?: string[]
 }
 
 export interface MeetingSummary {
@@ -44,6 +52,22 @@ export interface MeetingSummary {
   conversationId: string | null
   audioPath: string | null
   transcriptPath: string | null
+}
+
+/** 一场录音纪要的全部内容（右侧「会议」面板用） */
+export interface MeetingDetail {
+  id: string
+  title: string
+  startedAt: string
+  durationMs: number
+  language: string
+  template: string
+  notes: string
+  conversationId: string | null
+  segments: MeetingSegment[]
+  audioPath: string | null
+  transcriptPath: string | null
+  live?: boolean
 }
 
 export type MeetingReply<T = object> = ({ ok: true } & T) | { ok: false; kind: string; message: string }

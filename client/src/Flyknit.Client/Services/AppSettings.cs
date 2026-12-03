@@ -111,6 +111,9 @@ public sealed class AppSettings
     /// <summary>任务结束后自动复盘，学习偏好与经验。</summary>
     public bool EnableLearning { get; set; } = true;
 
+    /// <summary>开会提醒：发现腾讯会议、钉钉、Teams 等在用麦克风时，托盘提示要不要录音纪要。默认关。</summary>
+    public bool MeetingReminder { get; set; }
+
     /// <summary>对话深度思考（翻译模式服务端会忽略）。默认关，避免空等很久。</summary>
     public bool DeepThinking { get; set; }
 

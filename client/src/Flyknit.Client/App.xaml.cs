@@ -23,6 +23,7 @@ public partial class App : Application
     private const int HotkeyId = 0xF17;
     private const int TranslateHotkeyId = 0xF18;
     private const int ScreenshotHotkeyId = 0xF19;
+    private const int MeetingHotkeyId = 0xF1A;
 
     private Mutex? _mutex;
     private AppSettings _settings = new();
@@ -34,6 +35,9 @@ public partial class App : Application
     private NoticeWatcher? _noticeWatcher;
     private InstructionPoller? _instructionPoller;
     private ChannelRelay? _channelRelay;
+    private MeetingReminderWatcher? _meetingReminder;
+    /// <summary>托盘气泡被点时做什么（只有开会提醒用，10 秒内有效）</summary>
+    private (Action Run, DateTime At)? _balloonClick;
     private HwndSource? _hotkeySource;
     private TranslatePopup? _translatePopup;
     private bool _capturingSelection;
@@ -284,6 +288,11 @@ public partial class App : Application
         // 监听运维代理投递的通知，弹给当前登录的员工（“IT 正在为你的电脑执行：xxx”）
         _noticeWatcher = new NoticeWatcher(_notifications, action => Dispatcher.BeginInvoke(action));
         _noticeWatcher.Start();
+        // 开会提醒（默认关，员工在录音纪要页打开）
+        _meetingReminder = new MeetingReminderWatcher(() => _host.Meetings?.Active ?? false,
+            app => Dispatcher.BeginInvoke(() => RemindMeeting(app)));
+        _meetingReminder.SetEnabled(_host.MeetingReminderOn);
+        _host.MeetingReminderChanged += on => _meetingReminder?.SetEnabled(on);
         // 盯着的 PR 有情况（CI 失败、有冲突、合并了……）：弹通知，点开回到那个对话
         _host.PrNotice += (title, body, _) => Dispatcher.BeginInvoke(() =>
         {
@@ -810,6 +819,24 @@ public partial class App : Application
         }
     }
 
+    // ---------- 开会提醒 ----------
+
+    /// <summary>会议软件刚开始用麦克风：托盘气泡问一句，点了就打开录音纪要页（不会自己开始录）</summary>
+    private void RemindMeeting(string app)
+    {
+        if (_tray is null || _host?.Meetings?.Active == true)
+        {
+            return;
+        }
+        _balloonClick = (() =>
+        {
+            _main?.ShowAndFocus();
+            _main?.Bridge?.Post(new { type = "meeting.open" });
+        }, DateTime.UtcNow);
+        _tray.ShowBalloonTip(8000, NativeStrings.T("meeting.remind.title"),
+            string.Format(NativeStrings.T("meeting.remind.body"), app), System.Windows.Forms.ToolTipIcon.Info);
+    }
+
     // ---------- 托盘 ----------
 
     private void CreateTray()
@@ -819,6 +846,14 @@ public partial class App : Application
             Icon = new System.Drawing.Icon(Path.Combine(AppContext.BaseDirectory, "Assets", "flyknitbuddy.ico")),
             Text = "FlyknitBuddy",
             Visible = true,
+        };
+        _tray.BalloonTipClicked += (_, _) =>
+        {
+            if (_balloonClick is { } click && DateTime.UtcNow - click.At < TimeSpan.FromSeconds(15))
+            {
+                click.Run();
+            }
+            _balloonClick = null;
         };
         _tray.MouseClick += (_, e) =>
         {
@@ -930,6 +965,7 @@ public partial class App : Application
         try { _settings.Save(); } catch (Exception ex) { Log.Warn("退出时保存设置出错", ex); }
         try { _notifications?.ClearAll(); } catch (Exception) { /* 尽力而为 */ }
         try { _noticeWatcher?.Dispose(); } catch (Exception) { /* 尽力而为 */ }
+        try { _meetingReminder?.Dispose(); } catch (Exception) { /* 尽力而为 */ }
         try { _instructionPoller?.Dispose(); } catch (Exception) { /* 尽力而为 */ }
         try { _channelRelay?.Dispose(); } catch (Exception) { /* 尽力而为 */ }
 
@@ -1030,6 +1066,12 @@ public partial class App : Application
                     _ = AskWithScreenshotAsync();
                     handled = true;
                     break;
+                case MeetingHotkeyId:
+                    // 没在录：打开录音纪要页；在录：暂停 / 继续（界面决定，开关没开时界面会提示）
+                    _main?.ShowAndFocus();
+                    _main?.Bridge?.Post(new { type = "meeting.hotkey" });
+                    handled = true;
+                    break;
             }
             return IntPtr.Zero;
         });
@@ -1037,6 +1079,7 @@ public partial class App : Application
         RegisterOne(HotkeyId, "window.toggle", resolved);
         RegisterOne(TranslateHotkeyId, "selection.translate", resolved);
         RegisterOne(ScreenshotHotkeyId, "screenshot.ask", resolved);
+        RegisterOne(MeetingHotkeyId, "meeting.toggle", resolved);
     }
 
     private void RegisterOne(int hotkeyId, string commandId, IReadOnlyDictionary<string, string> resolved)
@@ -1066,6 +1109,7 @@ public partial class App : Application
             UnregisterHotKey(_hotkeySource.Handle, HotkeyId);
             UnregisterHotKey(_hotkeySource.Handle, TranslateHotkeyId);
             UnregisterHotKey(_hotkeySource.Handle, ScreenshotHotkeyId);
+            UnregisterHotKey(_hotkeySource.Handle, MeetingHotkeyId);
             _hotkeySource.Dispose();
         }
     }

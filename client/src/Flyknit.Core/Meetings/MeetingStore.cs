@@ -10,6 +10,15 @@ public sealed class MeetingSegment
     [JsonPropertyName("begin")] public long Begin { get; set; }
     [JsonPropertyName("end")] public long End { get; set; }
     [JsonPropertyName("text")] public string Text { get; set; } = "";
+
+    /// <summary>
+    /// 谁说的：me（麦克风那一路明显更响）、remote（电脑声音那一路更响，线上会议的对方）、
+    /// s0 / s1 …（模型做了说话人分离时的编号），分不出来是空。
+    /// </summary>
+    [JsonPropertyName("speaker")] public string Speaker { get; set; } = "";
+
+    /// <summary>译文：语言代码 → 文字（实时翻译时存下，下次打开不用再翻）</summary>
+    [JsonPropertyName("translations")] public Dictionary<string, string> Translations { get; set; } = new();
 }
 
 /// <summary>一次录音纪要。存在 %APPDATA%\Flyknit\meetings\{id}\meeting.json，录音在同目录 audio.wav。</summary>
@@ -25,6 +34,8 @@ public sealed class MeetingRecord
     [JsonPropertyName("system")] public bool System { get; set; } = true;
     [JsonPropertyName("segments")] public List<MeetingSegment> Segments { get; set; } = new();
     [JsonPropertyName("notes")] public string Notes { get; set; } = "";
+    /// <summary>纪要模板（<see cref="MeetingTemplates"/>），默认通用会议</summary>
+    [JsonPropertyName("template")] public string Template { get; set; } = "general";
     /// <summary>结束后自动生成的纪要任务（对话 ID）</summary>
     [JsonPropertyName("conversationId")] public string? ConversationId { get; set; }
 
@@ -110,14 +121,18 @@ public sealed class MeetingStore
         sb.AppendLine($"录音纪要：{record.Title}");
         sb.AppendLine($"时间：{record.StartedAt.LocalDateTime:yyyy-MM-dd HH:mm}，时长 {Clock(record.DurationMs)}");
         sb.AppendLine();
-        sb.AppendLine("请根据下面的会议转写稿和笔记整理会议纪要：会议主题、主要讨论内容（按话题分点）、达成的结论、待办事项（谁、做什么、什么时候）。");
+        sb.AppendLine($"纪要模板：{MeetingTemplates.Name(record.Template)}");
+        sb.AppendLine(MeetingTemplates.Instructions(record.Template));
         sb.AppendLine("转写是语音识别出来的，可能有错字和口语，请按意思整理，不要逐字照抄；转写里没提到的不要编造；内容太少整理不出来时如实说明。");
+        sb.AppendLine("说话人标注：「我」是录音的人自己，「对方」是线上会议里的其他人，「发言人N」是识别出来的不同的人；没有标注的分不出是谁。");
         sb.AppendLine("纪要用会议里主要使用的语言写。");
+        sb.AppendLine("最后加一节「## 章节」：按话题把会议分成几段，每行一个，格式是「[开始时间] 这一段的标题」，开始时间照转写稿里的写法（如 [03:15]），方便对照录音。");
         sb.AppendLine();
         sb.AppendLine("## 转写稿");
         foreach (var s in record.Segments)
         {
-            sb.AppendLine($"[{Clock(s.Begin)}] {s.Text}");
+            var who = SpeakerLabel(s.Speaker);
+            sb.AppendLine(who.Length > 0 ? $"[{Clock(s.Begin)}] {who}：{s.Text}" : $"[{Clock(s.Begin)}] {s.Text}");
         }
         if (!string.IsNullOrWhiteSpace(record.Notes))
         {
@@ -130,6 +145,15 @@ public sealed class MeetingStore
         File.WriteAllText(path, sb.ToString(), new UTF8Encoding(false));
         return path;
     }
+
+    /// <summary>转写稿里给 AI 看的说话人（界面上的名字在 i18n 里）</summary>
+    public static string SpeakerLabel(string speaker) => speaker switch
+    {
+        "me" => "我",
+        "remote" => "对方",
+        { Length: > 1 } s when s[0] == 's' && int.TryParse(s[1..], out var n) => $"发言人{n + 1}",
+        _ => "",
+    };
 
     public static string Clock(long ms)
     {

@@ -165,7 +165,10 @@ public sealed class PcmMixer
     }
 
     /// <summary>取出 count 个混好的样本（不够的补静音）。</summary>
-    public short[] Pull(int count)
+    public short[] Pull(int count) => Pull(count, null);
+
+    /// <summary>同上，顺便给出每一路这一段的能量（平均平方），用来判断这句话是谁说的（麦克风 = 我，电脑声音 = 对方）。</summary>
+    public short[] Pull(int count, double[]? energies)
     {
         var mixed = new int[count];
         lock (_gate)
@@ -177,9 +180,16 @@ public sealed class PcmMixer
                     continue;
                 }
                 var q = _queues[s];
+                double sum = 0;
                 for (var i = 0; i < count && q.Count > 0; i++)
                 {
-                    mixed[i] += q.Dequeue();
+                    var v = q.Dequeue();
+                    mixed[i] += v;
+                    sum += (double)v * v;
+                }
+                if (energies is not null && s < energies.Length)
+                {
+                    energies[s] = sum / count;
                 }
             }
         }

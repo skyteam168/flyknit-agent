@@ -60,6 +60,9 @@ public static class Shortcuts
 
         // 截图提问：框选屏幕的一块，作为附件开一个新对话
         new ShortcutCommand("screenshot.ask", "window", "Ctrl+Alt+S", Global: true),
+
+        // 录音纪要：没在录时打开录音纪要页，在录时暂停 / 继续
+        new ShortcutCommand("meeting.toggle", "window", "Ctrl+Alt+R", Global: true),
     };
 
     /// <summary>修饰键的固定顺序，保证 "Shift+Ctrl+B" 和 "Ctrl+Shift+B" 算同一个键。</summary>

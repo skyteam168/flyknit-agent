@@ -5,7 +5,8 @@ using System.Text.Json;
 namespace Flyknit.Core.Meetings;
 
 /// <summary>识别服务推回来的一条：partial（这句还在说）/ final（定稿）/ error / closed。时间是这一段开始以来的毫秒。</summary>
-public sealed record TranscriptEvent(string Type, string Text = "", long Begin = 0, long End = 0, string Kind = "", string Message = "");
+/// <remarks>Speaker：模型做了说话人分离时的编号（0、1、2…），没有是 -1。</remarks>
+public sealed record TranscriptEvent(string Type, string Text = "", long Begin = 0, long End = 0, string Kind = "", string Message = "", int Speaker = -1);
 
 /// <summary>一段实时转写（开始 → 送音频 → 结束）。暂停后继续是新的一段。</summary>
 public interface IRealtimeTranscriber : IAsyncDisposable
@@ -187,7 +188,8 @@ public sealed class ServerRealtimeTranscriber : IRealtimeTranscriber
             var root = doc.RootElement;
             string S(string name) => root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
             long L(string name) => root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var n) ? n : 0;
-            return new TranscriptEvent(S("type"), S("text"), L("begin"), L("end"), S("kind"), S("message"));
+            var speaker = root.TryGetProperty("speaker", out var sp) && sp.ValueKind == JsonValueKind.Number && sp.TryGetInt32(out var n) ? n : -1;
+            return new TranscriptEvent(S("type"), S("text"), L("begin"), L("end"), S("kind"), S("message"), speaker);
         }
         catch (JsonException)
         {

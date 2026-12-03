@@ -54,6 +54,30 @@
 - 员工端 `MeetingTests`：重采样、混音、WAV、本机存储与转写稿、录音会话（偏移、暂停继续、断线重连、额度用完不重连、录音不受转写影响）、界面桥。
 - **需要真机验证**：WASAPI 环回和 waveIn 只在 Linux 上做了编译检查；百炼实时识别按 SDK 源码实现、用假上游测试，配好后请实际开一场会确认（尤其越南语：要选支持越南语的模型）。
 
-## 第二期
+## 第二期（已做）
 
-区分发言人（会后对整段录音跑带 diarization 的文件识别回填）、实时翻译（gummy / livetranslate 或翻译场景）、纪要模板、章节、会议面板（播放器 + 转写 / 纪要 / 章节 / 笔记）、开会提醒、全局快捷键。
+- **区分发言人**：两路都开时按每 100 毫秒两路各自的能量（`PcmMixer.Pull(count, energies)`），一句话里麦克风明显更响（2 倍以上）标 `me`、电脑声音更响标 `remote`，差不多不标；
+  上游模型给了 `speaker_id`（task 协议，IT 在模型的实时参数里开 `diarization_enabled` 且模型支持时），服务端透传为 `speaker`，员工端标 `s0 / s1…`，优先于按声音分。
+  转写稿里写「我 / 对方 / 发言人N」，开头说明这三种标注的意思。
+- **纪要模板**（`MeetingTemplates`）：general / production / quality / customer / training / interview，各自的整理要求写进转写稿开头；
+  所有模板都要求最后加「## 章节」，每行「[开始时间] 标题」。`meeting.retemplate` 换模板重写转写稿，界面把它发进同一个纪要任务重新整理（录音中不能换）。
+- **实时翻译**：`meeting.translate {id, index, target}`，一句一句经网关的 `translate` 场景（和划词翻译同一个提示词，服务端照常做数据保护和用量），
+  目标语言只认 `Languages.TranslateTargets` 里的代码；译文存进 `MeetingSegment.Translations`，下次直接用。界面排队、宿主同时最多翻两句；失败只提示、不影响录音。
+- **会议面板**（`features/meeting/MeetingPanel.vue`，右侧面板标签 `meeting`）：当前对话是某场的纪要任务（`meeting.list` 里 `conversationId` 对得上）时出现；
+  播放器用 `files.preview` 给的媒体地址（和视频 / 音频预览同一套，支持拖动）；转写点一句跳过去；AI 纪要取这个任务最新的回答；章节从「章节」一节里解析 `[mm:ss] 标题`（`features/meeting/util.ts`）。
+- **开会提醒**（默认关，员工自己在录音纪要页打开，存在本机设置 `MeetingReminder`）：宿主每 10 秒读一次
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone`（`LastUsedTimeStop = 0` 表示正在用），
+  认出腾讯会议、钉钉、Teams、Zoom、飞书、企业微信（`MeetingAppDetector`）后托盘气泡提醒一次；同一软件 30 分钟内不重复、正在录音时不提醒（`MeetingReminderGate`）。
+  只读这几个注册表值，不碰音频、不读会议内容，**不会自动开始录音**。
+- **全局快捷键** `meeting.toggle`（默认 Ctrl+Alt+R，设置里能改）：宿主推 `meeting.hotkey`，界面决定：没在录 → 打开录音纪要页；录音中 → 暂停；暂停中 → 继续。
+
+### 第二期测试
+
+- 服务端：task 协议的 `speaker_id` 透传。
+- 员工端 `MeetingTests`：分路能量、按声音标说话人 / 模型编号优先、只开一路不标、转写稿里的模板和说话人、翻译只翻一次并存下、非法目标语言、换模板、提醒开关、认会议软件、提醒的去重和冷却。
+- 界面：章节解析用 node 脚本跑过（`[mm:ss]` / `[h:mm:ss]`、只取章节一节、坏时间跳过）；模拟环境截图看过录音页、会议面板。
+- **需要真机验证**：麦克风占用的注册表读法（不同 Windows 版本）、托盘气泡点击、Ctrl+Alt+R 是否被别的软件占用、按声音分说话人的准确度（会议室外放时两路都响会不标）。
+
+## 以后
+
+会后对整段录音跑带 diarization 的文件识别，回填更准的发言人；同传模型（gummy / livetranslate）直接出译文，省一次翻译调用。

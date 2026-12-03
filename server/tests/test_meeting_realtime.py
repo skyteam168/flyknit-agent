@@ -51,7 +51,7 @@ def task_script(up, data):
         done = n == 2
         yield json.dumps({"header": {"event": "result-generated"}, "payload": {"output": {"sentence": {
             "text": "今天开会" if not done else "今天开会讨论排产。", "begin_time": 0, "end_time": 1800 if done else None,
-            "sentence_end": done}}}})
+            "sentence_end": done, **({"speaker_id": 1} if done else {})}}}})
         return
     msg = json.loads(data)
     action = msg["header"]["action"]
@@ -167,7 +167,8 @@ def test_task_protocol_relays_partial_and_final(tc, fake):
     out = _run(tc, h)
     assert [m["type"] for m in out] == ["ready", "partial", "final", "closed"]
     assert out[1]["text"] == "今天开会"
-    assert out[2] == {"type": "final", "text": "今天开会讨论排产。", "begin": 0, "end": 1800}
+    # 说话人编号透传（模型支持说话人分离时）
+    assert out[2] == {"type": "final", "text": "今天开会讨论排产。", "begin": 0, "end": 1800, "speaker": 1}
     assert out[3]["seconds"] == 2
 
     up = made[0]

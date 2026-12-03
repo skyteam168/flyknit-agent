@@ -9,9 +9,11 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   AudioLines,
+  Bell,
   Check,
   FileText,
   FolderOpen,
+  Languages,
   Loader2,
   Mic,
   MonitorSpeaker,
@@ -20,10 +22,16 @@ import {
   Settings2,
   Sparkles,
   Square,
+  LayoutTemplate,
   TriangleAlert,
 } from '@lucide/vue'
 import { bridge } from '../../bridge'
+import { state } from '../../store'
+import { speakerClass, speakerKey } from './util'
+import type { MeetingSegment } from './types'
 import {
+  TEMPLATES,
+  TRANSLATE_TARGETS,
   finishMeeting,
   loadMeetingHistory,
   loadMeetingStatus,
@@ -32,7 +40,10 @@ import {
   pauseMeeting,
   resumeMeeting,
   saveNotes,
+  setMeetingReminder,
   setMeetingSources,
+  setMeetingTemplate,
+  setTranslateTo,
   startMeeting,
 } from './store'
 
@@ -108,6 +119,14 @@ const bars = computed(() => {
   return [0.45, 0.8, 1, 0.7, 0.5].map((k, i) => Math.max(0.18, Math.min(1, l * k * (0.85 + ((i * 37) % 10) / 40))))
 })
 
+/** 全局快捷键（设置里能改）：提示用 */
+const hotkey = computed(() => state.shortcuts.find((x) => x.id === 'meeting.toggle')?.binding ?? '')
+
+function who(s: MeetingSegment) {
+  const k = speakerKey(s.speaker)
+  return k ? t(`ui.meeting.speaker.${k.key}`, { n: k.n }) : ''
+}
+
 async function start() {
   await startMeeting(language.value, useMic.value, useSystem.value)
 }
@@ -145,6 +164,14 @@ onMounted(() => {
             <span class="timer">{{ clock(meeting.elapsedMs) }}</span>
             <span v-if="live.asr === 'offline'" class="asr warn"><TriangleAlert :size="13" /> {{ t('ui.meeting.asrOffline') }}</span>
             <span v-else-if="live.asr === 'blocked'" class="asr warn" :title="live.asrMessage"><TriangleAlert :size="13" /> {{ live.asrMessage || t('ui.meeting.asrBlocked') }}</span>
+            <span class="spacer" />
+            <label class="pick">
+              <Languages :size="14" />
+              <select :value="meeting.translateTo" :aria-label="t('ui.meeting.translate')" @change="setTranslateTo(($event.target as HTMLSelectElement).value)">
+                <option value="">{{ t('ui.meeting.translateOff') }}</option>
+                <option v-for="code in TRANSLATE_TARGETS" :key="code" :value="code">{{ t(`ui.meeting.langs.${code.replace('-', '_')}`) }}</option>
+              </select>
+            </label>
           </div>
         </header>
 
@@ -152,7 +179,9 @@ onMounted(() => {
           <p v-if="!meeting.segments.length && !meeting.partial" class="empty-line">{{ t('ui.meeting.transcriptEmpty') }}</p>
           <article v-for="(s, i) in meeting.segments" :key="i" class="seg">
             <span class="time">{{ clock(s.begin) }}</span>
+            <span v-if="who(s)" class="who" :class="speakerClass(s.speaker)">{{ who(s) }}</span>
             <p>{{ s.text }}</p>
+            <p v-if="meeting.translateTo && s.translations?.[meeting.translateTo]" class="trans">{{ s.translations[meeting.translateTo] }}</p>
           </article>
           <article v-if="meeting.partial" class="seg partial">
             <span class="time">{{ clock(meeting.elapsedMs) }}</span>
@@ -243,9 +272,27 @@ onMounted(() => {
             </button>
           </div>
         </div>
+        <div class="field">
+          <span class="label"><LayoutTemplate :size="13" /> {{ t('ui.meeting.template') }}</span>
+          <div class="chips" role="radiogroup">
+            <button
+              v-for="k in TEMPLATES"
+              :key="k"
+              type="button"
+              role="radio"
+              class="chip"
+              :aria-checked="meeting.template === k"
+              :class="{ on: meeting.template === k }"
+              @click="setMeetingTemplate(k)"
+            >
+              {{ t(`ui.meeting.templates.${k}`) }}
+            </button>
+          </div>
+        </div>
         <p class="consent"><TriangleAlert :size="14" /> {{ t('ui.meeting.consent') }}</p>
         <div class="start-row">
           <span v-if="meeting.enabled && meeting.dailyMinutes" class="left">{{ t('ui.meeting.left', { m: Math.floor(meeting.leftSeconds / 60) }) }}</span>
+          <span v-if="meeting.enabled && hotkey" class="left"><kbd>{{ hotkey }}</kbd> {{ t('ui.meeting.hotkeyHint', { key: '' }).trim() }}</span>
           <span class="spacer" />
           <button type="button" class="start-btn" :disabled="!canStart" @click="start">
             <Loader2 v-if="meeting.busy === 'start'" :size="16" class="spin" />
@@ -253,6 +300,17 @@ onMounted(() => {
             {{ meeting.busy === 'start' ? t('ui.meeting.starting') : t('ui.meeting.start') }}
           </button>
         </div>
+      </section>
+
+      <section v-if="meeting.enabled" class="reminder">
+        <button type="button" role="switch" class="reminder-row" :aria-checked="meeting.reminder" @click="setMeetingReminder(!meeting.reminder)">
+          <Bell :size="16" />
+          <span>
+            <strong>{{ t('ui.meeting.reminder') }}</strong>
+            <small>{{ t('ui.meeting.reminderHint') }}</small>
+          </span>
+          <i class="tgl" :class="{ on: meeting.reminder }" />
+        </button>
       </section>
 
       <section class="history">
@@ -367,6 +425,127 @@ onMounted(() => {
   font-size: var(--t-xs);
   color: var(--ink-faint);
   font-variant-numeric: tabular-nums;
+}
+.seg .who {
+  margin-left: 8px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: var(--t-xs);
+  line-height: 18px;
+  background: var(--cloth-sunk);
+  color: var(--ink-soft);
+}
+.seg .who.me {
+  background: color-mix(in srgb, var(--indigo) 14%, transparent);
+  color: var(--indigo);
+}
+.seg .who.remote {
+  background: color-mix(in srgb, #0f9d78 16%, transparent);
+  color: #0b7a5e;
+}
+.seg .who.n1 {
+  background: color-mix(in srgb, #c2410c 14%, transparent);
+  color: #b45309;
+}
+.seg .who.n2 {
+  background: color-mix(in srgb, #7c3aed 14%, transparent);
+  color: #6d28d9;
+}
+:global(:root[data-theme='dark']) .seg .who.remote {
+  color: #34d399;
+}
+:global(:root[data-theme='dark']) .seg .who.n1 {
+  color: #fb923c;
+}
+:global(:root[data-theme='dark']) .seg .who.n2 {
+  color: #a78bfa;
+}
+.seg p.trans {
+  margin-top: 2px;
+  font-size: var(--t-sm);
+  color: var(--ink-soft);
+}
+.spacer {
+  flex: 1;
+}
+.pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-soft);
+}
+.pick select {
+  height: 26px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--cloth);
+  color: var(--ink);
+  font-size: var(--t-xs);
+  padding: 0 6px;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chip {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: var(--t-sm);
+  color: var(--ink-soft);
+  background: var(--cloth);
+}
+.chip:hover {
+  border-color: var(--line-strong, var(--line));
+  color: var(--ink);
+}
+.chip.on {
+  border-color: var(--indigo);
+  color: var(--indigo);
+  background: color-mix(in srgb, var(--indigo) 8%, var(--cloth));
+  font-weight: 550;
+}
+.label svg {
+  vertical-align: -2px;
+}
+.reminder {
+  margin-top: 14px;
+}
+.reminder-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--cloth);
+  text-align: left;
+  color: var(--ink-soft);
+}
+.reminder-row span {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.reminder-row strong {
+  color: var(--ink);
+  font-weight: 550;
+  font-size: var(--t-sm);
+}
+.reminder-row small {
+  font-size: var(--t-xs);
+  color: var(--ink-faint);
+}
+.left kbd {
+  padding: 0 5px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  font-family: inherit;
+  font-size: var(--t-xs);
 }
 .seg p {
   margin: 0;

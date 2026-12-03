@@ -380,6 +380,24 @@ export function createMockHost(): HostTransport {
     { id: '20261202-0930-a1b2c3', title: '12月2日 09:30', startedAt: new Date(Date.now() - 86400000).toISOString(), durationMs: 1_820_000, chars: 5320, conversationId: null, audioPath: 'C:\\Users\\nguyen\\AppData\\Roaming\\Flyknit\\meetings\\20261202-0930-a1b2c3\\audio.wav', transcriptPath: 'C:\\Users\\nguyen\\AppData\\Roaming\\Flyknit\\meetings\\20261202-0930-a1b2c3\\transcript.txt' },
   ]
   let meetingLive: any = null
+  let meetingReminder = false
+  // 模拟环境的录音：1 分钟静音 WAV（播放器能拖、能跳）
+  const silentWavUrl = (() => {
+    const rate = 8000
+    const n = rate * 60
+    const buf = new ArrayBuffer(44 + n)
+    const v = new DataView(buf)
+    const str = (o: number, t: string) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)))
+    str(0, 'RIFF'); v.setUint32(4, 36 + n, true); str(8, 'WAVE'); str(12, 'fmt ')
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true)
+    v.setUint32(28, rate, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); str(36, 'data'); v.setUint32(40, n, true)
+    for (let i = 0; i < n; i++) v.setUint8(44 + i, 128)
+    return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }))
+  })()
+  const meetingSegments: Record<string, any[]> = {
+    '20261202-0930-a1b2c3': meetingLines.map((text, i) => ({ begin: i * 9000, end: i * 9000 + 7000, text, speaker: i % 2 ? 's1' : 's0', translations: {} })),
+  }
+  const meetingTemplates: Record<string, string> = {}
   let meetingTimer = 0
   const meetingTick = () => {
     if (!meetingLive || meetingLive.status !== 'recording') return
@@ -391,9 +409,9 @@ export function createMockHost(): HostTransport {
       const line = meetingLines[n]
       if (phase === 1200) emit({ type: 'meeting.partial', text: line.slice(0, Math.ceil(line.length / 2)) })
       if (phase === 0) {
-        const seg = { begin: meetingLive.elapsedMs - 2400, end: meetingLive.elapsedMs - 200, text: line }
+        const seg = { begin: meetingLive.elapsedMs - 2400, end: meetingLive.elapsedMs - 200, text: line, speaker: n % 3 === 0 ? 'me' : n % 3 === 1 ? 'remote' : '', translations: {} }
         meetingLive.segments.push(seg)
-        emit({ type: 'meeting.segment', segment: seg })
+        emit({ type: 'meeting.segment', segment: seg, index: n })
       }
     }
   }
@@ -555,7 +573,7 @@ const mockMigrationHistory: Record<string, unknown>[] = []
     emit({ type: 'context.compacting', conversationId, phase: 'done', percent: 100, messages: 34 })
   }
 
-  const mockShortcuts = [{"id": "conversation.new", "group": "task", "binding": "Ctrl+N", "default": "Ctrl+N", "global": false, "fixed": false, "customized": false}, {"id": "conversation.prev", "group": "task", "binding": "Ctrl+[", "default": "Ctrl+[", "global": false, "fixed": false, "customized": false}, {"id": "conversation.next", "group": "task", "binding": "Ctrl+]", "default": "Ctrl+]", "global": false, "fixed": false, "customized": false}, {"id": "conversation.rename", "group": "task", "binding": "F2", "default": "F2", "global": false, "fixed": false, "customized": false}, {"id": "conversation.delete", "group": "task", "binding": "Ctrl+Delete", "default": "Ctrl+Delete", "global": false, "fixed": false, "customized": false}, {"id": "chat.send", "group": "chat", "binding": "Enter", "default": "Enter", "global": false, "fixed": true, "customized": false}, {"id": "chat.newline", "group": "chat", "binding": "Shift+Enter", "default": "Shift+Enter", "global": false, "fixed": true, "customized": false}, {"id": "chat.stop", "group": "chat", "binding": "Escape", "default": "Escape", "global": false, "fixed": false, "customized": false}, {"id": "chat.search", "group": "chat", "binding": "Ctrl+F", "default": "Ctrl+F", "global": false, "fixed": false, "customized": false}, {"id": "chat.regenerate", "group": "chat", "binding": "Ctrl+R", "default": "Ctrl+R", "global": false, "fixed": false, "customized": false}, {"id": "chat.focusInput", "group": "chat", "binding": "Ctrl+L", "default": "Ctrl+L", "global": false, "fixed": false, "customized": false}, {"id": "sidebar.toggle", "group": "view", "binding": "Ctrl+B", "default": "Ctrl+B", "global": false, "fixed": false, "customized": false}, {"id": "preview.toggle", "group": "view", "binding": "Ctrl+Shift+B", "default": "Ctrl+Shift+B", "global": false, "fixed": false, "customized": false}, {"id": "font.increase", "group": "view", "binding": "Ctrl+=", "default": "Ctrl+=", "global": false, "fixed": false, "customized": false}, {"id": "font.decrease", "group": "view", "binding": "Ctrl+-", "default": "Ctrl+-", "global": false, "fixed": false, "customized": false}, {"id": "font.reset", "group": "view", "binding": "Ctrl+0", "default": "Ctrl+0", "global": false, "fixed": false, "customized": false}, {"id": "search.open", "group": "panel", "binding": "Ctrl+K", "default": "Ctrl+K", "global": false, "fixed": false, "customized": false}, {"id": "settings.open", "group": "panel", "binding": "Ctrl+,", "default": "Ctrl+,", "global": false, "fixed": false, "customized": false}, {"id": "skills.open", "group": "panel", "binding": "Ctrl+Shift+S", "default": "Ctrl+Shift+S", "global": false, "fixed": false, "customized": false}, {"id": "memory.open", "group": "panel", "binding": "Ctrl+Shift+M", "default": "Ctrl+Shift+M", "global": false, "fixed": false, "customized": false}, {"id": "schedules.open", "group": "panel", "binding": "Ctrl+Shift+T", "default": "Ctrl+Shift+T", "global": false, "fixed": false, "customized": false}, {"id": "usage.open", "group": "panel", "binding": "Ctrl+Shift+U", "default": "Ctrl+Shift+U", "global": false, "fixed": false, "customized": false}, {"id": "window.fullscreen", "group": "window", "binding": "F11", "default": "F11", "global": false, "fixed": false, "customized": false}, {"id": "window.toggle", "group": "window", "binding": "Ctrl+Alt+Space", "default": "Ctrl+Alt+Space", "global": true, "fixed": false, "customized": false}, {"id": "selection.translate", "group": "window", "binding": "Ctrl+Alt+T", "default": "Ctrl+Alt+T", "global": true, "fixed": false, "customized": false}, {"id": "screenshot.ask", "group": "window", "binding": "Ctrl+Alt+S", "default": "Ctrl+Alt+S", "global": true, "fixed": false, "customized": false}]
+  const mockShortcuts = [{"id": "conversation.new", "group": "task", "binding": "Ctrl+N", "default": "Ctrl+N", "global": false, "fixed": false, "customized": false}, {"id": "conversation.prev", "group": "task", "binding": "Ctrl+[", "default": "Ctrl+[", "global": false, "fixed": false, "customized": false}, {"id": "conversation.next", "group": "task", "binding": "Ctrl+]", "default": "Ctrl+]", "global": false, "fixed": false, "customized": false}, {"id": "conversation.rename", "group": "task", "binding": "F2", "default": "F2", "global": false, "fixed": false, "customized": false}, {"id": "conversation.delete", "group": "task", "binding": "Ctrl+Delete", "default": "Ctrl+Delete", "global": false, "fixed": false, "customized": false}, {"id": "chat.send", "group": "chat", "binding": "Enter", "default": "Enter", "global": false, "fixed": true, "customized": false}, {"id": "chat.newline", "group": "chat", "binding": "Shift+Enter", "default": "Shift+Enter", "global": false, "fixed": true, "customized": false}, {"id": "chat.stop", "group": "chat", "binding": "Escape", "default": "Escape", "global": false, "fixed": false, "customized": false}, {"id": "chat.search", "group": "chat", "binding": "Ctrl+F", "default": "Ctrl+F", "global": false, "fixed": false, "customized": false}, {"id": "chat.regenerate", "group": "chat", "binding": "Ctrl+R", "default": "Ctrl+R", "global": false, "fixed": false, "customized": false}, {"id": "chat.focusInput", "group": "chat", "binding": "Ctrl+L", "default": "Ctrl+L", "global": false, "fixed": false, "customized": false}, {"id": "sidebar.toggle", "group": "view", "binding": "Ctrl+B", "default": "Ctrl+B", "global": false, "fixed": false, "customized": false}, {"id": "preview.toggle", "group": "view", "binding": "Ctrl+Shift+B", "default": "Ctrl+Shift+B", "global": false, "fixed": false, "customized": false}, {"id": "font.increase", "group": "view", "binding": "Ctrl+=", "default": "Ctrl+=", "global": false, "fixed": false, "customized": false}, {"id": "font.decrease", "group": "view", "binding": "Ctrl+-", "default": "Ctrl+-", "global": false, "fixed": false, "customized": false}, {"id": "font.reset", "group": "view", "binding": "Ctrl+0", "default": "Ctrl+0", "global": false, "fixed": false, "customized": false}, {"id": "search.open", "group": "panel", "binding": "Ctrl+K", "default": "Ctrl+K", "global": false, "fixed": false, "customized": false}, {"id": "settings.open", "group": "panel", "binding": "Ctrl+,", "default": "Ctrl+,", "global": false, "fixed": false, "customized": false}, {"id": "skills.open", "group": "panel", "binding": "Ctrl+Shift+S", "default": "Ctrl+Shift+S", "global": false, "fixed": false, "customized": false}, {"id": "memory.open", "group": "panel", "binding": "Ctrl+Shift+M", "default": "Ctrl+Shift+M", "global": false, "fixed": false, "customized": false}, {"id": "schedules.open", "group": "panel", "binding": "Ctrl+Shift+T", "default": "Ctrl+Shift+T", "global": false, "fixed": false, "customized": false}, {"id": "usage.open", "group": "panel", "binding": "Ctrl+Shift+U", "default": "Ctrl+Shift+U", "global": false, "fixed": false, "customized": false}, {"id": "window.fullscreen", "group": "window", "binding": "F11", "default": "F11", "global": false, "fixed": false, "customized": false}, {"id": "window.toggle", "group": "window", "binding": "Ctrl+Alt+Space", "default": "Ctrl+Alt+Space", "global": true, "fixed": false, "customized": false}, {"id": "selection.translate", "group": "window", "binding": "Ctrl+Alt+T", "default": "Ctrl+Alt+T", "global": true, "fixed": false, "customized": false}, {"id": "screenshot.ask", "group": "window", "binding": "Ctrl+Alt+S", "default": "Ctrl+Alt+S", "global": true, "fixed": false, "customized": false}, {"id": "meeting.toggle", "group": "window", "binding": "Ctrl+Alt+R", "default": "Ctrl+Alt+R", "global": true, "fixed": false, "customized": false}]
 
   const approvals: { id: string; tool: string; shell: string; prefix: string; scope: string; display: string; approvedAt: string; lastUsedAt: string; uses: number }[] = [
     { id: 'r1', tool: 'run_shell', shell: 'powershell', prefix: 'npm run', scope: 'D:\\工作区\\日报', display: 'npm run *', approvedAt: now(), lastUsedAt: now(), uses: 6 },
@@ -1834,6 +1852,7 @@ const mockMigrationHistory: Record<string, unknown>[] = []
       case 'files.preview': {
         await sleep(250)
         const base = { path: p.path, name: String(p.path).split('\\').pop(), sections: [], text: null, language: null, dataUrl: null, notice: null, error: null }
+        if (String(p.path).includes('\\meetings\\') && String(p.path).endsWith('audio.wav')) return { ...base, kind: 'audio', url: silentWavUrl }
         return { ...base, ...((changePreviews[p.path] as object | undefined) ?? mockPreviews[p.path] ?? { kind: 'none', error: '这种格式不能在这里预览' }) }
       }
       case 'files.launch':
@@ -2447,7 +2466,7 @@ const mockMigrationHistory: Record<string, unknown>[] = []
         return libraryItems
       // 朗读：?tts=1 时模拟服务端配了朗读模型（返回静音音频）
       case 'meeting.status':
-        return { supported: true, enabled: true, configured: true, dailyMinutes: 240, leftSeconds: 13200, mic: true, system: true, state: meetingLive }
+        return { supported: true, enabled: true, configured: true, dailyMinutes: 240, leftSeconds: 13200, mic: true, system: true, state: meetingLive, reminder: meetingReminder, templates: ['general', 'production', 'quality', 'customer', 'training', 'interview'] }
       case 'meeting.start': {
         await sleep(500)
         const now = new Date()
@@ -2479,11 +2498,34 @@ const mockMigrationHistory: Record<string, unknown>[] = []
         meetingLive = null
         const chars = m.segments.reduce((n: number, x: any) => n + x.text.length, 0)
         const dir = `C:\\Users\\nguyen\\AppData\\Roaming\\Flyknit\\meetings\\${m.id}`
+        meetingSegments[m.id] = m.segments
         meetingHistory.unshift({ id: m.id, title: m.title, startedAt: m.startedAt, durationMs: m.elapsedMs, chars, conversationId: null, audioPath: dir + '\\audio.wav', transcriptPath: dir + '\\transcript.txt' })
         return { ok: true, id: m.id, title: m.title, durationMs: m.elapsedMs, chars, segments: m.segments.length, transcriptPath: dir + '\\transcript.txt', audioPath: dir + '\\audio.wav' }
       }
       case 'meeting.list':
         return meetingHistory
+      case 'meeting.get': {
+        const h = meetingHistory.find((x) => x.id === p.id)
+        if (!h) return { ok: false, kind: 'not_found', message: '找不到这条录音纪要' }
+        return { ok: true, ...h, language: 'zh-CN', template: meetingTemplates[h.id] ?? 'general', notes: '张经理周五前确认物料', segments: meetingSegments[h.id] ?? [] }
+      }
+      case 'meeting.translate': {
+        await sleep(400)
+        const seg = (meetingLive?.id === p.id ? meetingLive.segments : meetingSegments[p.id] ?? [])[p.index]
+        if (!seg) return { ok: false, kind: 'not_found', message: '找不到这一句' }
+        const text = `[${p.target}] ${seg.text}`
+        seg.translations = { ...(seg.translations ?? {}), [p.target]: text }
+        return { ok: true, text }
+      }
+      case 'meeting.retemplate': {
+        const h = meetingHistory.find((x) => x.id === p.id)
+        if (!h) return { ok: false, kind: 'not_found', message: '找不到这条录音纪要' }
+        meetingTemplates[h.id] = p.template
+        return { ok: true, transcriptPath: h.transcriptPath, chars: h.chars, title: h.title, templateName: p.template }
+      }
+      case 'meeting.reminder':
+        if (typeof p.on === 'boolean') meetingReminder = p.on
+        return { ok: true, on: meetingReminder }
       case 'meeting.link': {
         const h = meetingHistory.find((x) => x.id === p.id)
         if (h) h.conversationId = p.conversationId

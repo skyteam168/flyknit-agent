@@ -62,6 +62,20 @@ public sealed partial class AgentHost : IDisposable
     /// <summary>录音纪要（Core/Meetings）：退出前看看是不是还在录</summary>
     public Flyknit.Core.Meetings.MeetingFeature? Meetings { get; private set; }
 
+    /// <summary>员工在录音纪要页开关了「开会提醒」：App 据此起停检测</summary>
+    public event Action<bool>? MeetingReminderChanged;
+
+    public bool MeetingReminderOn => _settings.MeetingReminder;
+
+    /// <summary>录音纪要的一句转写翻成 target：和划词翻译同一条路（翻译场景，服务端照常做数据保护）</summary>
+    private async Task<string> TranslateMeetingLineAsync(string text, string target, CancellationToken ct)
+    {
+        var request = Flyknit.Core.Translation.SelectionTranslation.BuildRequest(text, target, target,
+            "meet-" + Guid.NewGuid().ToString("N"));
+        var turn = await Server.CompleteAsync(request, null, ct);
+        return Flyknit.Core.Translation.SelectionTranslation.StripThinking(turn.Content);
+    }
+
     /// <summary>任务账本：每件事从哪来、按什么授权、跑了几轮、用了多少 token（docs/c1-unified-tasks.md）。</summary>
     public Flyknit.Core.Tasks.TaskLedger Ledger { get; }
     public MemoryStore Memory { get; }
@@ -510,7 +524,15 @@ public sealed partial class AgentHost : IDisposable
                 Audio.LoopbackAudioSource.TryCreate,
                 () => new Flyknit.Core.Meetings.ServerRealtimeTranscriber(ct => Server.ConnectRealtimeSpeechAsync(ct)),
                 ct => Server.GetMeetingStatusAsync(ct),
-                evt => Events?.Post(evt)));
+                evt => Events?.Post(evt),
+                TranslateMeetingLineAsync,
+                () => _settings.MeetingReminder,
+                on =>
+                {
+                    _settings.MeetingReminder = on;
+                    _settings.Save();
+                    MeetingReminderChanged?.Invoke(on);
+                }));
         _configTimer = new Timer(_ => _ = RefreshConfigAsync(), null, Timeout.Infinite, Timeout.Infinite);
     }
 

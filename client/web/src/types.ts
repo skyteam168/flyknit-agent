@@ -1061,7 +1061,9 @@ export type ConfirmChoice = 'allowOnce' | 'allowForSession' | 'allowAlways' | 'r
 export type HostEvent =
   // 录音纪要（features/meeting）
   | { type: 'meeting.state'; state: unknown }
-  | { type: 'meeting.segment'; segment: { begin: number; end: number; text: string } }
+  | { type: 'meeting.segment'; segment: { begin: number; end: number; text: string; speaker?: string; translations?: Record<string, string> }; index?: number }
+  | { type: 'meeting.hotkey' }
+  | { type: 'meeting.open' }
   | { type: 'meeting.partial'; text: string }
   | { type: 'meeting.level'; level: number; elapsedMs: number }
   | { type: 'meeting.error'; kind: string; message: string }

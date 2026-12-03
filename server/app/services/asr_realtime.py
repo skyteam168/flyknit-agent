@@ -209,8 +209,12 @@ class Upstream:
                 done = bool(done) if done is not None else sentence.get("end_time") is not None
                 if not text and not done:
                     continue
-                yield {"type": "final" if done else "partial", "text": text,
-                       "begin": int(sentence.get("begin_time") or 0), "end": int(sentence.get("end_time") or 0)}
+                event = {"type": "final" if done else "partial", "text": text,
+                         "begin": int(sentence.get("begin_time") or 0), "end": int(sentence.get("end_time") or 0)}
+                # 说话人分离（模型配置 realtime_parameters 里开 diarization_enabled、且模型支持时才有）：透传编号
+                if done and isinstance(sentence.get("speaker_id"), int):
+                    event["speaker"] = sentence["speaker_id"]
+                yield event
             else:
                 kind = str(msg.get("type") or "")
                 if kind == "error":

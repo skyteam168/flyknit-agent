@@ -44,6 +44,8 @@ public sealed class MeetingSession : IAsyncDisposable
     private DateTimeOffset _nextReconnect = DateTimeOffset.MinValue;
     private string _partial = "";
     private int _connecting;
+    /// <summary>每 100 毫秒两路声音的能量（毫秒、麦克风、电脑声音），用来判断一句话是谁说的</summary>
+    private readonly List<(long Ms, double Mic, double Sys)> _energy = new();
 
     public MeetingSession(MeetingStore store, IAudioSource? mic, IAudioSource? system, Func<IRealtimeTranscriber> newTranscriber, Action<object> post)
     {
@@ -77,7 +79,10 @@ public sealed class MeetingSession : IAsyncDisposable
 
     public long ElapsedMs => _wav is null ? Record?.DurationMs ?? 0 : MeetingAudio.MillisOf(_wav.DataBytes);
 
-    public async Task StartAsync(string language, bool mic, bool system, CancellationToken ct)
+    public async Task StartAsync(string language, bool mic, bool system, CancellationToken ct) =>
+        await StartAsync(language, mic, system, "general", ct);
+
+    public async Task StartAsync(string language, bool mic, bool system, string template, CancellationToken ct)
     {
         if (!mic && !system)
         {
@@ -89,6 +94,7 @@ public sealed class MeetingSession : IAsyncDisposable
         }
         Record = _store.Create(DateTimeOffset.Now, language, mic, system);
         Record.Title = Record.StartedAt.LocalDateTime.ToString("M月d日 HH:mm");
+        Record.Template = MeetingTemplates.Normalize(template);
         _store.Save(Record);
         _wav = new WavFileWriter(_store.AudioPath(Record.Id));
         await BeginSegmentAsync(ct);
@@ -279,16 +285,24 @@ public sealed class MeetingSession : IAsyncDisposable
             var due = clock.ElapsedMilliseconds * MeetingAudio.SampleRate / 1000 - produced;
             while (due >= MeetingAudio.FrameSamples)
             {
-                await ProcessFrameAsync(_mixer.Pull(MeetingAudio.FrameSamples));
+                var energies = new double[2];
+                await ProcessFrameAsync(_mixer.Pull(MeetingAudio.FrameSamples, energies), energies);
                 produced += MeetingAudio.FrameSamples;
                 due -= MeetingAudio.FrameSamples;
             }
         }
     }
 
-    /// <summary>处理一块（测试里直接调，不用等真实时间）。</summary>
-    public async Task ProcessFrameAsync(short[] frame)
+    /// <summary>处理一块（测试里直接调，不用等真实时间）。energies：这一块里麦克风、电脑声音各自的能量。</summary>
+    public async Task ProcessFrameAsync(short[] frame, double[]? energies = null)
     {
+        if (energies is { Length: >= 2 })
+        {
+            lock (_gate)
+            {
+                _energy.Add((ElapsedMs, energies[Mic], energies[System]));
+            }
+        }
         _wav?.Write(frame);
         _post(new { type = "meeting.level", level = Math.Round(MeetingAudio.Level(frame), 3), elapsedMs = ElapsedMs });
         var asr = _asr;
@@ -427,12 +441,16 @@ public sealed class MeetingSession : IAsyncDisposable
                     break;
                 }
                 var seg = new MeetingSegment { Begin = _segmentOffsetMs + e.Begin, End = _segmentOffsetMs + Math.Max(e.End, e.Begin), Text = text };
+                // 模型分得出说话人就用模型的；分不出时按两路声音谁更响：麦克风 = 我，电脑声音 = 线上会议的对方
+                seg.Speaker = e.Speaker >= 0 ? $"s{e.Speaker}" : Attribute(seg.Begin, seg.End);
+                int index;
                 lock (_gate)
                 {
                     Record.Segments.Add(seg);
+                    index = Record.Segments.Count - 1;
                 }
                 Persist();
-                _post(new { type = "meeting.segment", segment = seg });
+                _post(new { type = "meeting.segment", segment = seg, index });
                 break;
             }
             case "error":
@@ -440,6 +458,78 @@ public sealed class MeetingSession : IAsyncDisposable
                 _ = DropTranscriberAsync(e.Kind.Length > 0 ? e.Kind : "asr_failed", e.Message);
                 break;
         }
+    }
+
+    /// <summary>这段时间里哪一路明显更响（两路都开着才判断；差不多响就不标，免得标错）。</summary>
+    public string Attribute(long begin, long end)
+    {
+        if (Record is not { Mic: true, System: true })
+        {
+            return "";
+        }
+        double mic = 0, sys = 0;
+        lock (_gate)
+        {
+            foreach (var (ms, m, sy) in _energy)
+            {
+                if (ms >= begin && ms <= Math.Max(end, begin + MeetingAudio.FrameMillis))
+                {
+                    mic += m;
+                    sys += sy;
+                }
+            }
+        }
+        const double Ratio = 2.0;
+        if (mic <= 0 && sys <= 0)
+        {
+            return "";
+        }
+        return mic > sys * Ratio ? "me" : sys > mic * Ratio ? "remote" : "";
+    }
+
+    /// <summary>已定稿的句子（拷一份，边录边读不会撞上新加的句子）</summary>
+    public List<MeetingSegment> SegmentsCopy()
+    {
+        lock (_gate)
+        {
+            return Record?.Segments.Select(x => new MeetingSegment
+            {
+                Begin = x.Begin, End = x.End, Text = x.Text, Speaker = x.Speaker,
+                Translations = new Dictionary<string, string>(x.Translations),
+            }).ToList() ?? new();
+        }
+    }
+
+    /// <summary>正在录的这场里第 index 句：原文和已有的这种译文（没有为 null）；越界返回 null</summary>
+    public (string Text, string? Cached)? Segment(int index, string language)
+    {
+        lock (_gate)
+        {
+            if (Record is null || index < 0 || index >= Record.Segments.Count)
+            {
+                return null;
+            }
+            var seg = Record.Segments[index];
+            return (seg.Text, seg.Translations.TryGetValue(language, out var t) ? t : null);
+        }
+    }
+
+    /// <summary>存一句的译文（实时翻译）；序号越界就忽略</summary>
+    public void SetTranslation(int index, string language, string text)
+    {
+        if (Record is null)
+        {
+            return;
+        }
+        lock (_gate)
+        {
+            if (index < 0 || index >= Record.Segments.Count)
+            {
+                return;
+            }
+            Record.Segments[index].Translations[language] = text;
+        }
+        Persist();
     }
 
     private void Persist()
@@ -480,6 +570,7 @@ public sealed class MeetingSession : IAsyncDisposable
             elapsedMs = ElapsedMs,
             language = r?.Language,
             mic = r?.Mic ?? false,
+            template = r?.Template ?? "general",
             system = r?.System ?? false,
             notes = r?.Notes ?? "",
             segments,

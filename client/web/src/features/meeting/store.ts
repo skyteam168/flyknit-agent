@@ -8,10 +8,31 @@ import { bridge } from '../../bridge'
 import { i18n } from '../../i18n'
 import { newConversation, openConversation, registerFeature, send, state, toast } from '../../store'
 import type { HostEvent } from '../../types'
-import type { MeetingSegment, MeetingState, MeetingSummary } from './types'
+import type { MeetingDetail, MeetingSegment, MeetingState, MeetingSummary } from './types'
 
 /** 转写字数太少就不交给 AI（千问那种「录音信息不足」：省一次调用，直接告诉员工） */
 export const MIN_CHARS = 20
+
+/** 纪要模板（和宿主 Core/Meetings/MeetingTemplates.cs 一致） */
+export const TEMPLATES = ['general', 'production', 'quality', 'customer', 'training', 'interview'] as const
+
+/** 实时翻译能选的语言（和 Core/Agent/Languages.TranslateTargets 的代码一致） */
+export const TRANSLATE_TARGETS = ['zh-CN', 'vi', 'en', 'ja', 'ko', 'th', 'id', 'km'] as const
+
+function readPref(key: string, fallback: string) {
+  try {
+    return localStorage.getItem(key) ?? fallback
+  } catch {
+    return fallback
+  }
+}
+function writePref(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value)
+  } catch {
+    /* 存不了就算了：只是记住上次的选择 */
+  }
+}
 
 export const meeting = reactive({
   loaded: false,
@@ -31,6 +52,14 @@ export const meeting = reactive({
   busy: '' as '' | 'start' | 'pause' | 'resume' | 'stop' | 'summary',
   history: [] as MeetingSummary[],
   error: '',
+  /** 新录音用的纪要模板（记住上次选的） */
+  template: readPref('flyknit.meeting.template', 'general'),
+  /** 实时翻译成哪种语言；空 = 不翻译 */
+  translateTo: readPref('flyknit.meeting.translateTo', ''),
+  /** 开会提醒（宿主存设置） */
+  reminder: false,
+  /** 右侧「会议」面板正在看的那场 */
+  detail: null as MeetingDetail | null,
 })
 
 function apply(s: MeetingState | null | undefined) {
@@ -58,6 +87,7 @@ export async function loadMeetingStatus() {
     meeting.leftSeconds = s.leftSeconds
     meeting.hasMic = s.mic
     meeting.hasSystem = s.system
+    meeting.reminder = !!s.reminder
     apply(s.state)
   } catch {
     meeting.supported = false
@@ -81,11 +111,128 @@ function fail(r: { ok: false; message: string }) {
   toast(r.message)
 }
 
+export function setMeetingTemplate(key: string) {
+  meeting.template = key
+  writePref('flyknit.meeting.template', key)
+}
+
+export async function setMeetingReminder(on: boolean) {
+  meeting.reminder = on
+  const r = await bridge.meetingReminder(on).catch(() => null)
+  if (r) meeting.reminder = r.on
+}
+
+// ---------- 实时翻译 ----------
+
+/** 排队翻译（一句一句来，宿主同时最多翻两句）；key = 场次:序号:语言 */
+const queue: { id: string; index: number; target: string; list: MeetingSegment[] }[] = []
+const queued = new Set<string>()
+let draining = false
+
+function enqueue(id: string, index: number, target: string, list: MeetingSegment[]) {
+  const seg = list[index]
+  const key = `${id}:${index}:${target}`
+  if (!seg || seg.translations?.[target] !== undefined || queued.has(key)) return
+  queued.add(key)
+  queue.push({ id, index, target, list })
+  void drain()
+}
+
+async function drain() {
+  if (draining) return
+  draining = true
+  try {
+    while (queue.length) {
+      const job = queue.shift()!
+      // 员工已经换了语言 / 关了翻译：这一句不用翻了
+      if (job.target !== meeting.translateTo) {
+        queued.delete(`${job.id}:${job.index}:${job.target}`)
+        continue
+      }
+      const r = await bridge.meetingTranslate(job.id, job.index, job.target).catch(() => null)
+      queued.delete(`${job.id}:${job.index}:${job.target}`)
+      if (r?.ok) {
+        const seg = job.list[job.index]
+        if (seg) seg.translations = { ...(seg.translations ?? {}), [job.target]: r.text }
+      } else if (r && !r.ok && r.kind !== 'not_found') {
+        // 翻译失败不打断录音；提示一次，清空队列
+        toast(r.message)
+        queue.length = 0
+        queued.clear()
+        break
+      }
+    }
+  } finally {
+    draining = false
+  }
+}
+
+/** 选了翻译语言：录音中的、面板里的都补翻 */
+export function setTranslateTo(target: string) {
+  meeting.translateTo = target
+  writePref('flyknit.meeting.translateTo', target)
+  if (!target) return
+  if (meeting.live?.id) meeting.segments.forEach((_, i) => enqueue(meeting.live!.id!, i, target, meeting.segments))
+  if (meeting.detail && !meeting.detail.live) meeting.detail.segments.forEach((_, i) => enqueue(meeting.detail!.id, i, target, meeting.detail!.segments))
+}
+
+// ---------- 右侧「会议」面板 ----------
+
+/** 和某个对话关联的那场录音纪要（结束后自动开的纪要任务） */
+export function meetingOf(conversationId: string | null | undefined) {
+  return conversationId ? meeting.history.find((m) => m.conversationId === conversationId) ?? null : null
+}
+
+export async function loadMeetingDetail(id: string) {
+  if (meeting.detail?.id === id) return meeting.detail
+  const r = await bridge.meetingGet(id).catch(() => null)
+  if (!r?.ok) return null
+  const { ok: _ok, ...detail } = r
+  meeting.detail = detail as MeetingDetail
+  if (meeting.translateTo) setTranslateTo(meeting.translateTo)
+  return meeting.detail
+}
+
+/**
+ * 换个模板重新整理：宿主重写转写稿开头的要求，再把它发进这个纪要任务。
+ * 需要当前打开的正是这场的纪要任务。
+ */
+export async function retemplateMeeting(template: string) {
+  const d = meeting.detail
+  if (!d || !d.conversationId || state.currentId !== d.conversationId) return
+  const t = i18n.global.t
+  const r = await bridge.meetingRetemplate(d.id, template).catch((e) => ({ ok: false as const, kind: 'error', message: String(e) }))
+  if (!r.ok) return fail(r)
+  d.template = template
+  state.pending = [
+    { fileName: t('ui.meeting.transcriptName', { title: r.title }) + '.txt', localPath: r.transcriptPath, mime: 'text/plain', size: r.chars * 3, pasted: true },
+  ]
+  await send(t('ui.meeting.retemplatePrompt', { name: t(`ui.meeting.templates.${template}`) }), { noSplit: true, checked: true })
+}
+
+/** 纪要任务打开时，右边自动出「会议」面板 */
+function showPanel() {
+  state.rightClosed = false
+  state.rightTab = 'meeting'
+}
+
+/** 全局快捷键：没在录 → 打开录音纪要页；在录 → 暂停 / 继续 */
+async function onHotkey() {
+  if (!meeting.loaded) await loadMeetingStatus()
+  const live = meeting.live
+  if (live?.status === 'recording') await pauseMeeting()
+  else if (live?.status === 'paused') await resumeMeeting()
+  else {
+    openMeeting()
+    if (meeting.loaded && !meeting.enabled) toast(i18n.global.t(meeting.supported ? 'ui.meeting.disabled' : 'ui.meeting.unsupported'))
+  }
+}
+
 export async function startMeeting(language: string, mic: boolean, system: boolean) {
   meeting.busy = 'start'
   meeting.error = ''
   try {
-    const r = await bridge.meetingStart(language, mic, system)
+    const r = await bridge.meetingStart(language, mic, system, meeting.template)
     if (!r.ok) return fail(r)
     meeting.segments = []
     meeting.partial = ''
@@ -167,7 +314,9 @@ export async function finishMeeting(notes: string) {
     const ok = await send(t('ui.meeting.summaryPrompt', { title: r.title }), { noSplit: true, checked: true })
     if (ok && state.currentId) {
       await bridge.meetingLink(r.id, state.currentId).catch(() => {})
-      void loadMeetingHistory()
+      await loadMeetingHistory()
+      meeting.detail = null
+      showPanel()
     }
   } catch (e) {
     toast(String(e))
@@ -180,6 +329,7 @@ export async function finishMeeting(notes: string) {
 export async function openMeetingSummary(m: MeetingSummary) {
   if (m.conversationId && state.conversations.some((c) => c.id === m.conversationId && !c.deletedAt)) {
     await openConversation(m.conversationId)
+    showPanel()
     return
   }
   const t = i18n.global.t
@@ -194,7 +344,9 @@ export async function openMeetingSummary(m: MeetingSummary) {
   const ok = await send(t('ui.meeting.summaryPrompt', { title: m.title }), { noSplit: true, checked: true })
   if (ok && state.currentId) {
     await bridge.meetingLink(m.id, state.currentId).catch(() => {})
-    void loadMeetingHistory()
+    await loadMeetingHistory()
+    meeting.detail = null
+    showPanel()
   }
 }
 
@@ -207,9 +359,18 @@ registerFeature({
       case 'meeting.state':
         apply(ev.state as MeetingState)
         break
-      case 'meeting.segment':
-        meeting.segments.push(ev.segment as MeetingSegment)
+      case 'meeting.segment': {
+        const index = typeof ev.index === 'number' ? ev.index : meeting.segments.length
+        meeting.segments[index] = ev.segment as MeetingSegment
         meeting.partial = ''
+        if (meeting.translateTo && meeting.live?.id) enqueue(meeting.live.id, index, meeting.translateTo, meeting.segments)
+        break
+      }
+      case 'meeting.hotkey':
+        void onHotkey()
+        break
+      case 'meeting.open':
+        openMeeting()
         break
       case 'meeting.partial':
         meeting.partial = String(ev.text ?? '')
@@ -229,5 +390,7 @@ registerFeature({
   },
 })
 
-// 启动时问一次：决定侧栏有没有「录音纪要」，以及上次没结束的那场（程序重开后）还在不在录
+// 启动时问一次：决定侧栏有没有「录音纪要」，以及上次没结束的那场（程序重开后）还在不在录；
+// 历史也读一下（本机文件，很快），打开纪要任务时右边才认得出是哪场
 void loadMeetingStatus()
+void loadMeetingHistory()
