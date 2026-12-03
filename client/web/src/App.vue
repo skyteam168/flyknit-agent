@@ -5,6 +5,8 @@ import { FilePlus2 } from '@lucide/vue'
 import Sidebar from './components/Sidebar.vue'
 import TopBar from './components/TopBar.vue'
 import Home from './components/Home.vue'
+import SearchPalette from './features/search/SearchPalette.vue'
+import { openSearch, searchUi } from './features/search/store'
 import SkillsPage from './components/SkillsPage.vue'
 import ConnectorsPage from './components/ConnectorsPage.vue'
 import MemoryDialog from './components/MemoryDialog.vue'
@@ -206,6 +208,7 @@ function wireShortcuts() {
   registerShortcut('font.increase', () => stepFontScale(1))
   registerShortcut('font.decrease', () => stepFontScale(-1))
   registerShortcut('font.reset', () => void setFontScale(1))
+  registerShortcut('search.open', openSearch)
   registerShortcut('settings.open', () => (state.settingsOpen = true))
   registerShortcut('skills.open', openSkills)
   registerShortcut('memory.open', () => (state.memoryOpen = true))
@@ -428,6 +431,8 @@ onBeforeUnmount(() => {
     <ChangesDialog v-if="state.changesView" />
     <TraceDialog v-if="state.trace" />
     <SettingsDialog v-if="state.settingsOpen" />
+    <!-- 搜索面板（features/search，Ctrl+K） -->
+    <SearchPalette v-if="searchUi.open" />
     <NoticePopup />
     <ShareLayer />
     <MemoryDialog v-if="state.memoryOpen" />

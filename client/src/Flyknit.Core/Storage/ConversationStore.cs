@@ -581,6 +581,68 @@ public sealed class ConversationStore : Experts.Delegation.ISubtaskStore
         return list;
     }
 
+    /// <summary>
+    /// 搜索面板（Ctrl+K）用：按标题和内容找，内容命中的带上命中那段话（前后各留一点）。
+    /// 标题命中的排在前面，同一档按更新时间倒序；回收站里的不出现。
+    /// </summary>
+    public IReadOnlyList<ConversationHit> Search(string query, int limit = 30)
+    {
+        var q = (query ?? "").Trim();
+        if (q.Length == 0)
+        {
+            return Array.Empty<ConversationHit>();
+        }
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = $"""
+            {SelectConversation}
+            WHERE c.deleted_at IS NULL AND (c.title LIKE $q ESCAPE '\' OR EXISTS (
+                SELECT 1 FROM messages s WHERE s.conversation_id = c.id AND s.role IN ('user','assistant')
+                AND s.content LIKE $q ESCAPE '\'))
+            GROUP BY c.id
+            ORDER BY (c.title LIKE $q ESCAPE '\') DESC, c.updated_at DESC LIMIT $limit
+            """;
+        cmd.Parameters.AddWithValue("$q", "%" + EscapeLike(q) + "%");
+        cmd.Parameters.AddWithValue("$limit", Math.Clamp(limit, 1, 100));
+        var found = new List<Conversation>();
+        using (var r = cmd.ExecuteReader())
+        {
+            while (r.Read())
+            {
+                found.Add(ReadConversation(r));
+            }
+        }
+        var hits = new List<ConversationHit>(found.Count);
+        using var snip = c.CreateCommand();
+        snip.CommandText = """
+            SELECT content FROM messages WHERE conversation_id = $id AND role IN ('user','assistant')
+            AND content LIKE $q ESCAPE '\' ORDER BY rowid DESC LIMIT 1
+            """;
+        var idParam = snip.Parameters.Add("$id", SqliteType.Text);
+        snip.Parameters.AddWithValue("$q", "%" + EscapeLike(q) + "%");
+        foreach (var conv in found)
+        {
+            idParam.Value = conv.Id;
+            var content = snip.ExecuteScalar() as string;
+            hits.Add(new ConversationHit(conv, content is null ? "" : Snippet(content, q)));
+        }
+        return hits;
+    }
+
+    /// <summary>命中那段话：前面留 24 个字、后面留 60 个字，换行压成空格。</summary>
+    public static string Snippet(string content, string query, int before = 24, int after = 60)
+    {
+        var text = System.Text.RegularExpressions.Regex.Replace(content, @"\s+", " ").Trim();
+        var at = text.IndexOf(query, StringComparison.OrdinalIgnoreCase);
+        if (at < 0)
+        {
+            return text.Length <= before + after ? text : text[..(before + after)] + "…";
+        }
+        var start = Math.Max(0, at - before);
+        var end = Math.Min(text.Length, at + query.Length + after);
+        return (start > 0 ? "…" : "") + text[start..end] + (end < text.Length ? "…" : "");
+    }
+
     /// <summary>侧栏手动排序：按给出的顺序写位置（0、1、2…）。不在列表里的不动。</summary>
     public void Reorder(IReadOnlyList<string> ids)
     {
@@ -1290,3 +1352,6 @@ public sealed class ConversationStore : Experts.Delegation.ISubtaskStore
         return s.Length > max ? s[..max] : s;
     }
 }
+
+/// <summary>搜索结果：会话 + 内容命中的那段话（只是标题命中时为空）。</summary>
+public sealed record ConversationHit(Conversation Conversation, string Snippet);

@@ -499,7 +499,8 @@ public sealed partial class AgentHost : IDisposable
         Shares = new Flyknit.Core.Sharing.ShareFeature(Server, Store);
         BridgeModules = new Flyknit.Core.Hosting.BridgeModuleRegistry().Register(Teams).Register(Notices).Register(Code).Register(UserTerminals).Register(Projects).Register(SourceControl).Register(Lsp).Register(TrustedFolders).Register(Migration)
             .Register(Shares).Register(new Flyknit.Core.Dlp.DlpFeature(Server.SendShareAsync))
-            .Register(new Flyknit.Core.Speech.ReadAloudFeature(Server));
+            .Register(new Flyknit.Core.Speech.ReadAloudFeature(Server))
+            .Register(new Flyknit.Core.Search.SearchFeature(() => Store));
         _configTimer = new Timer(_ => _ = RefreshConfigAsync(), null, Timeout.Infinite, Timeout.Infinite);
     }
 

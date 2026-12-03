@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { openSearch as openSearchUi } from '../features/search/store'
 import UserMenu from '../features/usermenu/UserMenu.vue'
 import { openProjects } from '../features/projects/store'
 import { share, unseenCount } from '../features/share/store'
@@ -506,14 +507,18 @@ onBeforeUnmount(() => {
   clearTimeout(moreTimer)
 })
 const userMenuOpen = ref(false)
+const searchKeys = computed(() => state.shortcuts.find((s) => s.id === 'search.open')?.binding || 'Ctrl+K')
+function openSearchPalette() {
+  openSearchUi()
+  emit('navigate')
+}
 </script>
 
 <template>
   <aside class="sidebar">
     <header class="brand">
-      <KnitMark :size="28" />
-      <strong>{{ t('app.short') }}</strong>
-      <span class="ver">v{{ state.app?.version }}</span>
+      <KnitMark :size="24" />
+      <strong :title="`v${state.app?.version ?? ''}`">{{ t('app.short') }}</strong>
       <span
         class="conn"
         :class="{ off: !state.app?.connected }"
@@ -523,9 +528,15 @@ const userMenuOpen = ref(false)
 
     <template v-if="!state.showTrash">
       <button class="new-task" type="button" :class="{ on: state.currentId === null && state.view === 'chat' && !draftMode.expertId }" @click="startNew">
-        <Plus :size="18" />
+        <Plus :size="16" />
         <span>{{ t('sidebar.newChat') }}</span>
         <kbd>Ctrl N</kbd>
+      </button>
+      <!-- 搜索（参照 Claude 桌面端）：点了弹出搜索面板，也可以按 Ctrl+K -->
+      <button class="new-task search-row" type="button" @click="openSearchPalette">
+        <Search :size="16" />
+        <span>{{ t('ui.search.title') }}</span>
+        <kbd>{{ searchKeys }}</kbd>
       </button>
 
       <nav class="nav">
@@ -533,14 +544,14 @@ const userMenuOpen = ref(false)
           <!-- 带「+」的（项目）：悬停时右边一个「+」直接新建 -->
           <div v-if="navItems[id].add" class="nav-row" :class="{ on: navItems[id].on }">
             <button type="button" :class="{ on: navItems[id].on }" @click="runNav(id)">
-              <component :is="navItems[id].icon" :size="17" /> {{ navItems[id].label }}
+              <component :is="navItems[id].icon" :size="16" /> {{ navItems[id].label }}
             </button>
             <button type="button" class="nav-add" :title="navItems[id].add!.title" :aria-label="navItems[id].add!.title" @click="(navItems[id].add!.run(), emit('navigate'))">
               <Plus :size="15" />
             </button>
           </div>
           <button v-else type="button" :class="{ on: navItems[id].on }" @click="runNav(id)">
-            <component :is="navItems[id].icon" :size="17" /> {{ navItems[id].label }}
+            <component :is="navItems[id].icon" :size="16" /> {{ navItems[id].label }}
             <span v-if="navItems[id].badge" class="nav-badge" :class="{ warn: navItems[id].badge!.warn }">{{ navItems[id].badge!.text }}</span>
           </button>
         </template>
@@ -555,7 +566,7 @@ const userMenuOpen = ref(false)
           @mouseleave="hideMoreSoon"
           @click="toggleMore"
         >
-          <LayoutGrid :size="17" /> {{ t('ui.nav.more') }}
+          <LayoutGrid :size="16" /> {{ t('ui.nav.more') }}
           <ChevronRight :size="15" class="end" />
         </button>
       </nav>
@@ -700,9 +711,9 @@ const userMenuOpen = ref(false)
                   @keydown.esc.prevent="editingId = null"
                   @blur="commitRename(c)"
                 />
-                <span v-else class="title">{{ c.title || t('sidebar.untitled') }}</span>
+                <span v-else class="title" :title="`${c.title || t('sidebar.untitled')} · ${ago(c.updatedAt)}`">{{ c.title || t('sidebar.untitled') }}</span>
                 <Pin v-if="c.pinned && editingId !== c.id" :size="12" class="pin-mark" />
-                <span v-if="editingId !== c.id" class="time">
+                <span v-if="editingId !== c.id" class="time" :class="{ quiet: runStatus(c.id) !== 'waiting' && !isQueued(c.id) }">
                   {{ runStatus(c.id) === 'waiting' ? t('ui.status.waiting') : isQueued(c.id) ? t('ui.router.queued') : ago(c.updatedAt) }}
                 </span>
                 <button type="button" class="more" :aria-label="t('menu.rename')" @click.stop="openMenu(c, $event)">
@@ -757,9 +768,9 @@ const userMenuOpen = ref(false)
               @keydown.esc.prevent="editingId = null"
               @blur="commitRename(c)"
             />
-            <span v-else class="title">{{ c.title || t('sidebar.untitled') }}</span>
+            <span v-else class="title" :title="`${c.title || t('sidebar.untitled')} · ${ago(c.updatedAt)}`">{{ c.title || t('sidebar.untitled') }}</span>
             <Pin v-if="c.pinned && editingId !== c.id" :size="12" class="pin-mark" />
-            <span v-if="editingId !== c.id" class="time">
+            <span v-if="editingId !== c.id" class="time" :class="{ quiet: runStatus(c.id) !== 'waiting' && !isQueued(c.id) }">
               {{ runStatus(c.id) === 'waiting' ? t('ui.status.waiting') : isQueued(c.id) ? t('ui.router.queued') : ago(c.updatedAt) }}
             </span>
             <button type="button" class="more" :aria-label="t('menu.rename')" @click.stop="openMenu(c, $event)">
@@ -818,7 +829,7 @@ const userMenuOpen = ref(false)
         @mouseleave="hideMoreSoon"
       >
         <button v-for="id in moreNav" :key="id" role="menuitem" type="button" :class="{ on: navItems[id].on }" @click="moreAction(() => runNav(id))">
-          <component :is="navItems[id].icon" :size="17" /> {{ navItems[id].label }}
+          <component :is="navItems[id].icon" :size="16" /> {{ navItems[id].label }}
           <span v-if="navItems[id].badge" class="nav-badge" :class="{ warn: navItems[id].badge!.warn }">{{ navItems[id].badge!.text }}</span>
         </button>
         <p v-if="!moreNav.length" class="more-empty">{{ t('ui.navMenu.moreEmpty') }}</p>
@@ -881,20 +892,16 @@ const userMenuOpen = ref(false)
 .brand {
   display: flex;
   align-items: center;
-  gap: 9px;
-  height: 56px;
-  padding: 0 16px;
+  gap: 8px;
+  height: 52px;
+  padding: 0 18px;
   app-region: drag;
   -webkit-app-region: drag;
 }
 .brand strong {
-  font-size: var(--t-lg);
-  font-weight: 600;
+  font-size: calc(15.5px * var(--font-scale));
+  font-weight: 650;
   letter-spacing: -0.01em;
-}
-.ver {
-  font-size: calc(11px * var(--font-scale));
-  color: var(--ink-faint);
 }
 .conn {
   width: 8px;
@@ -912,13 +919,15 @@ const userMenuOpen = ref(false)
   display: flex;
   align-items: center;
   gap: 2px;
-  margin: 16px 12px 4px 24px;
+  margin: 14px 10px 2px 22px;
 }
+/* 分组标题（参照 Claude / WorkBuddy）：小一号、淡一点，和菜单项拉开层级 */
 .ws-head h3 {
   flex: 1;
   margin: 0;
-  font-size: var(--t-sm);
+  font-size: var(--t-xs);
   font-weight: 500;
+  letter-spacing: 0.02em;
   color: var(--ink-faint);
 }
 .head-btn {
@@ -992,10 +1001,11 @@ const userMenuOpen = ref(false)
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 0 12px 4px;
-  height: 42px;
+  margin: 0 10px 2px;
+  height: 36px;
   padding: 0 12px;
-  border-radius: 10px;
+  border-radius: 8px;
+  font-size: calc(13.5px * var(--font-scale));
   font-weight: 500;
   color: var(--ink);
 }
@@ -1003,8 +1013,19 @@ const userMenuOpen = ref(false)
 .new-task.on {
   background: color-mix(in srgb, var(--ink) 7%, transparent);
 }
+/* 快捷键提示悬停时才出现（各家都不常驻显示）；搜索那一行常驻（Claude 的做法，提醒有 Ctrl+K） */
+.new-task:hover kbd,
+.new-task:focus-visible kbd,
+.new-task.search-row kbd {
+  opacity: 1;
+}
+.search-row {
+  font-weight: 400;
+}
 .new-task kbd {
   margin-left: auto;
+  opacity: 0;
+  transition: opacity 120ms;
   font-family: inherit;
   font-size: calc(11px * var(--font-scale));
   color: var(--ink-faint);
@@ -1013,17 +1034,23 @@ const userMenuOpen = ref(false)
   display: flex;
   flex-direction: column;
   /* 菜单之间留一点缝：鼠标经过的和选中的背景不会连成一片 */
-  gap: 2px;
-  padding: 0 12px;
+  gap: 1px;
+  padding: 0 10px;
 }
+/* 菜单项（参照千问 / WorkBuddy / Claude 桌面端）：13.5px 常规字重、34px 行高、16px 图标，选中才加粗 */
 .nav button {
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 38px;
+  height: 34px;
   padding: 0 12px;
-  border-radius: 10px;
-  color: var(--ink-soft);
+  border-radius: 8px;
+  font-size: calc(13.5px * var(--font-scale));
+  /* 菜单文字默认就是主文字色（深色主题是白色），和千问 / WorkBuddy / Claude 一致；灰色只留给分组标题、时间这类次要信息 */
+  color: var(--ink);
+}
+.nav button svg {
+  flex: none;
 }
 .more-nav .end {
   margin-left: auto;
@@ -1057,12 +1084,12 @@ const userMenuOpen = ref(false)
 }
 .nav .nav-add {
   position: absolute;
-  top: 5px;
+  top: 4px;
   right: 6px;
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   padding: 0;
   border-radius: 7px;
   opacity: 0;
@@ -1077,7 +1104,7 @@ const userMenuOpen = ref(false)
 .list {
   flex: 1;
   overflow-y: auto;
-  padding: 0 12px 12px;
+  padding: 0 10px 12px;
 }
 .empty {
   margin: 12px;
@@ -1096,10 +1123,10 @@ const userMenuOpen = ref(false)
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 36px;
+  height: 32px;
   padding: 0 6px 0 6px;
-  border-radius: 9px;
-  color: var(--ink-soft);
+  border-radius: 8px;
+  color: var(--ink);
   font-size: var(--t-sm);
   cursor: pointer;
   user-select: none;
@@ -1189,12 +1216,12 @@ const userMenuOpen = ref(false)
   position: relative;
   display: flex;
   align-items: center;
-  gap: 10px;
-  height: 40px;
-  padding: 0 8px 0 12px;
-  border-radius: 10px;
+  gap: 9px;
+  height: 32px;
+  padding: 0 6px 0 12px;
+  border-radius: 8px;
   cursor: pointer;
-  color: var(--ink-soft);
+  color: var(--ink);
   font-size: var(--t-sm);
 }
 .item:hover,
@@ -1212,6 +1239,13 @@ const userMenuOpen = ref(false)
   display: grid;
   place-items: center;
   color: var(--ink-faint);
+  opacity: 0.7;
+}
+/* 在跑、排队、等你确认的才醒目；普通任务的类型图标淡一点，不抢标题 */
+.status.running,
+.status.waiting,
+.status.queued {
+  opacity: 1;
 }
 .status.running {
   color: var(--indigo);
@@ -1251,6 +1285,10 @@ const userMenuOpen = ref(false)
 }
 .item:hover .time,
 .item.menuOpen .time {
+  display: none;
+}
+/* 「几分钟前」默认不常驻（参照 Claude / 千问：列表只看标题，时间在悬停提示里）；「等你确认」「排队中」照常显示 */
+.time.quiet {
   display: none;
 }
 .item:hover .more,
@@ -1303,7 +1341,7 @@ const userMenuOpen = ref(false)
 }
 .user-wrap {
   position: relative;
-  margin: 8px 12px 12px;
+  margin: 8px 10px 10px;
 }
 .user-bell {
   position: absolute;
@@ -1339,8 +1377,8 @@ const userMenuOpen = ref(false)
   flex: none;
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: 30px;
+  height: 30px;
   border-radius: 50%;
   background: var(--indigo);
   color: #fff;
