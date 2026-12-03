@@ -59,6 +59,9 @@ public sealed partial class AgentHost : IDisposable
     public FlyknitServerClient Server { get; }
     public ConversationStore Store { get; }
 
+    /// <summary>录音纪要（Core/Meetings）：退出前看看是不是还在录</summary>
+    public Flyknit.Core.Meetings.MeetingFeature? Meetings { get; private set; }
+
     /// <summary>任务账本：每件事从哪来、按什么授权、跑了几轮、用了多少 token（docs/c1-unified-tasks.md）。</summary>
     public Flyknit.Core.Tasks.TaskLedger Ledger { get; }
     public MemoryStore Memory { get; }
@@ -500,7 +503,14 @@ public sealed partial class AgentHost : IDisposable
         BridgeModules = new Flyknit.Core.Hosting.BridgeModuleRegistry().Register(Teams).Register(Notices).Register(Code).Register(UserTerminals).Register(Projects).Register(SourceControl).Register(Lsp).Register(TrustedFolders).Register(Migration)
             .Register(Shares).Register(new Flyknit.Core.Dlp.DlpFeature(Server.SendShareAsync))
             .Register(new Flyknit.Core.Speech.ReadAloudFeature(Server))
-            .Register(new Flyknit.Core.Search.SearchFeature(() => Store));
+            .Register(new Flyknit.Core.Search.SearchFeature(() => Store))
+            .Register(Meetings = new Flyknit.Core.Meetings.MeetingFeature(
+                new Flyknit.Core.Meetings.MeetingStore(AppPaths.Meetings),
+                Audio.MicAudioSource.TryCreate,
+                Audio.LoopbackAudioSource.TryCreate,
+                () => new Flyknit.Core.Meetings.ServerRealtimeTranscriber(ct => Server.ConnectRealtimeSpeechAsync(ct)),
+                ct => Server.GetMeetingStatusAsync(ct),
+                evt => Events?.Post(evt)));
         _configTimer = new Timer(_ => _ = RefreshConfigAsync(), null, Timeout.Infinite, Timeout.Infinite);
     }
 
@@ -1940,6 +1950,14 @@ public sealed partial class AgentHost : IDisposable
         {
         }
         UserTerminals.Dispose();
+        // 正在录的会议：停掉麦克风和系统声音、把录音文件的长度写好（转写稿和笔记已经随时存了）
+        try
+        {
+            Meetings?.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(5));
+        }
+        catch (Exception)
+        {
+        }
         _watchCts.Cancel();
         foreach (var cts in _runs.Values)
         {

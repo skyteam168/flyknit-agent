@@ -17,6 +17,8 @@ public static class AppPaths
 
     /// <summary>资料库：上传和截图的副本（files）、缩略图（thumbs）。索引在 history.db。</summary>
     public static string Library => Path.Combine(Root, "library");
+    /// <summary>录音纪要：录音、转写稿、笔记（只在这台电脑上）</summary>
+    public static string Meetings => Path.Combine(Root, "meetings");
     public static string Skills => Path.Combine(Root, "skills");
     public static string OrgSkills => Path.Combine(Root, "skills", "org");
     public static string LearnedSkills => Path.Combine(Root, "skills", "learned");
