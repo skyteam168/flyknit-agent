@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { openSearch as openSearchUi } from '../features/search/store'
+import { meeting, openMeeting } from '../features/meeting/store'
 import UserMenu from '../features/usermenu/UserMenu.vue'
 import { openProjects } from '../features/projects/store'
 import { share, unseenCount } from '../features/share/store'
@@ -36,6 +37,7 @@ import {
   Puzzle,
   RotateCcw,
   Search,
+  AudioLines,
   SlidersHorizontal,
   Trash2,
   Share2,
@@ -142,6 +144,15 @@ const navItems = computed<Record<NavId, NavItem>>(() => ({
   memory: { icon: Brain, label: t('ui.nav.memory'), on: false, run: () => (state.memoryOpen = true) },
   usage: { icon: ChartColumn, label: t('ui.nav.usage'), on: false, run: () => (state.usageOpen = true) },
   trash: { icon: Trash2, label: t('ui.nav.trash'), on: state.showTrash, run: () => void toggleTrash() },
+  // 录音纪要（features/meeting）：IT 没开就不显示；正在录时显示一个红点
+  meeting: {
+    icon: AudioLines,
+    label: t('ui.nav.meeting'),
+    on: state.view === 'meeting',
+    run: () => openMeeting(),
+    hidden: !meeting.enabled && !meeting.live,
+    badge: meeting.live ? { text: meeting.live.status === 'paused' ? '❚❚' : '●', warn: true } : null,
+  },
   // 分享对话（features/share）：IT 没开就不显示；分享给我的里没打开过的显示个数
   shares: {
     icon: Share2,

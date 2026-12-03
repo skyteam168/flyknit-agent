@@ -367,6 +367,36 @@ export function createMockHost(): HostTransport {
     { name: 'news-brief', description: '按关键词搜集行业资讯，整理成每日简报', version: '0.5.0', author: 'community', origin: 'https://github.com/acme/agent-skills', size: 8000, required: false, installed: false, updatable: false, category: '' },
     { name: '9f2c41ab7e03d5c8', description: '车间排产：按订单交期和机台产能排出一周生产计划', version: '1.0.0', author: '生产部', origin: '上传：schedule.zip', size: 22000, required: false, installed: false, updatable: false, category: '' },
   ]
+  // 录音纪要（features/meeting）：模拟环境里按定时器吐转写，看界面用
+  const meetingLines = [
+    '好，我们开始今天的生产例会。',
+    '先看上周的产量，A 车间完成了九十二%，比计划少了一点。',
+    '主要是三号线周二停了半天换模具。',
+    '这周的排产先按订单交期排，急单优先。',
+    '物料那边张经理周五前确认一下鞋面纱线的库存。',
+    '质检这周的不良率是一点八%，比上周下降了。',
+  ]
+  const meetingHistory: any[] = [
+    { id: '20261202-0930-a1b2c3', title: '12月2日 09:30', startedAt: new Date(Date.now() - 86400000).toISOString(), durationMs: 1_820_000, chars: 5320, conversationId: null, audioPath: 'C:\\Users\\nguyen\\AppData\\Roaming\\Flyknit\\meetings\\20261202-0930-a1b2c3\\audio.wav', transcriptPath: 'C:\\Users\\nguyen\\AppData\\Roaming\\Flyknit\\meetings\\20261202-0930-a1b2c3\\transcript.txt' },
+  ]
+  let meetingLive: any = null
+  let meetingTimer = 0
+  const meetingTick = () => {
+    if (!meetingLive || meetingLive.status !== 'recording') return
+    meetingLive.elapsedMs += 100
+    emit({ type: 'meeting.level', level: 0.15 + Math.random() * 0.35, elapsedMs: meetingLive.elapsedMs })
+    const n = meetingLive.segments.length
+    const phase = meetingLive.elapsedMs % 2600
+    if (n < meetingLines.length) {
+      const line = meetingLines[n]
+      if (phase === 1200) emit({ type: 'meeting.partial', text: line.slice(0, Math.ceil(line.length / 2)) })
+      if (phase === 0) {
+        const seg = { begin: meetingLive.elapsedMs - 2400, end: meetingLive.elapsedMs - 200, text: line }
+        meetingLive.segments.push(seg)
+        emit({ type: 'meeting.segment', segment: seg })
+      }
+    }
+  }
   const suiteItems = [
     { id: 'office-starter', name: '办公三件套', description: '报表、PDF、PPT 一次装好，日常文书够用', theme: 'indigo', icon: 'briefcase', skills: ['excel-report', 'pdf-toolkit', 'ppt-outline'] },
     { id: 'factory-floor', name: '车间管理', description: '质检周报、排产计划和数据清洗，给生产和品质岗', theme: 'emerald', icon: 'factory', skills: ['quality-weekly', '9f2c41ab7e03d5c8', 'data-clean'] },
@@ -2416,6 +2446,49 @@ const mockMigrationHistory: Record<string, unknown>[] = []
         await sleep(500)
         return libraryItems
       // 朗读：?tts=1 时模拟服务端配了朗读模型（返回静音音频）
+      case 'meeting.status':
+        return { supported: true, enabled: true, configured: true, dailyMinutes: 240, leftSeconds: 13200, mic: true, system: true, state: meetingLive }
+      case 'meeting.start': {
+        await sleep(500)
+        const now = new Date()
+        meetingLive = {
+          active: true, id: 'm' + now.getTime(), title: `${now.getMonth() + 1}月${now.getDate()}日 ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
+          status: 'recording', startedAt: now.toISOString(), elapsedMs: 0, language: p.language, mic: !!p.mic, system: !!p.system,
+          notes: '', segments: [], partial: '', asr: 'live', asrMessage: '',
+        }
+        clearInterval(meetingTimer)
+        meetingTimer = window.setInterval(meetingTick, 100)
+        return { ok: true, state: { ...meetingLive } }
+      }
+      case 'meeting.pause':
+        if (meetingLive) meetingLive.status = 'paused'
+        return { ok: true, state: { ...meetingLive } }
+      case 'meeting.resume':
+        if (meetingLive) meetingLive.status = 'recording'
+        return { ok: true, state: { ...meetingLive } }
+      case 'meeting.sources':
+        Object.assign(meetingLive, { mic: !!p.mic, system: !!p.system })
+        return { ok: true, state: { ...meetingLive } }
+      case 'meeting.notes':
+        if (meetingLive) meetingLive.notes = p.text
+        return { ok: true }
+      case 'meeting.stop': {
+        await sleep(600)
+        clearInterval(meetingTimer)
+        const m = meetingLive
+        meetingLive = null
+        const chars = m.segments.reduce((n: number, x: any) => n + x.text.length, 0)
+        const dir = `C:\\Users\\nguyen\\AppData\\Roaming\\Flyknit\\meetings\\${m.id}`
+        meetingHistory.unshift({ id: m.id, title: m.title, startedAt: m.startedAt, durationMs: m.elapsedMs, chars, conversationId: null, audioPath: dir + '\\audio.wav', transcriptPath: dir + '\\transcript.txt' })
+        return { ok: true, id: m.id, title: m.title, durationMs: m.elapsedMs, chars, segments: m.segments.length, transcriptPath: dir + '\\transcript.txt', audioPath: dir + '\\audio.wav' }
+      }
+      case 'meeting.list':
+        return meetingHistory
+      case 'meeting.link': {
+        const h = meetingHistory.find((x) => x.id === p.id)
+        if (h) h.conversationId = p.conversationId
+        return { ok: true }
+      }
       case 'search.conversations': {
         const q = String(p.query || '').toLowerCase()
         return [...conversations.values()]
