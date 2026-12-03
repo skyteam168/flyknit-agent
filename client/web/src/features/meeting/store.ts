@@ -210,6 +210,46 @@ export async function retemplateMeeting(template: string) {
   await send(t('ui.meeting.retemplatePrompt', { name: t(`ui.meeting.templates.${template}`) }), { noSplit: true, checked: true })
 }
 
+/**
+ * 会议面板编辑模式保存（标题、笔记、改过的纪要）。只传改了的字段；失败弹提示、返回 false。
+ * 标题改了，历史列表里那一项跟着改。
+ */
+export async function updateMeeting(fields: { title?: string; notes?: string; summary?: string }) {
+  const d = meeting.detail
+  if (!d) return false
+  const r = await bridge.meetingUpdate(d.id, fields).catch((e) => ({ ok: false as const, kind: 'error', message: String(e) }))
+  if (!r.ok) {
+    fail(r)
+    return false
+  }
+  d.title = r.title
+  d.notes = r.notes
+  d.summary = r.summary
+  const h = meeting.history.find((x) => x.id === d.id)
+  if (h) h.title = r.title
+  return true
+}
+
+/** 笔记加附件：员工选文件，宿主复制进这场的文件夹 */
+export async function attachToMeeting() {
+  const d = meeting.detail
+  if (!d) return
+  const picked = await bridge.pickFiles().catch(() => [])
+  const paths = (picked ?? []).map((f) => f.localPath).filter(Boolean)
+  if (!paths.length) return
+  const r = await bridge.meetingAttach(d.id, paths).catch((e) => ({ ok: false as const, kind: 'error', message: String(e) }))
+  if ('attachments' in r && r.attachments) d.attachments = r.attachments
+  if (!r.ok || r.errors?.length) toast(r.message)
+}
+
+export async function detachFromMeeting(name: string) {
+  const d = meeting.detail
+  if (!d) return
+  const r = await bridge.meetingDetach(d.id, name).catch((e) => ({ ok: false as const, kind: 'error', message: String(e) }))
+  if (!r.ok) return fail(r)
+  d.attachments = r.attachments
+}
+
 /** 纪要任务打开时，右边自动出「会议」面板 */
 function showPanel() {
   state.rightClosed = false

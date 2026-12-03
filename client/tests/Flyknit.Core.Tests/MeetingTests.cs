@@ -462,4 +462,108 @@ public sealed class MeetingTests : IDisposable
         Assert.Empty(new MeetingStore(_dir).List());
         Assert.Null(s.Record);
     }
+
+    // ---------- 会议面板编辑：标题、笔记、纪要、附件 ----------
+
+    [Fact]
+    public async Task FeatureEditsTitleNotesSummaryOnlyForGivenFields()
+    {
+        var store = new MeetingStore(_dir);
+        var r = store.Create(DateTimeOffset.Now, "zh-CN", true, false);
+        r.Title = "旧标题";
+        r.Notes = "旧笔记";
+        store.Save(r);
+        var feature = new MeetingFeature(store, () => null, () => null, () => new FakeAsr(),
+            _ => Task.FromResult<MeetingServerStatus?>(null), _ => { });
+
+        var u = Json(await feature.HandleAsync("meeting.update", Args(new { id = r.Id, title = "  周会 " + new string('长', 200), summary = "## 结论\n- 交期提前" }), CancellationToken.None));
+        Assert.True(u.GetProperty("ok").GetBoolean());
+        var saved = store.Load(r.Id)!;
+        Assert.StartsWith("周会 ", saved.Title);
+        Assert.Equal(100, saved.Title.Length);
+        Assert.Equal("旧笔记", saved.Notes); // 没传的不动
+        Assert.Equal("## 结论\n- 交期提前", saved.Summary);
+
+        await feature.HandleAsync("meeting.update", Args(new { id = r.Id, notes = "新笔记" }), CancellationToken.None);
+        Assert.Equal("新笔记", store.Load(r.Id)!.Notes);
+        Assert.Equal("## 结论\n- 交期提前", store.Load(r.Id)!.Summary);
+
+        var empty = Json(await feature.HandleAsync("meeting.update", Args(new { id = r.Id, title = "  " }), CancellationToken.None));
+        Assert.Equal("bad_request", empty.GetProperty("kind").GetString());
+        var missing = Json(await feature.HandleAsync("meeting.update", Args(new { id = "20200101-000000-abcdef", notes = "x" }), CancellationToken.None));
+        Assert.Equal("not_found", missing.GetProperty("kind").GetString());
+
+        var get = Json(await feature.HandleAsync("meeting.get", Args(new { id = r.Id }), CancellationToken.None));
+        Assert.Equal("## 结论\n- 交期提前", get.GetProperty("summary").GetString());
+
+        // 换模板重新整理：改过的纪要让位给新版本
+        await feature.HandleAsync("meeting.retemplate", Args(new { id = r.Id, template = "quality" }), CancellationToken.None);
+        Assert.Equal("", store.Load(r.Id)!.Summary);
+    }
+
+    [Fact]
+    public async Task FeatureCopiesAttachmentsRenamesDuplicatesAndRemoves()
+    {
+        var store = new MeetingStore(_dir);
+        var r = store.Create(DateTimeOffset.Now, "zh-CN", true, false);
+        var feature = new MeetingFeature(store, () => null, () => null, () => new FakeAsr(),
+            _ => Task.FromResult<MeetingServerStatus?>(null), _ => { });
+        var src = Path.Combine(_dir, "src");
+        Directory.CreateDirectory(src);
+        var file = Path.Combine(src, "报价单.xlsx");
+        File.WriteAllText(file, "abc");
+
+        var a = Json(await feature.HandleAsync("meeting.attach", Args(new { id = r.Id, paths = new[] { file, file, src, Path.Combine(src, "没有.txt") } }), CancellationToken.None));
+        Assert.True(a.GetProperty("ok").GetBoolean());
+        Assert.Equal(new[] { "报价单.xlsx", "报价单 (2).xlsx" }, a.GetProperty("added").EnumerateArray().Select(x => x.GetString()).ToArray());
+        Assert.Equal(2, a.GetProperty("errors").GetArrayLength()); // 文件夹和不存在的文件都拒绝
+        var copied = a.GetProperty("attachments")[0].GetProperty("path").GetString()!;
+        Assert.Equal(store.AttachmentsDir(r.Id), Path.GetDirectoryName(copied));
+        Assert.Equal("abc", File.ReadAllText(copied));
+        Assert.Equal(3, a.GetProperty("attachments")[0].GetProperty("size").GetInt64());
+        Assert.Equal(2, store.Load(r.Id)!.Attachments.Count);
+        Assert.Contains("- 报价单.xlsx", File.ReadAllText(store.WriteTranscript(store.Load(r.Id)!)));
+
+        // 只认记录里有的名字：带路径的、.. 的都删不了别处的文件
+        var outside = Path.Combine(_dir, "keep.txt");
+        File.WriteAllText(outside, "keep");
+        foreach (var bad in new[] { "../keep.txt", "..\\keep.txt", outside, "" })
+        {
+            var d = Json(await feature.HandleAsync("meeting.detach", Args(new { id = r.Id, name = bad }), CancellationToken.None));
+            Assert.Equal("not_found", d.GetProperty("kind").GetString());
+        }
+        Assert.True(File.Exists(outside));
+        Assert.Null(store.AttachmentPath(r.Id, "../keep.txt"));
+
+        var del = Json(await feature.HandleAsync("meeting.detach", Args(new { id = r.Id, name = "报价单.xlsx" }), CancellationToken.None));
+        Assert.Single(del.GetProperty("attachments").EnumerateArray());
+        Assert.False(File.Exists(copied));
+        Assert.Equal("报价单 (2).xlsx", store.Load(r.Id)!.Attachments.Single().Name);
+    }
+
+    [Fact]
+    public async Task FeatureLimitsAttachmentCount()
+    {
+        var store = new MeetingStore(_dir);
+        var r = store.Create(DateTimeOffset.Now, "zh-CN", true, false);
+        var feature = new MeetingFeature(store, () => null, () => null, () => new FakeAsr(),
+            _ => Task.FromResult<MeetingServerStatus?>(null), _ => { });
+        var file = Path.Combine(_dir, "a.txt");
+        File.WriteAllText(file, "x");
+        var a = Json(await feature.HandleAsync("meeting.attach", Args(new { id = r.Id, paths = Enumerable.Repeat(file, MeetingStore.MaxAttachments + 2).ToArray() }), CancellationToken.None));
+        Assert.Equal(MeetingStore.MaxAttachments, a.GetProperty("attachments").GetArrayLength());
+        Assert.Equal(2, a.GetProperty("errors").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task EditingTheLiveMeetingChangesTheSessionRecord()
+    {
+        var (s, mic, sys, events) = NewSession();
+        await s.StartAsync("zh-CN", true, false, CancellationToken.None);
+        s.Edit(r => r.Title = "客户来访");
+        Assert.Equal("客户来访", new MeetingStore(_dir).Load(s.Record!.Id)!.Title);
+        Assert.Contains(events, e => System.Text.RegularExpressions.Regex.Unescape(e).Contains("客户来访"));
+        var record = await s.StopAsync("");
+        Assert.Equal("客户来访", record.Title);
+    }
 }

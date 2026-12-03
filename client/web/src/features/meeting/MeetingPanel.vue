@@ -5,14 +5,53 @@
  * - 下面四个标签：转写（点一句跳到那里，标着谁说的、可带译文）、AI 纪要（这个任务里最新的回答）、
  *   章节（纪要最后「章节」一节里的 [时间] 标题，点了跳过去）、笔记（录音时记的）。
  * - 换模板：重写转写稿开头的整理要求，再发进这个任务重新整理。
+ * - 编辑（参照千问）：标题旁的笔改标题；右上角的笔进编辑模式——笔记可改、可加附件，
+ *   AI 纪要变成富文本编辑（撤销 / 重做、正文和标题、列表、引用、加粗 / 斜体 / 删除线），点 ✓ 保存。
+ *   改过的纪要存成 Markdown（documents.ts 的 htmlToMarkdown），章节也按改过的来；换模板重新整理时让位给新版本。
  */
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { FileText, Languages, ListTree, Loader2, NotebookPen, Pause, Play, RotateCcw, RotateCw, Sparkles } from '@lucide/vue'
+import {
+  Bold,
+  Check,
+  ChevronDown,
+  FileText,
+  Italic,
+  Languages,
+  List,
+  ListOrdered,
+  ListTree,
+  Loader2,
+  NotebookPen,
+  Paperclip,
+  Pause,
+  Pencil,
+  Play,
+  Quote,
+  Redo2,
+  RotateCcw,
+  RotateCw,
+  Sparkles,
+  Strikethrough,
+  Undo2,
+  X,
+} from '@lucide/vue'
 import { bridge } from '../../bridge'
+import { htmlToMarkdown, renderDocument } from '../../documents'
 import { renderMarkdown, stripToolMarkup } from '../../markdown'
-import { current, currentState } from '../../store'
-import { TEMPLATES, TRANSLATE_TARGETS, loadMeetingDetail, meeting, meetingOf, retemplateMeeting, setTranslateTo } from './store'
+import { current, currentState, toast } from '../../store'
+import {
+  TEMPLATES,
+  TRANSLATE_TARGETS,
+  attachToMeeting,
+  detachFromMeeting,
+  loadMeetingDetail,
+  meeting,
+  meetingOf,
+  retemplateMeeting,
+  setTranslateTo,
+  updateMeeting,
+} from './store'
 import type { MeetingSegment } from './types'
 import { parseChapters, speakerClass, speakerKey } from './util'
 
@@ -120,8 +159,10 @@ const latestAnswer = computed(() => {
   const last = [...st.messages].reverse().find((m) => m.role === 'assistant' && m.content.trim())
   return last ? stripToolMarkup(last.content) : ''
 })
-const summaryHtml = computed(() => renderMarkdown(latestAnswer.value))
-const chapters = computed(() => parseChapters(latestAnswer.value))
+/** 纪要正文：员工改过就用改过的，否则用 AI 最新的回答 */
+const summaryText = computed(() => detail.value?.summary?.trim() || latestAnswer.value)
+const summaryHtml = computed(() => renderMarkdown(summaryText.value))
+const chapters = computed(() => parseChapters(summaryText.value))
 
 const retemplating = ref(false)
 async function changeTemplate(e: Event) {
@@ -135,6 +176,162 @@ async function changeTemplate(e: Event) {
     retemplating.value = false
   }
 }
+
+// ---------- 编辑：标题 ----------
+const renaming = ref(false)
+const titleDraft = ref('')
+const titleInput = ref<HTMLInputElement | null>(null)
+async function startRename() {
+  if (!detail.value) return
+  titleDraft.value = detail.value.title
+  renaming.value = true
+  await nextTick()
+  titleInput.value?.select()
+}
+async function commitRename() {
+  if (!renaming.value) return
+  renaming.value = false
+  const title = titleDraft.value.trim()
+  if (title && title !== detail.value?.title) await updateMeeting({ title })
+}
+
+// ---------- 编辑模式：笔记 + 附件 + 富文本纪要 ----------
+const editing = ref(false)
+const saving = ref(false)
+const notesDraft = ref('')
+const editor = ref<HTMLElement | null>(null)
+/** 纪要编辑器被动过才存（没动过就继续跟着 AI 的回答走） */
+const summaryDirty = ref(false)
+const menu = ref<'' | 'block' | 'list'>('')
+const block = ref('p')
+/** 编辑中切到别的标签时，纪要编辑器里的内容先收在这里 */
+let summaryDraft = ''
+
+async function startEdit() {
+  if (!detail.value || detail.value.live) return
+  notesDraft.value = detail.value.notes
+  summaryDirty.value = false
+  editing.value = true
+  if (tab.value !== 'summary') tab.value = 'notes'
+  await fillEditor()
+}
+
+/** 切到 AI 纪要标签时把正文放进编辑器（v-if 每次重新创建） */
+async function fillEditor() {
+  await nextTick()
+  if (editor.value && !editor.value.dataset.filled) {
+    editor.value.innerHTML = renderDocument(summaryDirty.value ? summaryDraft : summaryText.value)
+    editor.value.dataset.filled = '1'
+  }
+}
+watch(tab, (v) => {
+  // 编辑器离开时内容收进 summaryDraft（下面那个 watch），回来再放回去
+  if (editing.value && v === 'summary') void fillEditor()
+})
+watch(
+  () => editor.value,
+  (_, old) => {
+    if (old && summaryDirty.value) summaryDraft = htmlToMarkdown(old)
+  },
+)
+
+function currentSummary() {
+  if (editor.value && summaryDirty.value) return htmlToMarkdown(editor.value)
+  return summaryDraft
+}
+
+async function finishEdit() {
+  if (!editing.value || !detail.value) return
+  const fields: { notes?: string; summary?: string } = {}
+  if (notesDraft.value !== detail.value.notes) fields.notes = notesDraft.value
+  if (summaryDirty.value) fields.summary = currentSummary()
+  saving.value = true
+  try {
+    if (Object.keys(fields).length && !(await updateMeeting(fields))) return
+  } finally {
+    saving.value = false
+  }
+  if (Object.keys(fields).length) toast(t('ui.meeting.panel.saved'))
+  editing.value = false
+  summaryDirty.value = false
+  summaryDraft = ''
+  menu.value = ''
+}
+
+async function restoreAi() {
+  if (!window.confirm(t('ui.meeting.panel.restoreConfirm'))) return
+  await updateMeeting({ summary: '' })
+}
+
+// 换了一场 / 面板关掉：没保存的照样存
+watch(
+  () => summary.value?.id,
+  (_, old) => {
+    if (old && editing.value) void finishEdit()
+    renaming.value = false
+  },
+)
+onBeforeUnmount(() => {
+  if (editing.value) void finishEdit()
+})
+
+function onEditorInput() {
+  summaryDirty.value = true
+}
+
+function exec(command: string, value?: string) {
+  editor.value?.focus()
+  document.execCommand(command, false, value)
+  summaryDirty.value = true
+  menu.value = ''
+  syncBlock()
+}
+
+const BLOCKS = [
+  { tag: 'p', key: 'paragraph' },
+  { tag: 'h1', key: 'h1' },
+  { tag: 'h2', key: 'h2' },
+  { tag: 'h3', key: 'h3' },
+] as const
+const blockLabel = computed(() => t(`ui.meeting.panel.${BLOCKS.find((b) => b.tag === block.value)?.key ?? 'paragraph'}`))
+
+/** 光标所在段落是正文还是标题（工具栏上显示） */
+function syncBlock() {
+  const el = editor.value
+  const sel = document.getSelection()
+  if (!el || !sel?.anchorNode || !el.contains(sel.anchorNode)) return
+  const v = String(document.queryCommandValue('formatBlock') || 'p').toLowerCase()
+  block.value = BLOCKS.some((b) => b.tag === v) ? v : 'p'
+}
+
+/** 粘贴只要纯文字：别处带来的样式存回 Markdown 只会变乱 */
+function onPaste(e: ClipboardEvent) {
+  const text = e.clipboardData?.getData('text/plain')
+  if (text == null) return
+  e.preventDefault()
+  document.execCommand('insertText', false, text)
+}
+
+function closeMenu(e: MouseEvent) {
+  if (!(e.target as HTMLElement).closest?.('.dd')) menu.value = ''
+}
+onMounted(() => {
+  document.addEventListener('selectionchange', syncBlock)
+  document.addEventListener('mousedown', closeMenu)
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('selectionchange', syncBlock)
+  document.removeEventListener('mousedown', closeMenu)
+})
+
+function fileSize(n: number) {
+  if (n < 1024) return `${n} B`
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
+  return `${(n / 1024 / 1024).toFixed(1)} MB`
+}
+function openAttachment(path: string | null) {
+  if (path) void bridge.openPath(path)
+}
 </script>
 
 <template>
@@ -145,7 +342,37 @@ async function changeTemplate(e: Event) {
     </div>
     <template v-else>
       <header class="head">
-        <strong :title="detail.title">{{ detail.title }}</strong>
+        <div class="title-row">
+          <input
+            v-if="renaming"
+            ref="titleInput"
+            v-model="titleDraft"
+            class="title-input"
+            maxlength="100"
+            :aria-label="t('ui.meeting.panel.titleLabel')"
+            @keydown.enter.prevent="commitRename"
+            @keydown.esc.prevent="renaming = false"
+            @blur="commitRename"
+          />
+          <template v-else>
+            <strong :title="detail.title">{{ detail.title }}</strong>
+            <button type="button" class="ibtn small" :title="t('ui.meeting.panel.rename')" @click="startRename"><Pencil :size="13" /></button>
+          </template>
+          <span class="spacer" />
+          <button
+            v-if="!editing"
+            type="button"
+            class="ibtn"
+            :disabled="!!detail.live"
+            :title="detail.live ? t('ui.meeting.panel.liveNoEdit') : t('ui.meeting.panel.edit')"
+            @click="startEdit"
+          >
+            <NotebookPen :size="16" />
+          </button>
+          <button v-else type="button" class="done" :disabled="saving" :title="t('ui.meeting.panel.done')" @click="finishEdit">
+            <Loader2 v-if="saving" :size="14" class="spin" /><Check v-else :size="15" /> {{ t('ui.meeting.panel.done') }}
+          </button>
+        </div>
         <small>{{ clock(detail.durationMs) }} · {{ t(`ui.meeting.templates.${detail.template}`) }}</small>
       </header>
 
@@ -229,7 +456,7 @@ async function changeTemplate(e: Event) {
 
         <!-- AI 纪要 -->
         <template v-else-if="tab === 'summary'">
-          <div class="tools">
+          <div v-if="!editing" class="tools">
             <label class="pick">
               <Sparkles :size="14" />
               <select
@@ -243,7 +470,65 @@ async function changeTemplate(e: Event) {
             </label>
             <small class="hint inline">{{ t('ui.meeting.panel.retemplateHint') }}</small>
           </div>
-          <div v-if="latestAnswer" class="prose md" v-html="summaryHtml" />
+          <template v-if="editing">
+            <div class="toolbar" role="toolbar" :aria-label="t('ui.meeting.panel.toolbar')">
+              <button type="button" class="tool" :title="t('ui.meeting.panel.undo')" @mousedown.prevent @click="exec('undo')"><Undo2 :size="15" /></button>
+              <button type="button" class="tool" :title="t('ui.meeting.panel.redo')" @mousedown.prevent @click="exec('redo')"><Redo2 :size="15" /></button>
+              <span class="sep" />
+              <div class="dd">
+                <button type="button" class="tool wide" :aria-expanded="menu === 'block'" @mousedown.prevent @click="menu = menu === 'block' ? '' : 'block'">
+                  {{ blockLabel }} <ChevronDown :size="13" />
+                </button>
+                <div v-if="menu === 'block'" class="menu" role="menu">
+                  <button
+                    v-for="b in BLOCKS"
+                    :key="b.tag"
+                    type="button"
+                    role="menuitem"
+                    :class="['mi', b.tag, { on: block === b.tag }]"
+                    @mousedown.prevent
+                    @click="exec('formatBlock', b.tag)"
+                  >
+                    {{ t(`ui.meeting.panel.${b.key}`) }}
+                  </button>
+                </div>
+              </div>
+              <div class="dd">
+                <button type="button" class="tool wide" :title="t('ui.meeting.panel.list')" :aria-expanded="menu === 'list'" @mousedown.prevent @click="menu = menu === 'list' ? '' : 'list'">
+                  <List :size="15" /> <ChevronDown :size="13" />
+                </button>
+                <div v-if="menu === 'list'" class="menu" role="menu">
+                  <button type="button" role="menuitem" class="mi" @mousedown.prevent @click="exec('insertUnorderedList')">
+                    <List :size="14" /> {{ t('ui.meeting.panel.bullets') }}
+                  </button>
+                  <button type="button" role="menuitem" class="mi" @mousedown.prevent @click="exec('insertOrderedList')">
+                    <ListOrdered :size="14" /> {{ t('ui.meeting.panel.numbers') }}
+                  </button>
+                </div>
+              </div>
+              <button type="button" class="tool" :title="t('ui.meeting.panel.quote')" @mousedown.prevent @click="exec('formatBlock', 'blockquote')"><Quote :size="15" /></button>
+              <span class="sep" />
+              <button type="button" class="tool" :title="t('ui.meeting.panel.bold')" @mousedown.prevent @click="exec('bold')"><Bold :size="15" /></button>
+              <button type="button" class="tool" :title="t('ui.meeting.panel.italic')" @mousedown.prevent @click="exec('italic')"><Italic :size="15" /></button>
+              <button type="button" class="tool" :title="t('ui.meeting.panel.strike')" @mousedown.prevent @click="exec('strikeThrough')"><Strikethrough :size="15" /></button>
+            </div>
+            <div
+              ref="editor"
+              class="prose editor"
+              contenteditable="true"
+              spellcheck="false"
+              :aria-label="t('ui.meeting.panel.summary')"
+              @input="onEditorInput"
+              @paste="onPaste"
+            />
+          </template>
+          <template v-else-if="summaryText">
+            <p v-if="detail.summary?.trim()" class="edited">
+              <span>{{ t('ui.meeting.panel.edited') }}</span>
+              <button type="button" class="link" @click="restoreAi">{{ t('ui.meeting.panel.restoreAi') }}</button>
+            </p>
+            <div class="prose md" v-html="summaryHtml" />
+          </template>
           <p v-else class="hint">{{ currentState?.busy ? t('ui.meeting.summarizing') : t('ui.meeting.panel.noSummary') }}</p>
         </template>
 
@@ -258,8 +543,35 @@ async function changeTemplate(e: Event) {
 
         <!-- 笔记 -->
         <template v-else>
-          <p v-if="!detail.notes.trim()" class="hint">{{ t('ui.meeting.panel.noNotes') }}</p>
-          <pre v-else class="notes">{{ detail.notes }}</pre>
+          <textarea
+            v-if="editing"
+            v-model="notesDraft"
+            class="notes-edit"
+            :placeholder="t('ui.meeting.panel.notesPlaceholder')"
+            :aria-label="t('ui.meeting.notes')"
+          />
+          <template v-else>
+            <p v-if="!detail.notes.trim() && !detail.attachments?.length" class="hint">{{ t('ui.meeting.panel.noNotes') }}</p>
+            <pre v-else-if="detail.notes.trim()" class="notes">{{ detail.notes }}</pre>
+          </template>
+          <div v-if="detail.attachments?.length" class="files">
+            <div v-for="a in detail.attachments" :key="a.name" class="file">
+              <button type="button" class="file-main" :title="t('ui.meeting.panel.openAttachment')" @click="openAttachment(a.path)">
+                <span class="file-icon"><FileText :size="18" /></span>
+                <span class="file-text">
+                  <span class="file-name" :title="a.name">{{ a.name }}</span>
+                  <small>{{ t('ui.meeting.panel.uploaded') }} · {{ fileSize(a.size) }}</small>
+                </span>
+              </button>
+              <button v-if="editing" type="button" class="ibtn small" :title="t('ui.meeting.panel.removeAttachment')" @click="detachFromMeeting(a.name)">
+                <X :size="14" />
+              </button>
+            </div>
+          </div>
+          <template v-if="editing">
+            <button type="button" class="attach" @click="attachToMeeting"><Paperclip :size="14" /> {{ t('ui.meeting.panel.addAttachment') }}</button>
+            <small class="hint inline">{{ t('ui.meeting.panel.attachHint') }}</small>
+          </template>
         </template>
       </div>
     </template>
@@ -529,6 +841,269 @@ async function changeTemplate(e: Event) {
 .prose :deep(td) {
   padding: 4px 8px;
   border: 1px solid var(--line);
+}
+.title-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.title-row strong {
+  min-width: 0;
+}
+.title-input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--indigo);
+  border-radius: 7px;
+  background: var(--cloth);
+  color: var(--ink);
+  font-size: var(--t-md);
+  font-weight: 600;
+}
+.spacer {
+  flex: 1;
+}
+.ibtn {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  color: var(--ink-soft);
+}
+.ibtn.small {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  color: var(--ink-faint);
+}
+.ibtn:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--ink);
+}
+.ibtn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.done {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--indigo);
+  color: #fff;
+  font-size: var(--t-sm);
+}
+.done:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.toolbar {
+  position: sticky;
+  top: -8px;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  margin: -8px -12px 8px;
+  padding: 6px 10px;
+  padding-top: 8px;
+  border-bottom: 1px solid var(--line);
+  background: var(--cloth);
+}
+.tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 4px;
+  border-radius: 7px;
+  color: var(--ink-soft);
+  font-size: var(--t-sm);
+}
+.tool.wide {
+  padding: 0 6px;
+}
+.tool:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.sep {
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: var(--line);
+}
+.dd {
+  position: relative;
+}
+.menu {
+  position: absolute;
+  top: 32px;
+  left: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  min-width: 130px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--cloth);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
+}
+.mi {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  text-align: left;
+  font-size: var(--t-sm);
+  color: var(--ink);
+}
+.mi:hover,
+.mi.on {
+  background: var(--hover);
+}
+.mi.h1 {
+  font-size: var(--t-lg, 17px);
+  font-weight: 650;
+}
+.mi.h2 {
+  font-size: var(--t-md);
+  font-weight: 650;
+}
+.mi.h3 {
+  font-weight: 650;
+}
+.editor :deep(pre) {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--t-xs);
+}
+.editor {
+  min-height: 240px;
+  padding: 4px 2px;
+  outline: none;
+}
+.editor :deep(blockquote),
+.prose :deep(blockquote) {
+  margin: 8px 0;
+  padding-left: 10px;
+  border-left: 3px solid var(--line);
+  color: var(--ink-soft);
+}
+.editor :deep(h1) {
+  font-size: var(--t-lg, 17px);
+}
+.edited {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  font-size: var(--t-xs);
+  color: var(--ink-faint);
+}
+.link {
+  color: var(--indigo);
+  font-size: var(--t-xs);
+}
+.link:hover {
+  text-decoration: underline;
+}
+.notes-edit {
+  width: 100%;
+  min-height: 180px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--cloth);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--t-sm);
+  line-height: 1.65;
+  resize: vertical;
+}
+.notes-edit:focus {
+  outline: none;
+  border-color: var(--indigo);
+}
+.files {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+}
+.file {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--cloth-sunk);
+}
+.file-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+.file-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--indigo) 12%, transparent);
+  color: var(--indigo);
+}
+.file-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--t-sm);
+  color: var(--ink);
+}
+.file-text small {
+  font-size: var(--t-xs);
+  color: var(--ink-faint);
+}
+.attach {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 10px 0 4px;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  color: var(--ink-soft);
+  font-size: var(--t-sm);
+}
+.attach:hover {
+  border-color: var(--indigo);
+  color: var(--indigo);
+}
+.attach + .hint {
+  display: block;
 }
 .spin {
   animation: spin 1s linear infinite;

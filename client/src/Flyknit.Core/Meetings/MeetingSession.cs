@@ -208,6 +208,21 @@ public sealed class MeetingSession : IAsyncDisposable
         Persist();
     }
 
+    /// <summary>员工在会议面板里改标题 / 笔记 / 纪要 / 附件：改内存里的记录并存盘，标题变了界面跟着变</summary>
+    public void Edit(Action<MeetingRecord> change)
+    {
+        if (Record is null)
+        {
+            return;
+        }
+        lock (_gate)
+        {
+            change(Record);
+        }
+        Persist();
+        PostState();
+    }
+
     // ---------- 录音一段 ----------
 
     private async Task BeginSegmentAsync(CancellationToken ct)
