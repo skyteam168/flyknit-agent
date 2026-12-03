@@ -6,17 +6,22 @@
   - 热词（机台号、工序名）集中维护，改一次全厂生效。
 """
 
+import asyncio
+import json
 import logging
 
-from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..db import get_session
+from sqlalchemy import select
+
+from ..crypto import hash_token
+from ..db import get_session, get_sessionmaker
 from ..deps import require_device
-from ..models import Device
-from ..services import asr, dlp, dlp_store, model_router, settings_store, tts, usage_store
+from ..models import AuditLog, Device
+from ..services import asr, asr_realtime, device_security, dlp, dlp_store, model_router, settings_store, tts, usage_store
 
 log = logging.getLogger("flyknit.speech")
 router = APIRouter(prefix="/api/v1", tags=["speech"])
@@ -191,3 +196,197 @@ async def synthesize(
         log.warning("记录朗读用量失败 device=%s", device.id, exc_info=True)
     log.info("朗读 device=%s 字数=%s 字节=%s 模型=%s", device.id, len(body.text), len(audio.data), target.display_name)
     return Response(content=audio.data, media_type=audio.mime, headers={"Cache-Control": "no-store"})
+
+
+# ---------- 录音纪要：实时语音识别（docs/meeting-minutes.md） ----------
+
+
+def _setting(security: dict, key: str, default):
+    item = security.get(key)
+    value = item.get("value") if isinstance(item, dict) else item
+    return default if value is None else value
+
+
+async def build_realtime_target(session: AsyncSession) -> asr_realtime.RealtimeTarget:
+    """「实时语音识别」场景（asr_realtime）配的模型；热词沿用「语音转文字」页的全厂热词表。"""
+    t = (await model_router.resolve(session, "asr_realtime"))[0]
+    extra = t.extra_body or {}
+    hotwords = extra.get("hotwords") or []
+    if isinstance(hotwords, str):
+        hotwords = [w for w in (p.strip() for p in hotwords.replace("，", ",").split(",")) if w]
+    shared = (await settings_store.get_value(session, "asr", {})).get("hotwords") or []
+    if isinstance(shared, str):
+        shared = [w for w in (p.strip() for p in shared.replace("，", ",").split(",")) if w]
+    return asr_realtime.RealtimeTarget(
+        model=t.upstream_model,
+        base_url=t.url.rsplit("/chat/completions", 1)[0],
+        api_key=t.api_key,
+        display_name=t.display_name,
+        api=str(extra.get("realtime_api") or "auto"),
+        vocabulary_id=extra.get("asr_vocabulary_id") or None,
+        hotwords=list(dict.fromkeys([*hotwords, *shared])),
+        parameters=extra.get("realtime_parameters") if isinstance(extra.get("realtime_parameters"), dict) else None,
+    )
+
+
+async def _meeting_state(session: AsyncSession, device: Device) -> dict:
+    security = await device_security.effective_for(session, device)
+    enabled = bool(_setting(security, "meeting_minutes", False))
+    limit = int(_setting(security, "meeting_daily_minutes", 240))
+    configured = True
+    try:
+        await build_realtime_target(session)
+    except model_router.NoRouteError:
+        configured = False
+    # 用量表里这个场景的「次数」记的是秒数（实时识别按时长计费）
+    used = await usage_store.requests_today(session, device.id, "asr_realtime")
+    return {"enabled": enabled, "configured": configured, "daily_minutes": limit,
+            "used_seconds": used, "left_seconds": max(0, limit * 60 - used)}
+
+
+@router.get("/speech/meeting-status")
+async def meeting_status(device: Device = Depends(require_device), session: AsyncSession = Depends(get_session)):
+    """员工端问：这台电脑能不能用录音纪要、今天还能转写多久。"""
+    return await _meeting_state(session, device)
+
+
+async def _ws_device(ws: WebSocket) -> Device | None:
+    auth = ws.headers.get("authorization") or ""
+    token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+    if not token:
+        return None
+    async with get_sessionmaker()() as s:
+        device = await s.scalar(select(Device).where(Device.token_hash == hash_token(token)))
+        return None if device is None or device.disabled else device
+
+
+@router.websocket("/speech/realtime")
+async def realtime(ws: WebSocket):
+    """
+    录音纪要的实时转写。协议（员工端 ↔ 我们的服务端）：
+    - 员工端先发 {"type":"start","language":"zh-CN"}，之后发二进制音频（16kHz 单声道 16 位 PCM，每块约 100 毫秒），
+      说完发 {"type":"stop"}；
+    - 服务端回 {"type":"ready"}、{"type":"partial"|"final","text","begin","end"}（毫秒，从这一段开始算）、
+      {"type":"error","message","kind"}，最后 {"type":"closed","seconds"}。
+    暂停 = 员工端发 stop 结束这一段；继续 = 再开一段（时间偏移员工端自己加）。
+    """
+    device = await _ws_device(ws)
+    if device is None:
+        await ws.close(code=4401)
+        return
+    await ws.accept()
+
+    async def fail(message: str, kind: str) -> None:
+        try:
+            await ws.send_text(json.dumps({"type": "error", "message": message, "kind": kind}, ensure_ascii=False))
+            await ws.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+    async with get_sessionmaker()() as s:
+        device = await s.get(Device, device.id)
+        state = await _meeting_state(s, device)
+        if not state["enabled"]:
+            await fail("录音纪要还没有开放，请联系 IT 在安全中心打开", "disabled")
+            return
+        if not state["configured"]:
+            await fail("还没有配置实时语音识别模型，请联系 IT 在「模型路由」给「实时语音识别」选一个模型", "not_configured")
+            return
+        if state["left_seconds"] <= 0:
+            await fail(f"今天的录音转写时长用完了（每天 {state['daily_minutes']} 分钟），明天再来，或者联系 IT 调高", "quota_exceeded")
+            return
+        target = await build_realtime_target(s)
+
+    try:
+        first = json.loads(await asyncio.wait_for(ws.receive_text(), timeout=30))
+    except (asyncio.TimeoutError, ValueError, WebSocketDisconnect, RuntimeError, KeyError):
+        await fail("没有收到开始指令", "bad_request")
+        return
+    if first.get("type") != "start":
+        await fail("没有收到开始指令", "bad_request")
+        return
+
+    upstream = asr_realtime.Upstream(target, str(first.get("language") or "zh-CN"))
+    try:
+        await upstream.start()
+    except asr_realtime.RealtimeError as exc:
+        await fail(exc.args[0], exc.kind)
+        return
+
+    budget = state["left_seconds"] * asr_realtime.BYTES_PER_SECOND
+    sent = 0
+    over_quota = False
+
+    async def pump_in() -> None:
+        nonlocal sent, over_quota
+        try:
+            while True:
+                msg = await ws.receive()
+                if msg.get("type") == "websocket.disconnect":
+                    break
+                if msg.get("bytes"):
+                    data = msg["bytes"]
+                    if sent + len(data) > budget:
+                        over_quota = True
+                        break
+                    sent += len(data)
+                    await upstream.send_audio(data)
+                elif msg.get("text"):
+                    try:
+                        if json.loads(msg["text"]).get("type") == "stop":
+                            break
+                    except ValueError:
+                        continue
+        except (WebSocketDisconnect, RuntimeError):
+            pass
+        finally:
+            await upstream.finish()
+
+    async def pump_out() -> None:
+        async for event in upstream.events():
+            await ws.send_text(json.dumps(event, ensure_ascii=False))
+
+    await ws.send_text(json.dumps({"type": "ready", "model": target.display_name}))
+    reader = asyncio.create_task(pump_in())
+    error: asr_realtime.RealtimeError | None = None
+    try:
+        await pump_out()
+    except asr_realtime.RealtimeError as exc:
+        error = exc
+    except (WebSocketDisconnect, RuntimeError):
+        pass
+    finally:
+        if not reader.done():
+            reader.cancel()
+            try:
+                await reader
+            except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                pass
+        await upstream.close()
+
+    seconds = sent // asr_realtime.BYTES_PER_SECOND
+    async with get_sessionmaker()() as s:
+        try:
+            if seconds:
+                await usage_store.record_requests(s, device.id, "asr_realtime", seconds)
+            s.add(AuditLog(
+                device_id=device.id, machine_name=device.machine_name, user_name=device.user_name,
+                tool_name="meeting.transcribe", arguments=json.dumps({"seconds": seconds, "model": target.display_name}),
+                scene="asr_realtime", risk="auto", decision="auto", status="error" if error else "ok",
+                summary=f"录音纪要转写 {seconds} 秒" + (f"：{error.args[0]}" if error else ""),
+            ))
+            await s.commit()
+        except Exception:  # noqa: BLE001
+            log.warning("记录录音纪要用量失败 device=%s", device.id, exc_info=True)
+    log.info("录音纪要转写 device=%s 秒=%s 模型=%s 协议=%s", device.id, seconds, target.display_name, upstream.protocol)
+
+    try:
+        if over_quota:
+            await ws.send_text(json.dumps({"type": "error", "kind": "quota_exceeded",
+                                           "message": f"今天的录音转写时长用完了（每天 {state['daily_minutes']} 分钟）"}, ensure_ascii=False))
+        elif error:
+            await ws.send_text(json.dumps({"type": "error", "message": error.args[0], "kind": error.kind}, ensure_ascii=False))
+        await ws.send_text(json.dumps({"type": "closed", "seconds": seconds}))
+        await ws.close()
+    except Exception:  # noqa: BLE001
+        pass

@@ -179,6 +179,10 @@ def test_a_setting_only_exists_if_something_enforces_it():
         # 员工端不读，按 /images/status 的回应决定有没有 generate_image 工具
         "image_generation",
         "image_daily_limit",
+        # 服务端录音纪要接口读这两项（routers/speech.py 的 /speech/realtime、/speech/meeting-status）：能不能录、每天转写多少分钟。
+        # 员工端不读，按 /speech/meeting-status 的回应决定有没有「录音纪要」入口
+        "meeting_minutes",
+        "meeting_daily_minutes",
         # 服务端 /agent/poll 读它（按这台电脑的部门 / 单台设置），回应里的 self_update 决定运维代理
         # 能不能把自己换成新版本（Flyknit.Agent Worker）。员工端不读，只在安全中心里显示
         "agent_self_update",
