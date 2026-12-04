@@ -311,6 +311,7 @@ public sealed class WebBridge : IHostEvents, IConfirmationHandler, IBatchConfirm
             RuleDisplay = request.Decision.Rule?.Display ?? "",
             Effect = request.Decision.Effect.ToString().ToLowerInvariant(),
             Title = _host.Store.Get(request.ConversationId)?.Title ?? "",
+            Request = request,
         };
         _confirms[pending.RequestId] = pending;
         PendingConfirmsChanged?.Invoke(WaitingCount);
@@ -3013,5 +3014,9 @@ public sealed class PendingConfirm
     /// <summary>read / write / destructive / unknown，界面按这个给确认卡片配色。</summary>
     public string Effect { get; init; } = "unknown";
     public string Title { get; init; } = "";
+
+    /// <summary>原始的确认请求（语音确认按它判断能不能用嘴说，见 Core/Voice/VoiceConfirmRules）。</summary>
+    public ConfirmRequest? Request { get; init; }
+
     public TaskCompletionSource<ConfirmChoice> Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 }

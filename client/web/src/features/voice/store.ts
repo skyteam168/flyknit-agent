@@ -1,0 +1,559 @@
+/**
+ * 语音对话第一期（docs/voice-chat.md）：界面这一半。
+ *
+ * 宿主（Core/Voice/VoiceFeature）只管「听一句」：开麦克风、实时转写、判断说完没有，推 voice.* 事件。
+ * 这里管整段来回：听 → 把这句当普通消息发进当前对话 → AI 边生成边一句句念 → 念完接着听（半双工，念的时候麦克风关着）。
+ * 对话内容和打字一样进对话记录；要确认的操作照旧点卡片（浮层收成小球，让出确认卡片，确认完再展开）。
+ *
+ * 第二期（都要 IT 在安全中心打开，默认关）：
+ * - 唤醒词：宿主在本机离线认「你好小飞」，认到了推 voice.wake，这里打开浮层；
+ * - 说话打断：AI 念的时候宿主听着麦克风（voice.monitor），员工一开口推 voice.bargein，这里停下不念、改听；
+ *   这时 AI 还在答就用「打断」插话发出去（停掉这一轮，优先处理这句）；
+ * - 语音确认：宿主说这张确认卡片能用嘴答（非高危、不是连接器 / 浏览器 / 桌面操作、没读到可疑内容），
+ *   浮层念「要……，确认吗」然后听；只认很短的「确认 / 取消」，听不清就收起让员工点卡片。
+ */
+import { computed, reactive, watch } from 'vue'
+import { bridge } from '../../bridge'
+import { i18n } from '../../i18n'
+import { answerConfirm, convState, ensureConversation, interject, registerFeature, send, state, toast } from '../../store'
+import type { HostEvent } from '../../types'
+import { createSpeaker, stopReading } from '../readaloud/store'
+import { detectLang, toSpeakable, type SpeechLang } from '../readaloud/text'
+import { lastBoundary } from './sentences'
+import type { VoicePrefs } from './types'
+
+export type VoicePhase = 'idle' | 'listening' | 'thinking' | 'speaking' | 'confirm'
+
+/** 一轮回答最多念这么多字，剩下的请员工看对话（念太长听不住） */
+export const SPOKEN_MAX = 600
+
+export const voice = reactive({
+  open: false,
+  phase: 'idle' as VoicePhase,
+  /** 当前这次聆听（宿主给的编号）；别的编号的事件不认 */
+  turn: 0,
+  /** 员工正在说的（临时识别结果） */
+  partial: '',
+  /** 员工上一句 */
+  heard: '',
+  /** AI 这一轮已经念出来的话 */
+  reply: '',
+  /** 麦克风响度 0~1（念的时候用模拟的起伏） */
+  level: 0,
+  /** 出错、没开放等：显示在浮层上 */
+  error: '',
+  /** 浮层收起（等员工点确认卡片，或员工自己点了收起） */
+  collapsed: false,
+  conversationId: null as string | null,
+  /** IT 打开了语音对话、配了实时识别：输入框才显示入口 */
+  available: false,
+  /** 第二期的个人开关和 IT 允许情况；老宿主没有 */
+  prefs: null as VoicePrefs | null,
+  /** 正在用嘴确认的那一步 */
+  confirm: null as { requestId: string; callId: string; summary: string; tries: number } | null,
+})
+
+/** 问一次开没开（启动时、安全中心开关变了时）；老宿主、离线都当没开 */
+export async function loadVoiceStatus() {
+  const st = await bridge.voiceStatus().catch(() => null)
+  voice.available = !!st && st.enabled && st.configured
+  voice.prefs = st?.prefs ?? null
+}
+
+/** 改个人开关（浮层上的设置）；宿主存下来并马上按新开关开 / 关唤醒词 */
+export async function setVoicePrefs(wake: boolean, bargeIn: boolean) {
+  const prefs = await bridge.voicePrefs(wake, bargeIn).catch(() => null)
+  if (prefs) voice.prefs = prefs
+}
+
+const speaker = createSpeaker()
+
+function lang(): SpeechLang {
+  const l = String(i18n.global.locale.value)
+  return l.startsWith('vi') ? 'vi-VN' : l.startsWith('en') ? 'en-US' : 'zh-CN'
+}
+
+const t = (key: string, args?: Record<string, unknown>) => i18n.global.t(key, args ?? {})
+
+// ---------- 打开 / 关闭 ----------
+
+export async function openVoice() {
+  if (voice.open) {
+    voice.collapsed = false
+    return
+  }
+  const st = await bridge.voiceStatus().catch(() => null)
+  voice.available = !!st && st.enabled && st.configured
+  voice.prefs = st?.prefs ?? null
+  if (!st || !st.enabled) return toast(t('ui.voice.disabled'))
+  if (!st.configured) return toast(t('ui.voice.notConfigured'))
+  if (!st.mic) return toast(t('ui.voice.noMic'))
+  if (st.leftSeconds <= 0) return toast(t('ui.voice.quota'))
+  stopReading()
+  speaker.reset()
+  voice.open = true
+  voice.collapsed = false
+  voice.heard = ''
+  voice.reply = ''
+  voice.error = ''
+  voice.confirm = null
+  askedByVoice.clear()
+  awaitingRun = false
+  voice.conversationId = state.currentId
+  // 先告诉宿主浮层开着（还没有对话也要说）：开着的时候唤醒词不听
+  await bridge.voiceSession(voice.conversationId ?? '', true).catch(() => null)
+  // 打开时对话正在跑（员工打字发的）：等它跑完再开始听
+  if (voice.conversationId && convState(voice.conversationId).busy) {
+    const s = convState(voice.conversationId)
+    voice.phase = 'thinking'
+    seenMessages = s.messages.length
+    draftSpoken = s.draft?.content ?? ''
+    spokenChars = 0
+    overflowSaid = false
+    return
+  }
+  await listen()
+}
+
+export async function closeVoice() {
+  if (!voice.open) return
+  voice.open = false
+  voice.phase = 'idle'
+  voice.partial = ''
+  voice.level = 0
+  voice.confirm = null
+  awaitingRun = false
+  stopSpeaking()
+  await bridge.voiceCancel().catch(() => null)
+  await bridge.voiceSession(voice.conversationId ?? '', false).catch(() => null)
+  voice.conversationId = null
+}
+
+export function toggleVoice() {
+  return voice.open ? closeVoice() : openVoice()
+}
+
+async function bind() {
+  if (voice.conversationId) await bridge.voiceSession(voice.conversationId, true).catch(() => null)
+}
+
+// ---------- 听 ----------
+
+export async function listen() {
+  if (!voice.open) return
+  stopSpeaking()
+  voice.phase = 'listening'
+  voice.partial = ''
+  voice.error = ''
+  voice.level = 0
+  const r = await bridge.voiceListen(lang()).catch((e: unknown) => ({ ok: false, turn: 0, kind: 'error', message: String(e) }))
+  if (!voice.open) {
+    if (r.ok) void bridge.voiceCancel().catch(() => null)
+    return
+  }
+  if (!r.ok) {
+    voice.phase = 'idle'
+    voice.error = errorText(r.kind, r.message)
+    return
+  }
+  voice.turn = r.turn
+}
+
+/** 员工点了「说完了」：不等静音，立刻收尾 */
+export function commit() {
+  if (voice.phase === 'listening') void bridge.voiceCommit().catch(() => null)
+}
+
+/** 点中间的星尘：听的时候 = 说完了；念的时候 = 别念了，我要说；停着的时候 = 开始听 */
+export function tapOrb() {
+  if (voice.phase === 'listening') return commit()
+  if (voice.phase !== 'speaking' && voice.phase !== 'idle') return
+  // AI 还在生成也能说：说完的这句用「打断」发出去（停掉这一轮，优先处理这句）
+  void listen()
+}
+
+function errorText(kind: string, message: string) {
+  switch (kind) {
+    case 'disabled':
+      return t('ui.voice.disabled')
+    case 'not_configured':
+      return t('ui.voice.notConfigured')
+    case 'quota_exceeded':
+      return t('ui.voice.quota')
+    case 'no_mic':
+      return t('ui.voice.noMic')
+    case 'offline':
+      return t('ui.voice.offline')
+    default:
+      return message || t('ui.voice.failed')
+  }
+}
+
+// ---------- 说完一句：发进对话 ----------
+
+async function submit(text: string, answer = '') {
+  const body = text.trim()
+  if (voice.confirm) return void answerByVoice(body)
+  if (answer === 'end') return void closeVoice()
+  if (!body) return void listen()
+  voice.heard = body
+  voice.partial = ''
+  voice.reply = ''
+  voice.phase = 'thinking'
+  spokenChars = 0
+  draftSpoken = ''
+  seenMessages = -1
+  overflowSaid = false
+  // 浮层打开后员工切到了别的对话：跟着切过去的那个对话说
+  try {
+    const id = await ensureConversation()
+    if (voice.conversationId !== id) {
+      if (voice.conversationId) await bridge.voiceSession(voice.conversationId, false).catch(() => null)
+      voice.conversationId = id
+    }
+    // 先告诉宿主「这个对话在语音对话里」，宿主这一轮才给 AI 加口语回答的要求
+    await bind()
+    const s = convState(id)
+    seenMessages = s.messages.length
+    let ok: boolean
+    if (s.busy) {
+      // 员工打断了还在答的这一轮：停掉它、优先处理这句；旧的一轮结束时别当成「答完了」接着听
+      awaitingRun = true
+      ok = await interject(body, 'interrupt')
+      if (!ok) awaitingRun = false
+      else holdForRun()
+    } else {
+      ok = await send(body, { noSplit: true })
+    }
+    if (!ok && voice.open) {
+      voice.phase = 'idle'
+      voice.error = t('ui.voice.notSent')
+    }
+  } catch (e) {
+    voice.phase = 'idle'
+    voice.error = e instanceof Error ? e.message : String(e)
+  }
+}
+
+// ---------- 边生成边念 ----------
+
+let speaking = false
+/** 这一轮已经交给播放器的字数 */
+let spokenChars = 0
+/** 当前这条回答（草稿）已经交出去念的原文前缀；草稿收成消息时只念这之后的 */
+let draftSpoken = ''
+/** 发出这句时对话里有几条消息；之后新出现的助手消息都是这一轮的回答 */
+let seenMessages = -1
+let overflowSaid = false
+
+function queue(raw: string) {
+  if (!voice.open || !raw.trim()) return
+  const text = toSpeakable(raw, { code: t('ui.readAloud.code'), table: t('ui.readAloud.table') })
+  if (!text) return
+  if (spokenChars >= SPOKEN_MAX) {
+    if (!overflowSaid) {
+      overflowSaid = true
+      enqueue(t('ui.voice.seeChat'))
+    }
+    return
+  }
+  spokenChars += text.length
+  enqueue(text)
+}
+
+function enqueue(text: string) {
+  voice.reply = (voice.reply ? voice.reply + ' ' : '') + text
+  speaking = true
+  if (voice.phase === 'thinking') voice.phase = 'speaking'
+  const g = generation
+  pending++
+  void speaker.say(text, detectLang(text, lang())).then(() => {
+    if (g !== generation) return
+    pending--
+    maybeListenAgain()
+  })
+}
+
+/** 排着没念完的句数；停掉时作废（被打断的那句不一定会回调） */
+let pending = 0
+let generation = 0
+
+function stopSpeaking() {
+  generation++
+  pending = 0
+  speaking = false
+  speaker.stop()
+}
+
+/** 打断发出去以后，等新的一轮开始（旧的一轮先结束）；等不来（宿主已经接着发完了之类）就照常往下走 */
+let awaitingRun = false
+let holdTimer = 0
+function holdForRun() {
+  clearTimeout(holdTimer)
+  holdTimer = window.setTimeout(() => {
+    if (!awaitingRun) return
+    awaitingRun = false
+    maybeListenAgain()
+  }, 4000)
+}
+
+/** 念完了、AI 也答完了：接着听 */
+function maybeListenAgain() {
+  if (!voice.open || pending > 0 || voice.phase === 'listening' || awaitingRun || voice.confirm) return
+  const id = voice.conversationId
+  if (id && convState(id).busy) return
+  speaking = false
+  if (voice.phase === 'speaking' || voice.phase === 'thinking') void listen()
+}
+
+const run = computed(() => {
+  const id = voice.conversationId
+  if (!voice.open || !id) return null
+  const s = convState(id)
+  const waiting = !!s.batch || Object.values(s.tools).some((x) => x.state === 'waiting')
+  const step = Object.values(s.tools).filter((x) => x.state === 'running').pop()
+  // 只有一张普通确认卡片在等（不是合并确认、不是提问）：可能能用嘴答
+  const cards = Object.values(s.tools).filter((x) => x.state === 'waiting')
+  const single = !s.batch && cards.length === 1 && cards[0].confirm && !cards[0].confirm.bundle ? cards[0] : null
+  const confirm = single?.confirm ? { requestId: single.confirm.requestId, callId: single.callId, summary: single.summary } : null
+  // 带上 phase：听的时候发生的变化（比如这时来了确认卡片）在听完以后还要再看一遍
+  return { busy: s.busy, draft: s.draft?.content ?? '', count: s.messages.length, waiting, confirm, step: step?.summary ?? '', phase: voice.phase }
+})
+
+/** 正在做的那一步（浮层上显示一行） */
+export const currentStep = computed(() => run.value?.step ?? '')
+
+watch(run, (now, before) => {
+  if (!now) return
+  // 正在用嘴确认的那张卡片被点掉了（或者那一步不等了）：不用再听，接着等 AI
+  if (voice.confirm && now.confirm?.requestId !== voice.confirm.requestId) {
+    voice.confirm = null
+    voice.reply = ''
+    if (voice.phase === 'listening') cancelListening()
+    stopSpeaking()
+    voice.phase = now.waiting ? 'confirm' : 'thinking'
+    voice.collapsed = now.waiting
+  }
+  if (awaitingRun && now.busy && !before?.busy) awaitingRun = false
+  if (seenMessages < 0 || voice.phase === 'listening') return
+  const id = voice.conversationId!
+  const s = convState(id)
+  // 新出来的助手消息：草稿收成了消息，把没念的后半段念掉
+  // （草稿可能先清空、消息后到，所以按念过的原文前缀对，不按草稿在不在）
+  if (now.count > seenMessages) {
+    for (const m of s.messages.slice(seenMessages)) {
+      if (m.role !== 'assistant') continue
+      if (m.content) queue(m.content.startsWith(draftSpoken) ? m.content.slice(draftSpoken.length) : draftSpoken ? '' : m.content)
+      draftSpoken = ''
+    }
+    seenMessages = now.count
+  }
+  // 草稿里新完整的句子；草稿不是接着上次念的那条写的（新的一条回答）就从头算
+  if (now.draft) {
+    if (!now.draft.startsWith(draftSpoken)) draftSpoken = ''
+    const end = lastBoundary(now.draft, draftSpoken.length)
+    if (end > draftSpoken.length) {
+      queue(now.draft.slice(draftSpoken.length, end))
+      draftSpoken = now.draft.slice(0, end)
+    }
+  }
+  // 要员工点确认（主助手或派出去的专家要确认、AI 用选项提问）：收起浮层让出确认卡片，点完再展开
+  if (now.waiting && voice.phase !== 'confirm' && !voice.confirm) {
+    voice.phase = 'confirm'
+    voice.collapsed = true
+    stopSpeaking()
+    if (now.confirm) void offerVoiceConfirm(now.confirm)
+  } else if (!now.waiting && voice.phase === 'confirm') {
+    voice.phase = 'thinking'
+    voice.collapsed = false
+  }
+  // 这一轮结束了
+  if (before?.busy && !now.busy && !awaitingRun) {
+    const notice = s.notice
+    if (notice && notice.kind !== 'stopped' && !voice.reply) voice.error = t('ui.voice.runFailed')
+    if (voice.phase === 'confirm') {
+      voice.phase = 'thinking'
+      voice.collapsed = false
+    }
+    if (!speaking && !voice.reply && voice.error) voice.phase = 'idle'
+    else maybeListenAgain()
+  }
+})
+
+// ---------- 用嘴确认 ----------
+
+/** 问过宿主、或用嘴答过一次的确认（同一张卡片不再问第二遍） */
+const askedByVoice = new Set<string>()
+
+async function offerVoiceConfirm(c: { requestId: string; callId: string; summary: string }) {
+  if (!voice.prefs?.confirmAllowed || askedByVoice.has(c.requestId)) return
+  askedByVoice.add(c.requestId)
+  // 能不能用嘴答由宿主按确认请求本身判断（高危、连接器、读到可疑内容等一律不行）
+  const r = await bridge.voiceConfirmable(c.requestId).catch(() => null)
+  if (!r?.voice || !voice.open || run.value?.confirm?.requestId !== c.requestId) return
+  voice.confirm = { ...c, tries: 0 }
+  voice.collapsed = false
+  // 念太长听不住：要做的事只念开头，全文在浮层上
+  const action = c.summary.length > 60 ? c.summary.slice(0, 60) + '…' : c.summary
+  await askConfirm(t('ui.voice.confirmAsk', { action }))
+}
+
+/** 念一句问话，念完听员工答 */
+async function askConfirm(question: string) {
+  const c = voice.confirm
+  if (!c) return
+  stopSpeaking()
+  voice.phase = 'confirm'
+  voice.reply = question
+  const g = generation
+  await speaker.say(question, lang())
+  if (g !== generation || voice.confirm?.requestId !== c.requestId || !voice.open) return
+  await listen()
+}
+
+async function answerByVoice(text: string) {
+  const c = voice.confirm
+  if (!c) return
+  voice.heard = text
+  voice.partial = ''
+  const r = await bridge.voiceConfirm(c.requestId, text).catch(() => null)
+  if (voice.confirm?.requestId !== c.requestId) return
+  if (r?.ok && (r.answer === 'yes' || r.answer === 'no')) {
+    // 宿主已经交回去了，卡片跟着更新（tool.confirmResolved）
+    voice.confirm = null
+    voice.phase = 'thinking'
+    voice.reply = ''
+    return
+  }
+  if (r?.ok && r.answer === 'none' && c.tries < 1) {
+    c.tries++
+    await askConfirm(t('ui.voice.confirmAgain'))
+    return
+  }
+  giveUpVoiceConfirm()
+}
+
+/** 听不清、超时、宿主说不能用嘴答：收起浮层，让员工点卡片 */
+function giveUpVoiceConfirm() {
+  if (!voice.confirm) return
+  voice.confirm = null
+  stopSpeaking()
+  voice.phase = 'confirm'
+  voice.collapsed = true
+  voice.partial = ''
+}
+
+/** 浮层上的「确认 / 取消」：和点卡片一样 */
+export function confirmByButton(allow: boolean) {
+  const c = voice.confirm
+  if (!c || !voice.conversationId) return
+  if (voice.phase === 'listening') cancelListening()
+  void answerConfirm(voice.conversationId, c.callId, allow ? 'allowOnce' : 'reject')
+}
+
+function cancelListening() {
+  voice.turn = -1 // 被取消那一句后面的事件不认
+  voice.partial = ''
+  voice.level = 0
+  void bridge.voiceCancel().catch(() => null)
+}
+
+// ---------- 说话打断：念的时候听员工有没有开口 ----------
+
+let monitoring = false
+watch(
+  () => voice.open && voice.phase === 'speaking' && !voice.confirm && !!voice.prefs?.bargeIn && !!voice.prefs?.bargeInSupported,
+  (on) => {
+    if (on === monitoring) return
+    monitoring = on
+    void bridge.voiceMonitor(on, lang()).catch(() => null)
+  },
+)
+
+/** 宿主听到员工开口了：已经接着在听这一句（刚才那一下的声音也算进去） */
+function bargedIn(turn: number) {
+  monitoring = false // 宿主那边已经把监听换成了这一句
+  stopSpeaking()
+  voice.turn = turn
+  voice.phase = 'listening'
+  voice.partial = ''
+  voice.error = ''
+}
+
+// 念的时候给星尘一点起伏（播放器拿不到真实音量）
+let raf = 0
+function animateSpeaking() {
+  cancelAnimationFrame(raf)
+  const tick = () => {
+    if (voice.phase !== 'speaking') return
+    const now = performance.now() / 1000
+    voice.level = 0.25 + 0.2 * Math.abs(Math.sin(now * 5.3)) * (0.6 + 0.4 * Math.sin(now * 1.7))
+    raf = requestAnimationFrame(tick)
+  }
+  raf = requestAnimationFrame(tick)
+}
+watch(
+  () => voice.phase,
+  (p) => {
+    if (p === 'speaking') animateSpeaking()
+    else if (p !== 'listening') voice.level = 0
+  },
+)
+
+// 员工在对话里点了「停止」：别念了，接着听
+watch(
+  () => (voice.conversationId ? convState(voice.conversationId).stopping : false),
+  (stopping) => {
+    if (stopping && voice.open) stopSpeaking()
+  },
+)
+
+registerFeature({
+  id: 'voice',
+  eventPrefix: 'voice.',
+  onEvent(e: HostEvent) {
+    const ev = e as unknown as { type: string; turn?: number; [k: string]: unknown }
+    if (ev.type === 'voice.hotkey') {
+      void toggleVoice()
+      return
+    }
+    if (ev.type === 'voice.wake') {
+      if (!voice.open) void openVoice()
+      return
+    }
+    if (ev.type === 'voice.bargein') {
+      if (voice.open && voice.phase === 'speaking') bargedIn(Number(ev.turn ?? 0))
+      else void bridge.voiceCancel().catch(() => null)
+      return
+    }
+    if (!voice.open || ev.turn !== voice.turn) return
+    switch (ev.type) {
+      case 'voice.level':
+        if (voice.phase === 'listening') voice.level = Number(ev.level ?? 0)
+        break
+      case 'voice.partial':
+        voice.partial = String(ev.text ?? '')
+        break
+      case 'voice.utterance':
+        void submit(String(ev.text ?? ''), String(ev.answer ?? ''))
+        break
+      case 'voice.timeout':
+        if (voice.confirm) return giveUpVoiceConfirm()
+        voice.phase = 'idle'
+        voice.partial = ''
+        voice.level = 0
+        break
+      case 'voice.error':
+        if (voice.confirm) return giveUpVoiceConfirm()
+        voice.phase = 'idle'
+        voice.level = 0
+        voice.error = errorText(String(ev.kind ?? ''), String(ev.message ?? ''))
+        break
+    }
+  },
+  onAppChanged() {
+    void loadVoiceStatus()
+  },
+})
+
+void loadVoiceStatus()

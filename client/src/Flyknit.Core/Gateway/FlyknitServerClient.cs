@@ -825,9 +825,16 @@ public sealed class FlyknitServerClient : IChatGateway, IEmbeddingGateway, Flykn
         SynthesizeSpeechAsync(text, language, ct);
 
     /// <summary>录音纪要：这台电脑能不能用、今天还剩多少（老服务端没有这个接口时返回 null）。</summary>
-    public async Task<Flyknit.Core.Meetings.MeetingServerStatus?> GetMeetingStatusAsync(CancellationToken ct)
+    public Task<Flyknit.Core.Meetings.MeetingServerStatus?> GetMeetingStatusAsync(CancellationToken ct) =>
+        GetSpeechStatusAsync("api/v1/speech/meeting-status", ct);
+
+    /// <summary>语音对话（docs/voice-chat.md）：开没开、配没配实时识别、今天还剩多少（老服务端返回 null）。</summary>
+    public Task<Flyknit.Core.Meetings.MeetingServerStatus?> GetVoiceStatusAsync(CancellationToken ct) =>
+        GetSpeechStatusAsync("api/v1/speech/voice-status", ct);
+
+    private async Task<Flyknit.Core.Meetings.MeetingServerStatus?> GetSpeechStatusAsync(string path, CancellationToken ct)
     {
-        using var req = Authorized(HttpMethod.Get, "api/v1/speech/meeting-status");
+        using var req = Authorized(HttpMethod.Get, path);
         using var resp = await SendAsync(req, ct);
         if (resp.StatusCode == System.Net.HttpStatusCode.NotFound)
         {
@@ -841,8 +848,8 @@ public sealed class FlyknitServerClient : IChatGateway, IEmbeddingGateway, Flykn
         return new Flyknit.Core.Meetings.MeetingServerStatus(B("enabled"), B("configured"), I("daily_minutes"), I("left_seconds"));
     }
 
-    /// <summary>录音纪要：连服务端的实时转写（WebSocket，设备令牌放请求头）。</summary>
-    public async Task<System.Net.WebSockets.WebSocket> ConnectRealtimeSpeechAsync(CancellationToken ct)
+    /// <summary>录音纪要、语音对话（purpose = "voice"）：连服务端的实时转写（WebSocket，设备令牌放请求头）。</summary>
+    public async Task<System.Net.WebSockets.WebSocket> ConnectRealtimeSpeechAsync(CancellationToken ct, string? purpose = null)
     {
         if (string.IsNullOrEmpty(_token))
         {
@@ -852,6 +859,7 @@ public sealed class FlyknitServerClient : IChatGateway, IEmbeddingGateway, Flykn
         var builder = new UriBuilder(new Uri(baseUri, "api/v1/speech/realtime"))
         {
             Scheme = baseUri.Scheme == Uri.UriSchemeHttps ? "wss" : "ws",
+            Query = purpose is null ? "" : "purpose=" + Uri.EscapeDataString(purpose),
         };
         var ws = new System.Net.WebSockets.ClientWebSocket();
         ws.Options.SetRequestHeader("Authorization", $"Bearer {_token}");

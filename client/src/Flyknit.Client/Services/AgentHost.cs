@@ -62,10 +62,18 @@ public sealed partial class AgentHost : IDisposable
     /// <summary>录音纪要（Core/Meetings）：退出前看看是不是还在录</summary>
     public Flyknit.Core.Meetings.MeetingFeature? Meetings { get; private set; }
 
+    /// <summary>语音对话（docs/voice-chat.md）：听员工说一句、转成文字交给界面；语音对话里的这一轮回答要口语、简短。</summary>
+    public Flyknit.Core.Voice.VoiceFeature Voice { get; }
+
     /// <summary>员工在录音纪要页开关了「开会提醒」：App 据此起停检测</summary>
     public event Action<bool>? MeetingReminderChanged;
 
     public bool MeetingReminderOn => _settings.MeetingReminder;
+
+    /// <summary>喊了唤醒词：App 把主窗口叫出来（界面收到 voice.wake 后打开语音对话）。可能在任意线程上触发。</summary>
+    public event Action? VoiceWakeRequested;
+
+    private Timer? _voiceWakeTimer;
 
     /// <summary>录音纪要的一句转写翻成 target：和划词翻译同一条路（翻译场景，服务端照常做数据保护）</summary>
     /// <summary>
@@ -297,6 +305,18 @@ public sealed partial class AgentHost : IDisposable
 
     public string UiLanguage => _settings.ResolveUiLanguage();
 
+    private async Task ReconcileVoiceWakeAsync()
+    {
+        try
+        {
+            await Voice.ReconcileWakeAsync();
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("唤醒词状态核对失败", ex);
+        }
+    }
+
     /// <summary>界面（WebBridge）准备好之后调用一次。</summary>
     public void AttachUi(IHostEvents events, IConfirmationHandler confirm)
     {
@@ -460,6 +480,39 @@ public sealed partial class AgentHost : IDisposable
         }, Log.Info);
         // 上次装好的先用起来（不联网）；服务端的新清单到了再同步
         Runtimes.LoadInstalled();
+        // 语音对话：每句开一个麦克风、一条转写连接（purpose=voice，服务端按 voice_chat 开关放行）；正在录会时不开始
+        Voice = new Flyknit.Core.Voice.VoiceFeature(
+            Audio.MicAudioSource.TryCreate,
+            () => new Flyknit.Core.Meetings.ServerRealtimeTranscriber(ct => Server.ConnectRealtimeSpeechAsync(ct, "voice")),
+            ct => Server.GetVoiceStatusAsync(ct),
+            evt => Events?.Post(evt),
+            () => Meetings?.Recording == true ? "正在录音纪要，麦克风被占用" : null,
+            extras: new Flyknit.Core.Voice.VoiceExtras
+            {
+                // 第二期：说话打断要录扬声器的声音来分辨回声；唤醒词用 Windows 自带的离线识别（声音不出这台电脑）
+                Loopback = Audio.LoopbackAudioSource.TryCreate,
+                WakeSpotter = () => new Audio.WindowsWakeWordSpotter(),
+                WakeAllowed = () => Security.On(Flyknit.Core.Security.SecuritySettings.VoiceChat, fallback: false)
+                    && Security.On(Flyknit.Core.Security.SecuritySettings.VoiceWakeWord, fallback: false),
+                ConfirmAllowed = () => Security.On(Flyknit.Core.Security.SecuritySettings.VoiceConfirm, fallback: false),
+                // 语音确认：找界面上那张确认卡片对应的请求；回答和点按钮一样交回给等着的那一步
+                // 经 ResolveConfirm 交回：和系统通知上点按钮一样，界面上的卡片跟着更新
+                FindConfirm = id => Confirm is Bridge.WebBridge web && web.FindConfirm(id) is { Request: { } request } pending
+                    ? new Flyknit.Core.Voice.VoiceConfirmTarget(pending.ConversationId, request, choice => web.ResolveConfirm(id, choice))
+                    : null,
+                Audit = entry => _auditSink.Record(entry),
+                Prefs = () => new Flyknit.Core.Voice.VoicePrefs(_settings.VoiceWake, _settings.VoiceBargeIn),
+                SavePrefs = prefs =>
+                {
+                    _settings.VoiceWake = prefs.Wake;
+                    _settings.VoiceBargeIn = prefs.BargeIn;
+                    _settings.Save();
+                },
+                Language = () => UiLanguage,
+                OnWake = () => VoiceWakeRequested?.Invoke(),
+            });
+        // 唤醒词跟着安全中心开关、录音纪要状态走：隔几秒核对一次（没开时什么都不做）
+        _voiceWakeTimer = new Timer(_ => _ = ReconcileVoiceWakeAsync(), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(3));
         // 功能模块（docs/extension-architecture.md）：底座只认扩展点，团队、派遣专家、子代理都从这里接进来。
         // 注册顺序就是出场顺序；互斥由各扩展自己声明（团队出场时派遣专家、子代理不出场）
         Teams = new Flyknit.Core.Teams.TeamFeature(Security, Server, id => Experts.Get(id), () => Dispatcher, message => Log.Warn(message),
@@ -468,6 +521,8 @@ public sealed partial class AgentHost : IDisposable
             new Flyknit.Core.Agent.Extensions.IRunExtension<Flyknit.Core.Agent.Extensions.RunScope>[]
             {
                 Teams,
+                // 语音对话：浮层开着的那个对话，这一轮回答要口语、简短（只加提示词，不加工具、不改权限）
+                Voice,
                 // 编码模式：员工正在看的项目、文件、位置 + 项目概况，放进本轮参考资料（Core/Code/EditorContext）
                 new Flyknit.Core.Code.EditorContextRunExtension(Code.Editors, Code.Handoffs),
                 // 项目：任务在某个项目的文件夹里时，第一次发消息带上项目目标和说明（Core/Projects）
@@ -535,6 +590,7 @@ public sealed partial class AgentHost : IDisposable
         BridgeModules = new Flyknit.Core.Hosting.BridgeModuleRegistry().Register(Teams).Register(Notices).Register(Code).Register(UserTerminals).Register(Projects).Register(SourceControl).Register(Lsp).Register(TrustedFolders).Register(Migration)
             .Register(Shares).Register(new Flyknit.Core.Dlp.DlpFeature(Server.SendShareAsync))
             .Register(new Flyknit.Core.Speech.ReadAloudFeature(Server))
+            .Register(Voice)
             .Register(new Flyknit.Core.Search.SearchFeature(() => Store))
             .Register(Meetings = new Flyknit.Core.Meetings.MeetingFeature(
                 meetingStore,
@@ -1996,6 +2052,15 @@ public sealed partial class AgentHost : IDisposable
         try
         {
             Meetings?.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(5));
+        }
+        catch (Exception)
+        {
+        }
+        // 语音对话正在听：关掉麦克风和转写连接、唤醒词
+        try
+        {
+            _voiceWakeTimer?.Dispose();
+            Voice.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(3));
         }
         catch (Exception)
         {

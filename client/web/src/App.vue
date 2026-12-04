@@ -7,6 +7,8 @@ import TopBar from './components/TopBar.vue'
 import Home from './components/Home.vue'
 import SearchPalette from './features/search/SearchPalette.vue'
 import MeetingPage from './features/meeting/MeetingPage.vue'
+import VoiceOverlay from './features/voice/VoiceOverlay.vue'
+import { voice } from './features/voice/store'
 import { meetingOf } from './features/meeting/store'
 import { openSearch, searchUi } from './features/search/store'
 import SkillsPage from './components/SkillsPage.vue'
@@ -440,6 +442,8 @@ onBeforeUnmount(() => {
     <!-- 搜索面板（features/search，Ctrl+K） -->
     <SearchPalette v-if="searchUi.open" />
     <NoticePopup />
+    <!-- 语音对话（features/voice，Ctrl+Alt+V） -->
+    <VoiceOverlay v-if="voice.open" />
     <ShareLayer />
     <MemoryDialog v-if="state.memoryOpen" />
     <UsageDialog v-if="state.usageOpen" />

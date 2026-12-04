@@ -99,6 +99,15 @@ public sealed class SecuritySettings
     /// <summary>子代理（spawn_agent，主助手按任务开分身去调研、干活）。默认关闭。</summary>
     public const string SubAgents = "subagents";
 
+    /// <summary>语音对话（服务端按它放行转写；客户端只用来决定唤醒词能不能开）。默认关闭。</summary>
+    public const string VoiceChat = "voice_chat";
+
+    /// <summary>语音对话的唤醒词：浮层关着时用本机离线识别听「你好小飞」。默认关闭，员工还要自己打开。</summary>
+    public const string VoiceWakeWord = "voice_wake_word";
+
+    /// <summary>语音对话里说「确认 / 取消」代替点按钮（只限 Voice/VoiceConfirmRules 放行的轻操作）。默认关闭。</summary>
+    public const string VoiceConfirm = "voice_confirm";
+
     /// <summary>命令行 / IDE 接入（flyknit -p、flyknit acp）。默认关闭，IT 给写程序的同事打开；关着时 flyknit.exe 拒绝执行任务。</summary>
     public const string CliAccess = "cli_access";
 

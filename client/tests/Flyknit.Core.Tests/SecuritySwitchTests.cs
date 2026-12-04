@@ -245,6 +245,10 @@ public class SecuritySwitchTests
             SecuritySettings.DataMigration,
             // McpTool.Assess 读它：后台勾了「本任务内同意一次」的连接器，会删改数据的操作本任务内同意一次即可（见 McpTests / SessionApprovalTests）
             SecuritySettings.McpTaskApproval,
+            // AgentHost 给 VoiceExtras 读这三项：唤醒词要语音对话 + 唤醒词都开（WakeAllowed）；语音确认（ConfirmAllowed，见 VoicePhase2Tests）
+            SecuritySettings.VoiceChat,
+            SecuritySettings.VoiceWakeWord,
+            SecuritySettings.VoiceConfirm,
         };
         var declared = typeof(SecuritySettings)
             .GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)

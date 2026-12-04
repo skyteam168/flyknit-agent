@@ -183,6 +183,11 @@ def test_a_setting_only_exists_if_something_enforces_it():
         # 员工端不读，按 /speech/meeting-status 的回应决定有没有「录音纪要」入口
         "meeting_minutes",
         "meeting_daily_minutes",
+        # 同上：语音对话（/speech/realtime?purpose=voice、/speech/voice-status），转写时长和录音纪要共用
+        "voice_chat",
+        # 客户端 AgentHost 读这两项（Core/Voice/VoiceFeature 的 VoiceExtras）：浮层关着时听不听唤醒词、能不能说「确认」代替点按钮
+        "voice_wake_word",
+        "voice_confirm",
         # 服务端 /agent/poll 读它（按这台电脑的部门 / 单台设置），回应里的 self_update 决定运维代理
         # 能不能把自己换成新版本（Flyknit.Agent Worker）。员工端不读，只在安全中心里显示
         "agent_self_update",

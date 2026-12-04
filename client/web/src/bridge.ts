@@ -8,6 +8,7 @@
  * 在普通浏览器中运行（npm run dev）时，使用 mockHost 模拟宿主。
  */
 import type { ProjectInfo } from './features/projects/types'
+import type { VoicePrefs } from './features/voice/types'
 import type { MeetingAttachment, MeetingDetail, MeetingReply, MeetingState, MeetingStatus, MeetingSummary } from './features/meeting/types'
 import type { CodeSearchResult, LspDiagnostic, LspReply, LspStatus, ScmResult, ScmStatus } from './features/code/types'
 import type { DocModel } from './documents'
@@ -234,6 +235,20 @@ class Bridge {
   readAloudStatus = () => this.call<{ enabled: boolean; languages: string[] }>('readAloud.status')
   readAloudSynthesize = (text: string, language: string) =>
     this.call<{ ok: true; mime: string; data: string } | { ok: false; kind: string; message: string }>('readAloud.synthesize', { text, language }, undefined, 90_000)
+  /** 语音对话（features/voice）：听一句、交给对话；浮层开着的对话这一轮回答口语化 */
+  voiceStatus = () =>
+    this.call<{ enabled: boolean; configured: boolean; leftSeconds: number; mic: boolean; prefs?: VoicePrefs }>('voice.status', {}, undefined, 20_000)
+  voiceListen = (language: string) =>
+    this.call<{ ok: boolean; turn: number; kind: string; message: string }>('voice.listen', { language }, undefined, 40_000)
+  voiceCommit = () => this.call<{ ok: boolean }>('voice.commit', {})
+  voiceCancel = () => this.call<{ ok: boolean }>('voice.cancel', {})
+  voiceSession = (conversationId: string, active: boolean) => this.call<{ ok: boolean }>('voice.session', { conversationId, active })
+  /** 第二期：唤醒词、说话打断的个人开关；语音确认；AI 念的时候听员工有没有开口 */
+  voicePrefs = (wake: boolean, bargeIn: boolean) => this.call<VoicePrefs>('voice.prefs', { wake, bargeIn }, undefined, 30_000)
+  voiceConfirmable = (requestId: string) => this.call<{ voice: boolean; reason: string }>('voice.confirmable', { requestId })
+  voiceConfirm = (requestId: string, text: string) =>
+    this.call<{ ok: boolean; answer: '' | 'yes' | 'no' | 'none'; reason: string }>('voice.confirm', { requestId, text })
+  voiceMonitor = (on: boolean, language = '') => this.call<{ ok: boolean }>('voice.monitor', { on, language }, undefined, 20_000)
   /** 录音纪要（features/meeting） */
   meetingStatus = () => this.call<MeetingStatus>('meeting.status', {}, undefined, 20_000)
   meetingStart = (language: string, mic: boolean, system: boolean, template = 'general') =>

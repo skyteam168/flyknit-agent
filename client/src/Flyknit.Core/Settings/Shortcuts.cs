@@ -63,6 +63,9 @@ public static class Shortcuts
 
         // 录音纪要：没在录时打开录音纪要页，在录时暂停 / 继续
         new ShortcutCommand("meeting.toggle", "window", "Ctrl+Alt+R", Global: true),
+
+        // 语音对话：打开语音对话浮层；开着时按下 = 结束（docs/voice-chat.md）
+        new ShortcutCommand("voice.toggle", "window", "Ctrl+Alt+V", Global: true),
     };
 
     /// <summary>修饰键的固定顺序，保证 "Shift+Ctrl+B" 和 "Ctrl+Shift+B" 算同一个键。</summary>

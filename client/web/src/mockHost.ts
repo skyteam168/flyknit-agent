@@ -106,7 +106,45 @@ const mockMyCommands: { name: string; title: string; description: string; templa
 
 export function createMockHost(): HostTransport {
   let handler: (data: unknown) => void = () => {}
-  const emit = (event: HostEvent) => handler({ kind: 'event', event })
+  /** 语音确认（?voiceconfirm）要按 requestId 找到确认卡片，所以记下发出去的确认 */
+  const confirmCards = new Map<string, { conversationId: string; callId: string }>()
+  const emit = (event: HostEvent) => {
+    if (event.type === 'tool.confirm') confirmCards.set(event.requestId, { conversationId: event.conversationId, callId: event.callId })
+    handler({ kind: 'event', event })
+  }
+  let voiceTurn = 0
+  let voiceTimer = 0
+  let bargeTimer = 0
+  let bargedOnce = false
+  /** 模拟员工说了一句：音量起伏、边说边出字、停一下算说完 */
+  const hearVoice = (turn: number, said: string) => {
+    clearInterval(voiceTimer)
+    let i = 0
+    voiceTimer = window.setInterval(() => {
+      if (turn !== voiceTurn) return clearInterval(voiceTimer)
+      i++
+      emit({ type: 'voice.level', turn, level: i < 18 ? 0.2 + 0.5 * Math.abs(Math.sin(i / 2)) : 0.02 } as HostEvent)
+      if (i % 3 === 0 && i <= 18) emit({ type: 'voice.partial', turn, text: said.slice(0, Math.ceil((said.length * i) / 18)) } as HostEvent)
+      if (i === 26) {
+        clearInterval(voiceTimer)
+        emit({ type: 'voice.utterance', turn, text: said } as HostEvent)
+      }
+    }, 120)
+  }
+  /** 下一句模拟员工说的话（语音确认时说「确认」） */
+  let voiceNext = ''
+  const voicePrefs = { wake: false, bargeIn: true }
+  const voicePrefsView = () => {
+    const q = new URLSearchParams(location.search)
+    return {
+      ...voicePrefs,
+      wakeAllowed: q.has('voicewake'),
+      wakePhrase: '你好小飞',
+      wakeProblem: voicePrefs.wake && q.has('wakeproblem') ? '这台电脑没有装中文或英文的语音识别（Windows 设置 › 时间和语言 › 语音），唤醒词用不了' : '',
+      bargeInSupported: true,
+      confirmAllowed: q.has('voiceconfirm'),
+    }
+  }
 
   // ---------- MCP 连接器（模拟管理员上架的几家） ----------
   const mcpVendor = (id: string, name: string, description: string, extra: Partial<McpVendor> = {}): McpVendor => ({
@@ -587,7 +625,7 @@ const mockMigrationHistory: Record<string, unknown>[] = []
     emit({ type: 'context.compacting', conversationId, phase: 'done', percent: 100, messages: 34 })
   }
 
-  const mockShortcuts = [{"id": "conversation.new", "group": "task", "binding": "Ctrl+N", "default": "Ctrl+N", "global": false, "fixed": false, "customized": false}, {"id": "conversation.prev", "group": "task", "binding": "Ctrl+[", "default": "Ctrl+[", "global": false, "fixed": false, "customized": false}, {"id": "conversation.next", "group": "task", "binding": "Ctrl+]", "default": "Ctrl+]", "global": false, "fixed": false, "customized": false}, {"id": "conversation.rename", "group": "task", "binding": "F2", "default": "F2", "global": false, "fixed": false, "customized": false}, {"id": "conversation.delete", "group": "task", "binding": "Ctrl+Delete", "default": "Ctrl+Delete", "global": false, "fixed": false, "customized": false}, {"id": "chat.send", "group": "chat", "binding": "Enter", "default": "Enter", "global": false, "fixed": true, "customized": false}, {"id": "chat.newline", "group": "chat", "binding": "Shift+Enter", "default": "Shift+Enter", "global": false, "fixed": true, "customized": false}, {"id": "chat.stop", "group": "chat", "binding": "Escape", "default": "Escape", "global": false, "fixed": false, "customized": false}, {"id": "chat.search", "group": "chat", "binding": "Ctrl+F", "default": "Ctrl+F", "global": false, "fixed": false, "customized": false}, {"id": "chat.regenerate", "group": "chat", "binding": "Ctrl+R", "default": "Ctrl+R", "global": false, "fixed": false, "customized": false}, {"id": "chat.focusInput", "group": "chat", "binding": "Ctrl+L", "default": "Ctrl+L", "global": false, "fixed": false, "customized": false}, {"id": "sidebar.toggle", "group": "view", "binding": "Ctrl+B", "default": "Ctrl+B", "global": false, "fixed": false, "customized": false}, {"id": "preview.toggle", "group": "view", "binding": "Ctrl+Shift+B", "default": "Ctrl+Shift+B", "global": false, "fixed": false, "customized": false}, {"id": "font.increase", "group": "view", "binding": "Ctrl+=", "default": "Ctrl+=", "global": false, "fixed": false, "customized": false}, {"id": "font.decrease", "group": "view", "binding": "Ctrl+-", "default": "Ctrl+-", "global": false, "fixed": false, "customized": false}, {"id": "font.reset", "group": "view", "binding": "Ctrl+0", "default": "Ctrl+0", "global": false, "fixed": false, "customized": false}, {"id": "search.open", "group": "panel", "binding": "Ctrl+K", "default": "Ctrl+K", "global": false, "fixed": false, "customized": false}, {"id": "settings.open", "group": "panel", "binding": "Ctrl+,", "default": "Ctrl+,", "global": false, "fixed": false, "customized": false}, {"id": "skills.open", "group": "panel", "binding": "Ctrl+Shift+S", "default": "Ctrl+Shift+S", "global": false, "fixed": false, "customized": false}, {"id": "memory.open", "group": "panel", "binding": "Ctrl+Shift+M", "default": "Ctrl+Shift+M", "global": false, "fixed": false, "customized": false}, {"id": "schedules.open", "group": "panel", "binding": "Ctrl+Shift+T", "default": "Ctrl+Shift+T", "global": false, "fixed": false, "customized": false}, {"id": "usage.open", "group": "panel", "binding": "Ctrl+Shift+U", "default": "Ctrl+Shift+U", "global": false, "fixed": false, "customized": false}, {"id": "window.fullscreen", "group": "window", "binding": "F11", "default": "F11", "global": false, "fixed": false, "customized": false}, {"id": "window.toggle", "group": "window", "binding": "Ctrl+Alt+Space", "default": "Ctrl+Alt+Space", "global": true, "fixed": false, "customized": false}, {"id": "selection.translate", "group": "window", "binding": "Ctrl+Alt+T", "default": "Ctrl+Alt+T", "global": true, "fixed": false, "customized": false}, {"id": "screenshot.ask", "group": "window", "binding": "Ctrl+Alt+S", "default": "Ctrl+Alt+S", "global": true, "fixed": false, "customized": false}, {"id": "meeting.toggle", "group": "window", "binding": "Ctrl+Alt+R", "default": "Ctrl+Alt+R", "global": true, "fixed": false, "customized": false}]
+  const mockShortcuts = [{"id": "conversation.new", "group": "task", "binding": "Ctrl+N", "default": "Ctrl+N", "global": false, "fixed": false, "customized": false}, {"id": "conversation.prev", "group": "task", "binding": "Ctrl+[", "default": "Ctrl+[", "global": false, "fixed": false, "customized": false}, {"id": "conversation.next", "group": "task", "binding": "Ctrl+]", "default": "Ctrl+]", "global": false, "fixed": false, "customized": false}, {"id": "conversation.rename", "group": "task", "binding": "F2", "default": "F2", "global": false, "fixed": false, "customized": false}, {"id": "conversation.delete", "group": "task", "binding": "Ctrl+Delete", "default": "Ctrl+Delete", "global": false, "fixed": false, "customized": false}, {"id": "chat.send", "group": "chat", "binding": "Enter", "default": "Enter", "global": false, "fixed": true, "customized": false}, {"id": "chat.newline", "group": "chat", "binding": "Shift+Enter", "default": "Shift+Enter", "global": false, "fixed": true, "customized": false}, {"id": "chat.stop", "group": "chat", "binding": "Escape", "default": "Escape", "global": false, "fixed": false, "customized": false}, {"id": "chat.search", "group": "chat", "binding": "Ctrl+F", "default": "Ctrl+F", "global": false, "fixed": false, "customized": false}, {"id": "chat.regenerate", "group": "chat", "binding": "Ctrl+R", "default": "Ctrl+R", "global": false, "fixed": false, "customized": false}, {"id": "chat.focusInput", "group": "chat", "binding": "Ctrl+L", "default": "Ctrl+L", "global": false, "fixed": false, "customized": false}, {"id": "sidebar.toggle", "group": "view", "binding": "Ctrl+B", "default": "Ctrl+B", "global": false, "fixed": false, "customized": false}, {"id": "preview.toggle", "group": "view", "binding": "Ctrl+Shift+B", "default": "Ctrl+Shift+B", "global": false, "fixed": false, "customized": false}, {"id": "font.increase", "group": "view", "binding": "Ctrl+=", "default": "Ctrl+=", "global": false, "fixed": false, "customized": false}, {"id": "font.decrease", "group": "view", "binding": "Ctrl+-", "default": "Ctrl+-", "global": false, "fixed": false, "customized": false}, {"id": "font.reset", "group": "view", "binding": "Ctrl+0", "default": "Ctrl+0", "global": false, "fixed": false, "customized": false}, {"id": "search.open", "group": "panel", "binding": "Ctrl+K", "default": "Ctrl+K", "global": false, "fixed": false, "customized": false}, {"id": "settings.open", "group": "panel", "binding": "Ctrl+,", "default": "Ctrl+,", "global": false, "fixed": false, "customized": false}, {"id": "skills.open", "group": "panel", "binding": "Ctrl+Shift+S", "default": "Ctrl+Shift+S", "global": false, "fixed": false, "customized": false}, {"id": "memory.open", "group": "panel", "binding": "Ctrl+Shift+M", "default": "Ctrl+Shift+M", "global": false, "fixed": false, "customized": false}, {"id": "schedules.open", "group": "panel", "binding": "Ctrl+Shift+T", "default": "Ctrl+Shift+T", "global": false, "fixed": false, "customized": false}, {"id": "usage.open", "group": "panel", "binding": "Ctrl+Shift+U", "default": "Ctrl+Shift+U", "global": false, "fixed": false, "customized": false}, {"id": "window.fullscreen", "group": "window", "binding": "F11", "default": "F11", "global": false, "fixed": false, "customized": false}, {"id": "window.toggle", "group": "window", "binding": "Ctrl+Alt+Space", "default": "Ctrl+Alt+Space", "global": true, "fixed": false, "customized": false}, {"id": "selection.translate", "group": "window", "binding": "Ctrl+Alt+T", "default": "Ctrl+Alt+T", "global": true, "fixed": false, "customized": false}, {"id": "screenshot.ask", "group": "window", "binding": "Ctrl+Alt+S", "default": "Ctrl+Alt+S", "global": true, "fixed": false, "customized": false}, {"id": "meeting.toggle", "group": "window", "binding": "Ctrl+Alt+R", "default": "Ctrl+Alt+R", "global": true, "fixed": false, "customized": false}, {"id": "voice.toggle", "group": "window", "binding": "Ctrl+Alt+V", "default": "Ctrl+Alt+V", "global": true, "fixed": false, "customized": false}]
 
   const approvals: { id: string; tool: string; shell: string; prefix: string; scope: string; display: string; approvedAt: string; lastUsedAt: string; uses: number }[] = [
     { id: 'r1', tool: 'run_shell', shell: 'powershell', prefix: 'npm run', scope: 'D:\\工作区\\日报', display: 'npm run *', approvedAt: now(), lastUsedAt: now(), uses: 6 },
@@ -2482,6 +2520,58 @@ const mockMigrationHistory: Record<string, unknown>[] = []
         await sleep(500)
         return libraryItems
       // 朗读：?tts=1 时模拟服务端配了朗读模型（返回静音音频）
+      // 语音对话（features/voice）：模拟听到一句话（有 ?voiceoff 时当没开）
+      case 'voice.status':
+        return { enabled: !new URLSearchParams(location.search).has('voiceoff'), configured: true, leftSeconds: 3600, mic: true, prefs: voicePrefsView() }
+      case 'voice.prefs':
+        voicePrefs.wake = !!p.wake
+        voicePrefs.bargeIn = !!p.bargeIn
+        return voicePrefsView()
+      case 'voice.confirmable': {
+        const ok = new URLSearchParams(location.search).has('voiceconfirm') && confirmCards.has(p.requestId)
+        if (ok) voiceNext = '确认'
+        return { voice: ok, reason: ok ? '' : 'disabled' }
+      }
+      case 'voice.confirm': {
+        const card = confirmCards.get(p.requestId)
+        if (!card || !confirmWaiters.has(p.requestId)) return { ok: false, answer: '', reason: 'gone' }
+        const text = String(p.text ?? '').replace(/[。.!！,，\s]/g, '')
+        const answer = /^(确认|确定|好的?|可以|yes|ok)$/i.test(text) ? 'yes' : /^(取消|不要?|算了|no|cancel)$/i.test(text) ? 'no' : 'none'
+        if (answer === 'none') return { ok: true, answer, reason: '' }
+        confirmWaiters.get(p.requestId)?.(answer === 'yes' ? 'allowOnce' : 'reject')
+        confirmWaiters.delete(p.requestId)
+        emit({ type: 'tool.confirmResolved', conversationId: card.conversationId, callId: card.callId, choice: answer === 'yes' ? 'allow' : 'reject' })
+        return { ok: true, answer, reason: '' }
+      }
+      case 'voice.monitor':
+        // ?bargein：AI 念了一会儿，模拟员工开口打断
+        clearTimeout(bargeTimer)
+        if (p.on && new URLSearchParams(location.search).has('bargein') && !bargedOnce) {
+          bargeTimer = window.setTimeout(() => {
+            bargedOnce = true
+            const turn = ++voiceTurn
+            emit({ type: 'voice.bargein', turn } as HostEvent)
+            hearVoice(turn, '等一下，先只整理九月的')
+          }, 500)
+        }
+        return { ok: true }
+      case 'voice.listen': {
+        const turn = ++voiceTurn
+        const lines = ['帮我把这些日报按月份整理好', '今天车间三号线的产量是多少', '谢谢，没有了']
+        const said = voiceNext || lines[(turn - 1) % lines.length]
+        voiceNext = ''
+        hearVoice(turn, said)
+        return { ok: true, turn, kind: '', message: '' }
+      }
+      case 'voice.commit':
+      case 'voice.cancel':
+        if (method === 'voice.cancel') {
+          voiceTurn++
+          clearInterval(voiceTimer)
+        }
+        return { ok: true }
+      case 'voice.session':
+        return { ok: true }
       case 'meeting.status':
         return { supported: true, enabled: true, configured: true, dailyMinutes: 240, leftSeconds: 13200, mic: true, system: true, state: meetingLive, reminder: meetingReminder, templates: ['general', 'production', 'quality', 'customer', 'training', 'interview'] }
       case 'meeting.start': {
@@ -2835,6 +2925,13 @@ const mockMigrationHistory: Record<string, unknown>[] = []
         if (p.mode === 'interrupt') {
           list.unshift(item)
           stopped.add(p.conversationId)
+          // 和宿主停止任务一样：正在等的确认当拒绝
+          for (const [rid, card] of confirmCards) {
+            if (card.conversationId !== p.conversationId || !confirmWaiters.has(rid)) continue
+            confirmWaiters.get(rid)?.('reject')
+            confirmWaiters.delete(rid)
+            emit({ type: 'tool.confirmResolved', conversationId: card.conversationId, callId: card.callId, choice: 'reject' })
+          }
         } else list.push(item)
         inbox.set(p.conversationId, list)
         emitInbox(p.conversationId)

@@ -42,6 +42,7 @@ export default defineConfig({
             { text: '分享对话', link: '/guide/share' },
             { text: '朗读回答', link: '/guide/read-aloud' },
             { text: '录音纪要', link: '/guide/meeting' },
+            { text: '语音对话', link: '/guide/voice' },
             { text: '让 AI 出图', link: '/guide/images' },
           ],
         },

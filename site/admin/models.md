@@ -13,7 +13,7 @@
 | `embedding` | 向量（按意思检索记忆；不配就只按字面匹配） |
 | `asr` | 语音转文字 |
 | `background` | 后台整理：压缩长对话、任务复盘、整理记忆、判断任务是否卡住（不配就用办事的模型） |
-| `asr_realtime` | 实时语音识别（录音纪要：电脑上开会边说边转文字），还要在安全中心打开「录音纪要」 |
+| `asr_realtime` | 实时语音识别（录音纪要：电脑上开会边说边转文字；语音对话：和 AI 说话），还要在安全中心打开「录音纪要」或「语音对话」，两者共用每天的转写分钟数 |
 | `asr_file` | 录音文件转写（手机录音纪要：手机录完的整场会议在服务端整段转写，选文件转写模型：百炼 paraformer-v2、fun-asr 或 qwen3-asr-flash-filetrans。配成只收短音频的 qwen3-asr-flash 时会自动改用 qwen3-asr-flash-filetrans）；要区分发言人，在模型的「额外参数」里写 `{"file_parameters": {"diarization_enabled": true}}` |
 | `image` | AI 生图（阿里百炼 qwen-image-plus / qwen-image-max、万相 wan2.x-t2i，或其他 OpenAI 兼容的生图服务），还要在安全中心打开「AI 生图」 |
 

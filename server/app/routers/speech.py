@@ -229,9 +229,10 @@ async def build_realtime_target(session: AsyncSession) -> asr_realtime.RealtimeT
     )
 
 
-async def _meeting_state(session: AsyncSession, device: Device) -> dict:
+async def _meeting_state(session: AsyncSession, device: Device, switch: str = "meeting_minutes") -> dict:
+    """录音纪要和语音对话共用：各自一个开关（switch），实时识别模型和每天的转写时长是同一份。"""
     security = await device_security.effective_for(session, device)
-    enabled = bool(_setting(security, "meeting_minutes", False))
+    enabled = bool(_setting(security, switch, False))
     limit = int(_setting(security, "meeting_daily_minutes", 240))
     configured = True
     try:
@@ -242,6 +243,12 @@ async def _meeting_state(session: AsyncSession, device: Device) -> dict:
     used = await mobile_meeting.used_seconds(session, device.id)
     return {"enabled": enabled, "configured": configured, "daily_minutes": limit,
             "used_seconds": used, "left_seconds": max(0, limit * 60 - used)}
+
+
+@router.get("/speech/voice-status")
+async def voice_status(device: Device = Depends(require_device), session: AsyncSession = Depends(get_session)):
+    """员工端问：这台电脑能不能用语音对话（开关、实时识别模型、今天还能转写多久）。"""
+    return await _meeting_state(session, device, "voice_chat")
 
 
 @router.get("/speech/meeting-status")
@@ -263,7 +270,7 @@ async def _ws_device(ws: WebSocket) -> Device | None:
 @router.websocket("/speech/realtime")
 async def realtime(ws: WebSocket):
     """
-    录音纪要的实时转写。协议（员工端 ↔ 我们的服务端）：
+    录音纪要、语音对话（?purpose=voice）的实时转写。协议（员工端 ↔ 我们的服务端）：
     - 员工端先发 {"type":"start","language":"zh-CN"}，之后发二进制音频（16kHz 单声道 16 位 PCM，每块约 100 毫秒），
       说完发 {"type":"stop"}；
     - 服务端回 {"type":"ready"}、{"type":"partial"|"final","text","begin","end"}（毫秒，从这一段开始算）、
@@ -275,6 +282,9 @@ async def realtime(ws: WebSocket):
         await ws.close(code=4401)
         return
     await ws.accept()
+    # 语音对话（docs/voice-chat.md）走同一条转写通道：开关看 voice_chat，时长和录音纪要共用
+    voice = ws.query_params.get("purpose") == "voice"
+    feature = "语音对话" if voice else "录音纪要"
 
     async def fail(message: str, kind: str) -> None:
         try:
@@ -285,9 +295,9 @@ async def realtime(ws: WebSocket):
 
     async with get_sessionmaker()() as s:
         device = await s.get(Device, device.id)
-        state = await _meeting_state(s, device)
+        state = await _meeting_state(s, device, "voice_chat" if voice else "meeting_minutes")
         if not state["enabled"]:
-            await fail("录音纪要还没有开放，请联系 IT 在安全中心打开", "disabled")
+            await fail(f"{feature}还没有开放，请联系 IT 在安全中心打开", "disabled")
             return
         if not state["configured"]:
             await fail("还没有配置实时语音识别模型，请联系 IT 在「模型路由」给「实时语音识别」选一个模型", "not_configured")
@@ -371,14 +381,15 @@ async def realtime(ws: WebSocket):
                 await usage_store.record_requests(s, device.id, "asr_realtime", seconds)
             s.add(AuditLog(
                 device_id=device.id, machine_name=device.machine_name, user_name=device.user_name,
-                tool_name="meeting.transcribe", arguments=json.dumps({"seconds": seconds, "model": target.display_name}),
+                tool_name="voice.transcribe" if voice else "meeting.transcribe",
+                arguments=json.dumps({"seconds": seconds, "model": target.display_name}),
                 scene="asr_realtime", risk="auto", decision="auto", status="error" if error else "ok",
-                summary=f"录音纪要转写 {seconds} 秒" + (f"：{error.args[0]}" if error else ""),
+                summary=f"{feature}转写 {seconds} 秒" + (f"：{error.args[0]}" if error else ""),
             ))
             await s.commit()
         except Exception:  # noqa: BLE001
-            log.warning("记录录音纪要用量失败 device=%s", device.id, exc_info=True)
-    log.info("录音纪要转写 device=%s 秒=%s 模型=%s 协议=%s", device.id, seconds, target.display_name, upstream.protocol)
+            log.warning("记录%s用量失败 device=%s", feature, device.id, exc_info=True)
+    log.info("%s转写 device=%s 秒=%s 模型=%s 协议=%s", feature, device.id, seconds, target.display_name, upstream.protocol)
 
     try:
         if over_quota:

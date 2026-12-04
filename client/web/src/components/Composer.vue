@@ -38,6 +38,7 @@ import {
   Zap,
   X,
   Users,
+  AudioLines,
 } from '@lucide/vue'
 import Popover from './Popover.vue'
 import VendorIcon from './VendorIcon.vue'
@@ -56,6 +57,7 @@ import RunSummary from '../features/code/RunSummary.vue'
 // 编码模式下方案由 features/code 的方案卡片显示（这一行「方案好了」就不重复了）
 import { codeIntent, ide, ideActive, planCardVisible, toggleIde } from '../features/code/store'
 import UsageWarning from './UsageWarning.vue'
+import { openVoice, voice } from '../features/voice/store'
 import ExpertAvatar from './ExpertAvatar.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
 import { useOverflow } from '../overflow'
@@ -726,6 +728,8 @@ onBeforeUnmount(() => {
   if (state.speech.phase !== 'idle') cancelSpeech()
 })
 
+// 语音对话（features/voice）：IT 打开了、配了实时识别、有麦克风；翻译模式不用
+const voiceReady = computed(() => voice.available && micReady.value && mode.value !== 'translate')
 // 输入框底部两行工具栏放不下时，次要按钮按顺序收进「…」，变宽再逐个放回来（不换行）
 const barEl = ref<HTMLElement>()
 const footEl = ref<HTMLElement>()
@@ -735,6 +739,7 @@ const mcpPop = ref<InstanceType<typeof Popover>>()
 const barKeys = () => [
   'attach',
   ...(micReady.value ? ['mic'] : []),
+  ...(voiceReady.value ? ['voice'] : []),
   ...(original.value === null && mode.value !== 'translate' ? ['enhance'] : []),
   'quota',
   ...(mode.value !== 'translate' ? ['deep'] : []),
@@ -745,7 +750,7 @@ const footKeys = () =>
   mode.value === 'agent'
     ? ['plan', ...(longAllowed.value ? ['long'] : []), ...(sandboxAllowed.value ? ['sandbox'] : []), 'note']
     : ['note']
-const barOv = useOverflow(barEl, barKeys, [() => state.app?.modelName, () => busy.value, () => connected.value.length])
+const barOv = useOverflow(barEl, barKeys, [() => state.app?.modelName, () => busy.value, () => connected.value.length, () => voiceReady.value])
 const footOv = useOverflow(footEl, footKeys, [() => state.app?.defaultWorkspace, () => current.value?.id])
 watch(locale, () => {
   barOv.remeasure()
@@ -1086,6 +1091,10 @@ function openFromMore(which: 'skills' | 'mcp', close: () => void) {
               <Mic :size="16" class="ico" :class="{ on: speech.phase !== 'idle' }" />
               <span class="pop-text"><strong>{{ t(speech.phase === 'idle' ? 'ui.speech.start' : 'ui.speech.cancel') }}</strong></span>
             </button>
+            <button v-if="barOv.isHidden('voice')" type="button" class="pop-opt" :disabled="offline" @click="close(); openVoice()">
+              <AudioLines :size="16" class="ico" />
+              <span class="pop-text"><strong>{{ t('ui.voice.open') }}</strong></span>
+            </button>
           </template>
         </Popover>
 
@@ -1142,6 +1151,18 @@ function openFromMore(which: 'skills' | 'mcp', close: () => void) {
           @click="speech.phase === 'idle' ? startSpeech() : cancelSpeech()"
         >
           <Mic :size="17" />
+        </button>
+        <button
+          v-if="voiceReady"
+          type="button"
+          class="tool-btn icon-only"
+          data-ov="voice"
+          :class="{ on: voice.open, 'ov-hide': barOv.isHidden('voice') }"
+          :disabled="offline"
+          :title="t('ui.voice.open')"
+          @click="openVoice()"
+        >
+          <AudioLines :size="17" />
         </button>
         <template v-if="busy">
           <span class="send-wrap">
