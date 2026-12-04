@@ -202,4 +202,51 @@ public class RunExtensionTests
         Assert.False(none.FiltersTools);
         Assert.Equal(Security.PermissionMode.Full, none.CapPermission(Security.PermissionMode.Full));
     }
+
+    private sealed class ChatExt(Func<RunContribution?> prepare) : IRunExtension<RunScope>
+    {
+        public string Id => "chatty";
+        public bool InChat => true;
+        public ValueTask<RunContribution?> PrepareAsync(RunScope scope, CancellationToken ct) => ValueTask.FromResult(prepare());
+    }
+
+    [Fact]
+    public async Task ChatModeOnlyAsksChatExtensionsAndKeepsOnlyPrompts()
+    {
+        // 对话模式没有工具（不变量 4）：只问愿意在对话模式出场的扩展，它给的工具、模型、权限、上限都不要
+        var ended = 0;
+        var agentOnly = new Ext("a", () => new RunContribution { SystemPrompt = "A", Tools = new[] { new Named("t1") } });
+        var pipeline = new RunExtensionPipeline<RunScope>(new IRunExtension<RunScope>[]
+        {
+            agentOnly,
+            new ChatExt(() => new RunContribution
+            {
+                SystemPrompt = "SPOKEN",
+                TurnContext = "ctx",
+                Tools = new[] { new Named("t2") },
+                ModelId = 7,
+                MaxRunTokens = 100,
+                AllowTool = _ => false,
+                CapPermission = _ => Security.PermissionMode.ReadOnly,
+                OnEnd = () => ended++,
+            }),
+        });
+        using (var chat = await pipeline.PrepareAsync(Scope(), CancellationToken.None, chat: true))
+        {
+            Assert.Equal(0, agentOnly.Calls);
+            Assert.Equal(new[] { "chatty" }, chat.ActiveIds);
+            Assert.Equal("SPOKEN", chat.SystemPrompt);
+            Assert.Equal("ctx", chat.TurnContext);
+            Assert.Empty(chat.Tools);
+            Assert.Null(chat.ModelId);
+            Assert.Null(chat.MaxRunTokens);
+            Assert.False(chat.FiltersTools);
+            Assert.Equal(Security.PermissionMode.Full, chat.CapPermission(Security.PermissionMode.Full));
+        }
+        Assert.Equal(1, ended); // 收尾照样调
+
+        // 办事模式照旧都问
+        using var agent = await pipeline.PrepareAsync(Scope(), CancellationToken.None);
+        Assert.Equal(new[] { "a", "chatty" }, agent.ActiveIds);
+    }
 }

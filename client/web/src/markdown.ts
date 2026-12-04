@@ -73,8 +73,12 @@ md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
 // 客户端会把它们识别出来执行或去掉（见 ToolMarkup.cs），这里只管显示：流式输出途中和旧消息里都不让用户看到这些标记。
 const TOOL_MARKUP = /<\s*[｜|]\s*DSML\s*[｜|]|<\s*[｜|]\s*tool[▁_ ]calls?[▁_ ]begin\s*[｜|]\s*>|<tool_call>/i
 
+// 语音对话里对话模式的 AI 回「要动手做」的记号（见 features/voice/store.ts 的 HANDOFF）：界面会转办事重答，这行不给人看
+const HANDOFF_MARK = /^\s*\[\[\s*TASK\s*\]\]\s*/i
+
 /** 从第一个工具调用标记起截掉。没有标记时原样返回 */
 export function stripToolMarkup(text: string): string {
+  if (HANDOFF_MARK.test(text)) text = text.replace(HANDOFF_MARK, '')
   const m = TOOL_MARKUP.exec(text)
   return m ? text.slice(0, m.index).trimEnd() : text
 }

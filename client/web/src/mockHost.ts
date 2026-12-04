@@ -1283,6 +1283,15 @@ const mockMigrationHistory: Record<string, unknown>[] = []
       await teamTask(c, list, text)
       return
     }
+    // 开发预览：语音对话默认是对话模式，员工要动手做事时 AI 只回记号，界面转办事重答（docs/voice-chat.md）
+    if (c.mode === 'chat' && /帮我|整理|打开|新建/.test(text)) {
+      await stream(id, '[[TASK]]')
+      const msg: UiMessage = { id: uid(), role: 'assistant', content: '[[TASK]]', createdAt: now(), modelName: 'Qwen3.5-397B' }
+      list.push(msg)
+      emit({ type: 'chat.message', conversationId: id, message: msg })
+      emit({ type: 'chat.done', conversationId: id, stopReason: 'Completed', modelName: 'Qwen3.5-397B' })
+      return
+    }
     let finalText: string
     if (/网页|浏览器|browser/i.test(text)) {
       // 开发预览：AI 浏览器在操作内部网页，右侧出现「浏览器」标签

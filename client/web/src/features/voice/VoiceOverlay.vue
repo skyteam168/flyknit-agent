@@ -225,7 +225,8 @@ onMounted(() => nextTick(() => orbButton.value?.focus()))
       <div v-if="voice.checking" class="a">{{ t('ui.voice.checking') }}</div>
       <div v-else-if="voice.error" class="err">{{ voice.error }}</div>
       <div v-else-if="voice.confirm" class="ask">
-        <div class="what">{{ voice.confirm.summary }}</div>
+        <div class="what">{{ voice.confirm.label }}</div>
+        <div class="detail" :title="voice.confirm.summary">{{ voice.confirm.summary }}</div>
         <div class="say">{{ t('ui.voice.confirmSay') }}</div>
         <div class="btns">
           <button type="button" class="ok" @click="confirmByButton(true)">{{ t('ui.voice.confirmYes') }}</button>
@@ -233,7 +234,7 @@ onMounted(() => nextTick(() => orbButton.value?.focus()))
         </div>
       </div>
       <div v-else class="a">{{ replyLine }}</div>
-      <div v-if="currentStep && voice.phase === 'thinking'" class="step">{{ currentStep }}</div>
+      <div v-if="currentStep && voice.phase === 'thinking'" class="step">{{ currentStep }}…</div>
     </div>
     <div class="foot">{{ hint }} · {{ t('ui.voice.escHint') }}</div>
   </div>
@@ -346,6 +347,15 @@ onMounted(() => nextTick(() => orbButton.value?.focus()))
   color: #fde68a;
   font-size: calc(16px * var(--font-scale, 1));
   overflow-wrap: anywhere;
+}
+.cap .detail {
+  max-width: 100%;
+  margin-top: 6px;
+  overflow: hidden;
+  color: #64748b;
+  font-size: calc(12px * var(--font-scale, 1));
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .cap .say {
   margin-top: 8px;

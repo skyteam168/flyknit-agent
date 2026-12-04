@@ -41,8 +41,20 @@ public sealed class VoiceFeature : IBridgeModule, IRunExtension<RunScope>, IAsyn
         "员工现在是开口跟你说话，你的回答会被念出来。\n" +
         "- 用口语回答，先说结论，一般一到三句话；\n" +
         "- 不要用表格、代码块、链接、列表符号和表情；必须给出表格、清单、长文档时照常做完（写进文件或放在回答后面），开头先用一两句话说清结论，并提一句「详细的在聊天窗口里」；\n" +
+        "- 不要在回答里贴代码、命令或文件内容，也不要说「这里有一段代码」：直接说做了什么、结果怎样；员工明确要代码时写进文件，口头只说写在哪；\n" +
         "- 员工的话是语音识别出来的，可能有同音错字，按意思理解；听不清或有歧义时先用一句话问清楚，不要猜着去做会改东西的事；\n" +
         "- 用员工说话的语言回答。";
+
+    /// <summary>界面认这个记号：对话模式里 AI 只回这一行，表示这件事要动手做，界面把这个对话转成办事模式重新答这一句。</summary>
+    public const string HandoffMarker = "[[TASK]]";
+
+    /// <summary>
+    /// 语音对话默认是「对话」模式（没有工具，不会有确认打断聊天）。员工要动手做事时 AI 回一个记号，
+    /// 界面把同一个对话转成办事模式再答这一句（办事模式的确认、安全闸门照旧）。
+    /// </summary>
+    public const string ChatHandoffPrompt =
+        "\n- 你现在在「对话」模式，没有工具，不能操作电脑、文件、网页、软件。员工要你动手做事（打开、查找、整理、新建、修改文件，执行命令，查电脑上的东西，发消息之类）时，" +
+        "不要说做不到，也不要假装做了：整个回答只写一行 " + HandoffMarker + "，不加别的字，系统会转到办事模式接着做。只是聊天、问问题、出主意时照常回答。";
 
     private readonly Func<IAudioSource?> _mic;
     private readonly Func<IRealtimeTranscriber> _transcriber;
@@ -149,10 +161,16 @@ public sealed class VoiceFeature : IBridgeModule, IRunExtension<RunScope>, IAsyn
 
     string IRunExtension<RunScope>.Id => ExtensionId;
 
+    // 对话模式也要口语回答（语音对话默认就是对话模式）
+    bool IRunExtension<RunScope>.InChat => true;
+
     ValueTask<RunContribution?> IRunExtension<RunScope>.PrepareAsync(RunScope scope, CancellationToken ct) =>
         ValueTask.FromResult(scope.Conversation.Id == _conversationId && !scope.Unattended
-            ? new RunContribution { SystemPrompt = SpokenPrompt }
+            ? new RunContribution { SystemPrompt = PromptFor(scope.Conversation.Mode) }
             : null);
+
+    /// <summary>这个模式的语音对话要求：对话模式多一条「要动手做事就回记号」。</summary>
+    public static string PromptFor(ConversationMode mode) => mode == ConversationMode.Chat ? SpokenPrompt + ChatHandoffPrompt : SpokenPrompt;
 
     // ---------- 听 ----------
 

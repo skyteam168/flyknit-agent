@@ -15,7 +15,7 @@
 import { computed, reactive, watch } from 'vue'
 import { bridge } from '../../bridge'
 import { i18n } from '../../i18n'
-import { answerConfirm, convState, ensureConversation, interject, registerFeature, send, state } from '../../store'
+import { answerConfirm, convState, draftMode, ensureConversation, interject, mcpToolLabel, regenerate, registerFeature, send, state } from '../../store'
 import type { HostEvent } from '../../types'
 import { createSpeaker, stopReading } from '../readaloud/store'
 import { detectLang, toSpeakable, type SpeechLang } from '../readaloud/text'
@@ -52,7 +52,7 @@ export const voice = reactive({
   /** 刚打开、还在问宿主能不能用（浮层先出来，问完再开始听） */
   checking: false,
   /** 正在用嘴确认的那一步 */
-  confirm: null as { requestId: string; callId: string; summary: string; tries: number } | null,
+  confirm: null as { requestId: string; callId: string; label: string; summary: string; tries: number } | null,
 })
 
 /** 问一次开没开（启动时、安全中心开关变了时）；老宿主、离线都当没开 */
@@ -124,6 +124,8 @@ export async function openVoice() {
   }
   askedByVoice.clear()
   awaitingRun = false
+  bargeInOff = false
+  fromBargeIn = false
   voice.conversationId = state.currentId
   // 先告诉宿主浮层开着（还没有对话也要说）：开着的时候唤醒词不听
   await bridge.voiceSession(voice.conversationId ?? '', true).catch(() => null)
@@ -226,6 +228,16 @@ function errorText(kind: string, message: string) {
 async function submit(text: string, answer = '') {
   const body = text.trim()
   if (voice.confirm) return void answerByVoice(body)
+  // 「打断」听到的其实是 AI 自己刚念的话（外放的回声）：不发出去，这次语音对话也不再用说话打断（点光球照样能打断）
+  if (fromBargeIn && isEcho(body, bargedReply)) {
+    fromBargeIn = false
+    bargeInOff = true
+    voice.partial = ''
+    voice.phase = 'thinking'
+    if (voice.conversationId && convState(voice.conversationId).busy) return
+    return void listen()
+  }
+  fromBargeIn = false
   if (answer === 'end') return void closeVoice()
   if (!body) return void listen()
   voice.heard = body
@@ -236,9 +248,11 @@ async function submit(text: string, answer = '') {
   draftSpoken = ''
   seenMessages = -1
   overflowSaid = false
+  handoff = false
+  handedOff = false
   // 浮层打开后员工切到了别的对话：跟着切过去的那个对话说
   try {
-    const id = await ensureConversation()
+    const id = await voiceConversation()
     if (voice.conversationId !== id) {
       if (voice.conversationId) await bridge.voiceSession(voice.conversationId, false).catch(() => null)
       voice.conversationId = id
@@ -267,6 +281,74 @@ async function submit(text: string, answer = '') {
   }
 }
 
+/**
+ * 语音对话默认用「对话」模式（没有工具，不会有确认打断聊天）：新任务开成对话；
+ * 已经在办的任务、选了专家 / 团队 / 长任务 / 计划 / 沙箱的、翻译，照原样。员工要动手做事时 AI 回记号，再转办事（handOff）。
+ */
+async function voiceConversation(): Promise<string> {
+  const c = state.currentId ? state.conversations.find((x) => x.id === state.currentId) : null
+  if (c) {
+    const empty = c.messageCount === 0 && convState(c.id).messages.length === 0
+    if (empty && c.mode === 'agent' && !c.expertId && !c.teamId && !c.longMode && !c.sandbox && !state.planMode[c.id]) {
+      await bridge.setMode(c.id, 'chat')
+      setLocalMode(c.id, 'chat')
+    }
+    return c.id
+  }
+  const plain = draftMode.mode === 'agent' && !draftMode.expertId && !draftMode.teamId && !draftMode.longMode && !draftMode.planMode && !draftMode.sandbox
+  if (!plain) return ensureConversation()
+  draftMode.mode = 'chat'
+  try {
+    return await ensureConversation()
+  } finally {
+    draftMode.mode = 'agent'
+  }
+}
+
+/** 等宿主时侧栏列表可能已经刷新成新的对象：按编号找当前列表里的那个改 */
+function setLocalMode(id: string, mode: 'chat' | 'agent') {
+  const c = state.conversations.find((x) => x.id === id)
+  if (c) c.mode = mode
+}
+
+/** 对话模式里 AI 只回这一行：这件事要动手做（和宿主 VoiceFeature.HandoffMarker 一致） */
+export const HANDOFF = /^\s*\[\[\s*TASK\s*\]\]/i
+/** 回答开头可能还在半路的记号（「[」「[[TA」）：先别念 */
+export function maybeHandoff(text: string) {
+  const head = text.trimStart().slice(0, 8).toUpperCase().replace(/\s+/g, '')
+  return head.length > 0 && ('[[TASK]]'.startsWith(head) || HANDOFF.test(text))
+}
+
+/** 这一轮 AI 回了记号；handedOff：这句已经转过一次（不再转第二次） */
+let handoff = false
+let handedOff = false
+
+/** 把这个对话转成办事模式，重新答员工刚说的这句（办事模式的确认、安全闸门照旧） */
+async function handOff(id: string): Promise<boolean> {
+  handoff = false
+  if (handedOff) return false
+  handedOff = true
+  const c = state.conversations.find((x) => x.id === id)
+  if (!c || c.mode !== 'chat' || state.currentId !== id || convState(id).busy) return false
+  try {
+    await bridge.setMode(id, 'agent')
+  } catch {
+    return false
+  }
+  setLocalMode(id, 'agent')
+  voice.reply = ''
+  voice.phase = 'thinking'
+  spokenChars = 0
+  draftSpoken = ''
+  // 先说一句，员工知道要开始动手了
+  enqueue(t('ui.voice.handingOff'))
+  const started = regenerate()
+  // regenerate 先同步去掉记号那条回答、开始新的一轮：之后新出来的才是办事的回答
+  seenMessages = convState(id).messages.length
+  await started
+  return true
+}
+
 // ---------- 边生成边念 ----------
 
 let speaking = false
@@ -280,7 +362,8 @@ let overflowSaid = false
 
 function queue(raw: string) {
   if (!voice.open || !raw.trim()) return
-  const text = toSpeakable(raw, { code: t('ui.readAloud.code'), table: t('ui.readAloud.table') })
+  // 语音对话里代码和表格直接跳过，不说「这里有一段代码」：员工要的是结论，细节在聊天窗口里
+  const text = toSpeakable(raw, { code: '', table: '' })
   if (!text) return
   if (spokenChars >= SPOKEN_MAX) {
     if (!overflowSaid) {
@@ -302,6 +385,7 @@ function enqueue(text: string) {
   void speaker.say(text, detectLang(text, lang())).then(() => {
     if (g !== generation) return
     pending--
+    if (pending === 0) flushDrained()
     maybeListenAgain()
   })
 }
@@ -315,6 +399,7 @@ function stopSpeaking() {
   pending = 0
   speaking = false
   speaker.stop()
+  flushDrained()
 }
 
 /** 打断发出去以后，等新的一轮开始（旧的一轮先结束）；等不来（宿主已经接着发完了之类）就照常往下走 */
@@ -347,10 +432,19 @@ const run = computed(() => {
   // 只有一张普通确认卡片在等（不是合并确认、不是提问）：可能能用嘴答
   const cards = Object.values(s.tools).filter((x) => x.state === 'waiting')
   const single = !s.batch && cards.length === 1 && cards[0].confirm && !cards[0].confirm.bundle ? cards[0] : null
-  const confirm = single?.confirm ? { requestId: single.confirm.requestId, callId: single.callId, summary: single.summary } : null
+  const confirm = single?.confirm
+    ? { requestId: single.confirm.requestId, callId: single.callId, label: friendlyTool(single.name), summary: single.summary }
+    : null
   // 带上 phase：听的时候发生的变化（比如这时来了确认卡片）在听完以后还要再看一遍
-  return { busy: s.busy, draft: s.draft?.content ?? '', count: s.messages.length, waiting, confirm, step: step?.summary ?? '', phase: voice.phase }
+  // 正在做的那一步只显示「执行命令」「读取文件」这样的名字：命令原文员工看不懂
+  return { busy: s.busy, draft: s.draft?.content ?? '', count: s.messages.length, waiting, confirm, step: step ? friendlyTool(step.name) : '', phase: voice.phase }
 })
+
+/** 工具的通俗名字（和聊天里折叠的步骤一样）；没有的就说「正在处理」 */
+function friendlyTool(name: string) {
+  const key = `tool.names.${name}`
+  return mcpToolLabel(name) ?? (i18n.global.te(key) ? t(key) : t('ui.voice.working'))
+}
 
 /** 正在做的那一步（浮层上显示一行） */
 export const currentStep = computed(() => run.value?.step ?? '')
@@ -375,13 +469,19 @@ watch(run, (now, before) => {
   if (now.count > seenMessages) {
     for (const m of s.messages.slice(seenMessages)) {
       if (m.role !== 'assistant') continue
+      // 对话模式回了「要动手做」的记号：不念，这一轮结束时转办事
+      if (m.content && HANDOFF.test(m.content)) {
+        handoff = true
+        draftSpoken = ''
+        continue
+      }
       if (m.content) queue(m.content.startsWith(draftSpoken) ? m.content.slice(draftSpoken.length) : draftSpoken ? '' : m.content)
       draftSpoken = ''
     }
     seenMessages = now.count
   }
   // 草稿里新完整的句子；草稿不是接着上次念的那条写的（新的一条回答）就从头算
-  if (now.draft) {
+  if (now.draft && !(draftSpoken === '' && maybeHandoff(now.draft))) {
     if (!now.draft.startsWith(draftSpoken)) draftSpoken = ''
     const end = lastBoundary(now.draft, draftSpoken.length)
     if (end > draftSpoken.length) {
@@ -390,17 +490,23 @@ watch(run, (now, before) => {
     }
   }
   // 要员工点确认（主助手或派出去的专家要确认、AI 用选项提问）：收起浮层让出确认卡片，点完再展开
-  if (now.waiting && voice.phase !== 'confirm' && !voice.confirm) {
-    voice.phase = 'confirm'
-    voice.collapsed = true
-    stopSpeaking()
-    if (now.confirm) void offerVoiceConfirm(now.confirm)
+  // 不在半句话中间掐断：这句念完再说「要你确认」
+  if (now.waiting && voice.phase !== 'confirm' && !voice.confirm && !reaching) {
+    reaching = true
+    void reachConfirm(now.confirm)
   } else if (!now.waiting && voice.phase === 'confirm') {
     voice.phase = 'thinking'
     voice.collapsed = false
   }
   // 这一轮结束了
   if (before?.busy && !now.busy && !awaitingRun) {
+    if (handoff && voice.open) {
+      void handOff(id).then((ok) => {
+        // 转不过去（员工切走了对话之类）：说一句让员工去办事模式说，别一声不响
+        if (!ok) enqueue(t('ui.voice.handoffFailed'))
+      })
+      return
+    }
     const notice = s.notice
     if (notice && notice.kind !== 'stopped' && !voice.reply) voice.error = t('ui.voice.runFailed')
     if (voice.phase === 'confirm') {
@@ -417,17 +523,52 @@ watch(run, (now, before) => {
 /** 问过宿主、或用嘴答过一次的确认（同一张卡片不再问第二遍） */
 const askedByVoice = new Set<string>()
 
-async function offerVoiceConfirm(c: { requestId: string; callId: string; summary: string }) {
-  if (!voice.prefs?.confirmAllowed || askedByVoice.has(c.requestId)) return
+type ConfirmTarget = { requestId: string; callId: string; label: string; summary: string }
+
+/** 正在走「念完 → 问确认」这一段（防止同一张卡片重复进来） */
+let reaching = false
+let drained: (() => void)[] = []
+
+/** 手上排着的句子都念完（或被停掉）时 */
+function speechDrained(): Promise<void> {
+  if (pending === 0) return Promise.resolve()
+  return new Promise((resolve) => drained.push(resolve))
+}
+
+function flushDrained() {
+  const list = drained
+  drained = []
+  for (const f of list) f()
+}
+
+async function reachConfirm(c: ConfirmTarget | null) {
+  try {
+    await speechDrained()
+    if (!voice.open || !run.value?.waiting || voice.confirm) return
+    if (c && (await offerVoiceConfirm(c))) return
+    stopSpeaking()
+    voice.phase = 'confirm'
+    // 说一句再收起，别一声不响就缩走
+    const g = generation
+    await speaker.say(t('ui.voice.confirmOnScreen'), lang())
+    if (g === generation && voice.open && run.value?.waiting && !voice.confirm) voice.collapsed = true
+  } finally {
+    reaching = false
+  }
+}
+
+/** 能用嘴答就开始问，返回 true；不能（IT 没开、高危、问过了）返回 false */
+async function offerVoiceConfirm(c: ConfirmTarget): Promise<boolean> {
+  if (!voice.prefs?.confirmAllowed || askedByVoice.has(c.requestId)) return false
   askedByVoice.add(c.requestId)
   // 能不能用嘴答由宿主按确认请求本身判断（高危、连接器、读到可疑内容等一律不行）
   const r = await bridge.voiceConfirmable(c.requestId).catch(() => null)
-  if (!r?.voice || !voice.open || run.value?.confirm?.requestId !== c.requestId) return
+  if (!r?.voice || !voice.open || run.value?.confirm?.requestId !== c.requestId) return false
   voice.confirm = { ...c, tries: 0 }
   voice.collapsed = false
-  // 念太长听不住：要做的事只念开头，全文在浮层上
-  const action = c.summary.length > 60 ? c.summary.slice(0, 60) + '…' : c.summary
-  await askConfirm(t('ui.voice.confirmAsk', { action }))
+  // 只念通俗的名字（「写入文件」），命令原文念出来没人听得懂
+  await askConfirm(t('ui.voice.confirmAsk', { action: c.label }))
+  return true
 }
 
 /** 念一句问话，念完听员工答 */
@@ -493,8 +634,28 @@ function cancelListening() {
 // ---------- 说话打断：念的时候听员工有没有开口 ----------
 
 let monitoring = false
+/** 这一句是说话打断开始听的；打断时 AI 正在念的字（用来认出回声） */
+let fromBargeIn = false
+let bargedReply = ''
+/** 这次语音对话里认出过一次回声：不再用说话打断（关掉浮层重开就恢复） */
+let bargeInOff = false
+
+/** 听到的这句大部分字都在 AI 刚念的话里：是扬声器的回声，不是员工在说话 */
+export function isEcho(heard: string, spoken: string): boolean {
+  const norm = (x: string) => x.toLowerCase().replace(/[\s\p{P}\p{S}]/gu, '')
+  const h = norm(heard)
+  const s = norm(spoken)
+  if (h.length < 2 || !s) return false
+  if (s.includes(h)) return true
+  // 识别会有错字：按相邻两个字比，七成以上对得上就算
+  const pairs = new Set<string>()
+  for (let i = 0; i + 1 < s.length; i++) pairs.add(s.slice(i, i + 2))
+  let hit = 0
+  for (let i = 0; i + 1 < h.length; i++) if (pairs.has(h.slice(i, i + 2))) hit++
+  return hit / Math.max(1, h.length - 1) >= 0.7
+}
 watch(
-  () => voice.open && voice.phase === 'speaking' && !voice.confirm && !!voice.prefs?.bargeIn && !!voice.prefs?.bargeInSupported,
+  () => voice.open && voice.phase === 'speaking' && !voice.confirm && !bargeInOff && !!voice.prefs?.bargeIn && !!voice.prefs?.bargeInSupported,
   (on) => {
     if (on === monitoring) return
     monitoring = on
@@ -505,6 +666,8 @@ watch(
 /** 宿主听到员工开口了：已经接着在听这一句（刚才那一下的声音也算进去） */
 function bargedIn(turn: number) {
   monitoring = false // 宿主那边已经把监听换成了这一句
+  fromBargeIn = true
+  bargedReply = voice.reply
   stopSpeaking()
   voice.turn = turn
   voice.phase = 'listening'

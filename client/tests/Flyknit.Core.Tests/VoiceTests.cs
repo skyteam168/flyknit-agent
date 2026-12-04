@@ -316,6 +316,31 @@ public partial class VoiceTests
     }
 
     [Fact]
+    public async Task ChatModeVoiceAddsTheHandoffRule()
+    {
+        // 语音对话默认是对话模式：多一条「要动手做事就只回记号」，界面据此转成办事模式
+        var rig = new Rig();
+        IRunExtension<RunScope> ext = rig.Feature;
+        Assert.True(ext.InChat);
+        await rig.Call("voice.session", new { conversationId = "c_voice", active = true });
+        var chat = new RunScope
+        {
+            Conversation = new Conversation { Id = "c_voice", Mode = ConversationMode.Chat },
+            Query = "帮我把桌面上的报表整理一下",
+            RunId = "run_2",
+            Scene = "chat",
+            Confirm = new AllowAll(),
+        };
+        var c = await ext.PrepareAsync(chat, CancellationToken.None);
+        Assert.StartsWith(VoiceFeature.SpokenPrompt, c!.SystemPrompt);
+        Assert.Contains(VoiceFeature.HandoffMarker, c.SystemPrompt);
+        Assert.Empty(c.Tools);
+        // 办事模式没有这条（已经能动手了）
+        var agent = await ext.PrepareAsync(Scope("c_voice"), CancellationToken.None);
+        Assert.DoesNotContain(VoiceFeature.HandoffMarker, agent!.SystemPrompt);
+    }
+
+    [Fact]
     public async Task ClosingTheSessionStopsListening()
     {
         var rig = new Rig();

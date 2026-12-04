@@ -115,6 +115,12 @@ public interface IRunExtension<in TScope> where TScope : RunScope
     /// <summary>这个扩展出场后，哪些扩展这一轮不再出场（比如团队任务里不给主助手 ask_expert）。</summary>
     IReadOnlyCollection<string> Excludes => Array.Empty<string>();
 
+    /// <summary>
+    /// 「对话」模式（没有工具）的一轮也问这个扩展。对话模式里只收它加的提示词和本轮参考资料，
+    /// 工具、模型、权限、token 上限一律不要（对话模式不注册工具，不变量 4）。
+    /// </summary>
+    bool InChat => false;
+
     /// <summary>这一轮要不要出场：不出场返回 null。不该抛异常；抛了只算这个扩展这一轮缺席。</summary>
     ValueTask<RunContribution?> PrepareAsync(TScope scope, CancellationToken ct);
 }
@@ -142,7 +148,8 @@ public sealed class RunExtensionPipeline<TScope> where TScope : RunScope
 
     public IReadOnlyList<string> Ids => _extensions.Select(e => e.Id).ToList();
 
-    public async Task<RunAssembly> PrepareAsync(TScope scope, CancellationToken ct)
+    /// <param name="chat">「对话」模式的一轮：只问 <see cref="IRunExtension{TScope}.InChat"/> 的扩展，只留提示词和参考资料。</param>
+    public async Task<RunAssembly> PrepareAsync(TScope scope, CancellationToken ct, bool chat = false)
     {
         var excluded = new HashSet<string>(StringComparer.Ordinal);
         var active = new List<(string Id, RunContribution Part)>();
@@ -150,7 +157,7 @@ public sealed class RunExtensionPipeline<TScope> where TScope : RunScope
         {
             foreach (var extension in _extensions)
             {
-                if (excluded.Contains(extension.Id))
+                if (excluded.Contains(extension.Id) || (chat && !extension.InChat))
                 {
                     continue;
                 }
@@ -171,6 +178,11 @@ public sealed class RunExtensionPipeline<TScope> where TScope : RunScope
                 if (part is null)
                 {
                     continue;
+                }
+                if (chat)
+                {
+                    // 对话模式没有工具：扩展给了工具、模型、上限也不要，只留说话方面的要求
+                    part = new RunContribution { SystemPrompt = part.SystemPrompt, TurnContext = part.TurnContext, OnEnd = part.OnEnd };
                 }
                 active.Add((extension.Id, part));
                 excluded.UnionWith(extension.Excludes);
