@@ -222,7 +222,8 @@ onMounted(() => nextTick(() => orbButton.value?.focus()))
     </button>
     <div class="cap" aria-live="polite">
       <div class="u">{{ userLine }}</div>
-      <div v-if="voice.error" class="err">{{ voice.error }}</div>
+      <div v-if="voice.checking" class="a">{{ t('ui.voice.checking') }}</div>
+      <div v-else-if="voice.error" class="err">{{ voice.error }}</div>
       <div v-else-if="voice.confirm" class="ask">
         <div class="what">{{ voice.confirm.summary }}</div>
         <div class="say">{{ t('ui.voice.confirmSay') }}</div>

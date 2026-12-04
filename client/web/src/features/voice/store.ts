@@ -15,7 +15,7 @@
 import { computed, reactive, watch } from 'vue'
 import { bridge } from '../../bridge'
 import { i18n } from '../../i18n'
-import { answerConfirm, convState, ensureConversation, interject, registerFeature, send, state, toast } from '../../store'
+import { answerConfirm, convState, ensureConversation, interject, registerFeature, send, state } from '../../store'
 import type { HostEvent } from '../../types'
 import { createSpeaker, stopReading } from '../readaloud/store'
 import { detectLang, toSpeakable, type SpeechLang } from '../readaloud/text'
@@ -49,6 +49,8 @@ export const voice = reactive({
   available: false,
   /** 第二期的个人开关和 IT 允许情况；老宿主没有 */
   prefs: null as VoicePrefs | null,
+  /** 刚打开、还在问宿主能不能用（浮层先出来，问完再开始听） */
+  checking: false,
   /** 正在用嘴确认的那一步 */
   confirm: null as { requestId: string; callId: string; summary: string; tries: number } | null,
 })
@@ -82,21 +84,44 @@ export async function openVoice() {
     voice.collapsed = false
     return
   }
-  const st = await bridge.voiceStatus().catch(() => null)
-  voice.available = !!st && st.enabled && st.configured
-  voice.prefs = st?.prefs ?? null
-  if (!st || !st.enabled) return toast(t('ui.voice.disabled'))
-  if (!st.configured) return toast(t('ui.voice.notConfigured'))
-  if (!st.mic) return toast(t('ui.voice.noMic'))
-  if (st.leftSeconds <= 0) return toast(t('ui.voice.quota'))
+  // 浮层先出来：问宿主、服务端可能要几秒，期间不能像没反应一样；用不了的原因也显示在浮层上（toast 一闪就没了）
   stopReading()
   speaker.reset()
   voice.open = true
   voice.collapsed = false
+  voice.phase = 'idle'
+  voice.partial = ''
   voice.heard = ''
   voice.reply = ''
   voice.error = ''
   voice.confirm = null
+  voice.checking = true
+  let st: Awaited<ReturnType<typeof bridge.voiceStatus>> | null = null
+  let failed = ''
+  try {
+    st = await bridge.voiceStatus()
+  } catch (e) {
+    failed = e instanceof Error ? e.message : String(e)
+  }
+  voice.checking = false
+  if (!voice.open) return
+  voice.available = !!st && st.enabled && st.configured
+  voice.prefs = st?.prefs ?? null
+  const problem = !st
+    ? t('ui.voice.checkFailed', { reason: failed || t('ui.voice.offline') })
+    : !st.enabled
+      ? t('ui.voice.disabled')
+      : !st.configured
+        ? t('ui.voice.notConfigured')
+        : !st.mic
+          ? t('ui.voice.noMic')
+          : st.leftSeconds <= 0
+            ? t('ui.voice.quota')
+            : ''
+  if (problem) {
+    voice.error = problem
+    return
+  }
   askedByVoice.clear()
   awaitingRun = false
   voice.conversationId = state.currentId
@@ -122,6 +147,7 @@ export async function closeVoice() {
   voice.partial = ''
   voice.level = 0
   voice.confirm = null
+  voice.checking = false
   awaitingRun = false
   stopSpeaking()
   await bridge.voiceCancel().catch(() => null)
@@ -141,6 +167,12 @@ async function bind() {
 
 export async function listen() {
   if (!voice.open) return
+  if (voice.checking) return
+  // 打开时检查没通过（没开放、没麦克风……）：点光球就重新检查一遍
+  if (!voice.available) {
+    voice.open = false
+    return openVoice()
+  }
   stopSpeaking()
   voice.phase = 'listening'
   voice.partial = ''

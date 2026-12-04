@@ -480,6 +480,7 @@ public partial class MainWindow : Window, IWindowActions
         Left = Math.Clamp(left, area.Left + 8, Math.Max(area.Left + 8, area.Right - width - 8));
         Top = Math.Clamp(anchor.Bottom - height, area.Top + 8, Math.Max(area.Top + 8, area.Bottom - height - 8));
         Topmost = true;
+        _refitWeb = true;
         ShowCore();
     }
 
@@ -490,6 +491,7 @@ public partial class MainWindow : Window, IWindowActions
             return;
         }
         _compact = false;
+        _refitWeb = true;
         Topmost = false;
         Width = Math.Max(MinWidth, _settings.WindowWidth);
         Height = Math.Max(MinHeight, _settings.WindowHeight);
@@ -547,6 +549,28 @@ public partial class MainWindow : Window, IWindowActions
         {
             _ = UncloakSoonAsync();
         }
+        if (_refitWeb)
+        {
+            _refitWeb = false;
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, RefitWeb);
+        }
+    }
+
+    /// <summary>对话浮窗和正常窗口之间切换过，下次显示时要把 WebView2 撑满新窗口（见 <see cref="RefitWeb"/>）。</summary>
+    private bool _refitWeb;
+
+    /// <summary>
+    /// 窗口隐藏时改了大小（关掉对话浮窗后再从悬浮球打开、或反过来）：WebView2 是嵌进来的子窗口，
+    /// 隐藏期间的大小变化有时传不到它，显示出来后网页还停在旧尺寸（大窗口里只有左边 420 宽有内容）。
+    /// 显示后把它的边距抖一下，逼 WPF 重新排版、把子窗口摆到正确大小。
+    /// </summary>
+    private void RefitWeb()
+    {
+        var margin = Web.Margin;
+        Web.Margin = new Thickness(margin.Left, margin.Top, margin.Right, margin.Bottom + 1);
+        Web.UpdateLayout();
+        Web.Margin = margin;
+        Web.UpdateLayout();
     }
 
     private async Task UncloakSoonAsync()
