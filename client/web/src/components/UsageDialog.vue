@@ -66,6 +66,7 @@ const sceneIcons: Record<string, unknown> = {
   vision: Eye,
   asr: Mic,
   asr_realtime: AudioLines,
+  asr_file: AudioLines,
   tts: Volume2,
   image: ImageIcon,
   image_edit: ImagePlus,

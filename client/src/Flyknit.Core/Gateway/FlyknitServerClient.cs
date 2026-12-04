@@ -212,9 +212,11 @@ public sealed class ChannelTask
     [JsonPropertyName("expert_id")] public string ExpertId { get; set; } = "";
 }
 
-internal sealed class ChannelPoll
+public sealed class ChannelPoll
 {
     [JsonPropertyName("messages")] public List<ChannelTask> Messages { get; set; } = new();
+    /// <summary>手机录的会转好了、等这台电脑领的场数（老服务端没有这个字段，按 0）</summary>
+    [JsonPropertyName("meetings")] public int Meetings { get; set; }
 }
 
 public sealed class ChannelBindingInfo
@@ -301,7 +303,7 @@ public sealed class ChannelBindCode
 /// <summary>与 Flyknit 服务端通信：模型网关、设备注册、配置、审计。</summary>
 public sealed class FlyknitServerClient : IChatGateway, IEmbeddingGateway, Flyknit.Core.Mcp.IMcpRuntimeSource, Flyknit.Core.Experts.Delegation.ISubtaskRegistry,
     Flyknit.Core.Teams.ITeamService, Flyknit.Core.Notices.INoticeService, Flyknit.Core.Security.IHookClient, Flyknit.Core.Sharing.IShareServer,
-    Flyknit.Core.Speech.ISpeechSynthesisService
+    Flyknit.Core.Speech.ISpeechSynthesisService, Flyknit.Core.Meetings.IPhoneMeetingServer
 {
     private HttpClient _http;
     private string? _token;
@@ -600,14 +602,53 @@ public sealed class FlyknitServerClient : IChatGateway, IEmbeddingGateway, Flykn
         await EnsureOk(resp, ct);
     }
 
-    /// <summary>领钉钉发来的消息：没有就在服务端挂最多 wait 秒，来了立刻返回。</summary>
-    public async Task<List<ChannelTask>> PollChannelAsync(int wait, CancellationToken ct)
+    /// <summary>领钉钉发来的消息（和手机录的会有几场等领）：没有就在服务端挂最多 wait 秒，来了立刻返回。</summary>
+    public async Task<ChannelPoll> PollChannelAsync(int wait, CancellationToken ct)
     {
         using var req = Authorized(HttpMethod.Get, $"api/v1/client/channels/messages?wait={wait}");
         using var resp = await SendAsync(req, ct);
         await EnsureOk(resp, ct);
-        var result = await resp.Content.ReadFromJsonAsync<ChannelPoll>(cancellationToken: ct);
-        return result?.Messages ?? new();
+        return await resp.Content.ReadFromJsonAsync<ChannelPoll>(cancellationToken: ct) ?? new();
+    }
+
+    // ---------- 手机录音纪要（docs/meeting-minutes.md「手机录音」） ----------
+
+    public async Task<IReadOnlyList<Flyknit.Core.Meetings.PhoneMeeting>> PendingPhoneMeetingsAsync(CancellationToken ct)
+    {
+        using var req = Authorized(HttpMethod.Get, "api/v1/client/mobile-meetings");
+        using var resp = await SendAsync(req, ct);
+        if (resp.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return Array.Empty<Flyknit.Core.Meetings.PhoneMeeting>(); // 老服务端
+        }
+        await EnsureOk(resp, ct);
+        return await resp.Content.ReadFromJsonAsync<List<Flyknit.Core.Meetings.PhoneMeeting>>(cancellationToken: ct) ?? new();
+    }
+
+    public async Task DownloadPhoneMeetingAudioAsync(int id, string path, CancellationToken ct)
+    {
+        using var req = Authorized(HttpMethod.Get, $"api/v1/client/mobile-meetings/{id}/audio");
+        // 一个多小时的录音上百 MB：边下边写，给足时间
+        using var resp = await SendAsync(req, HttpCompletionOption.ResponseHeadersRead, TimeSpan.FromMinutes(30), ct);
+        await EnsureOk(resp, ct);
+        await using var file = File.Create(path);
+        await resp.Content.CopyToAsync(file, ct);
+    }
+
+    public async Task PhoneMeetingDeliveredAsync(int id, string localId, CancellationToken ct)
+    {
+        using var req = Authorized(HttpMethod.Post, $"api/v1/client/mobile-meetings/{id}/delivered");
+        req.Content = JsonContent.Create(new { local_id = localId });
+        using var resp = await SendAsync(req, ct);
+        await EnsureOk(resp, ct);
+    }
+
+    public async Task PublishPhoneMeetingSummaryAsync(int id, string summary, string? title, CancellationToken ct)
+    {
+        using var req = Authorized(HttpMethod.Put, $"api/v1/client/mobile-meetings/{id}/summary");
+        req.Content = JsonContent.Create(new { summary, title });
+        using var resp = await SendAsync(req, ct);
+        await EnsureOk(resp, ct);
     }
 
     public async Task FinishChannelAsync(int id, bool ok, string answer, string error, string conversationId, CancellationToken ct)

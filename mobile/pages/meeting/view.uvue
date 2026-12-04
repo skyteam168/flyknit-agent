@@ -1,0 +1,151 @@
+<template>
+	<view class="page" :style="{ backgroundColor: c.sunk, paddingTop: topInset }">
+		<view class="topbar">
+			<view class="back" @click="back">
+				<text class="back-text" :style="{ color: c.ink }">{{ t('common.back') }}</text>
+			</view>
+			<text class="title" :style="{ color: c.ink }">{{ t('meeting.summary') }}</text>
+			<view class="back" @click="copy">
+				<text class="copy" :style="{ color: c.indigo }">{{ t('common.copy') }}</text>
+			</view>
+		</view>
+		<scroll-view direction="vertical" class="body" :style="{ paddingLeft: bodyPad, paddingRight: bodyPad }">
+			<text v-if="loading" class="empty" :style="{ color: c.inkFaint }">{{ t('share.loading') }}</text>
+			<text v-else-if="error != ''" class="empty" :style="{ color: c.red }">{{ error }}</text>
+			<view v-else>
+				<text class="head" :style="{ color: c.ink }">{{ heading }}</text>
+				<text class="meta" :style="{ color: c.inkFaint }">{{ meta }}</text>
+				<view class="card" :style="{ backgroundColor: c.cloth }">
+					<md-view :content="summary" :font-size="fontSize" :rich-ready="true"></md-view>
+				</view>
+				<text class="foot" :style="{ color: c.inkFaint }">{{ t('meeting.viewFoot') }}</text>
+			</view>
+		</scroll-view>
+	</view>
+</template>
+
+<script setup lang="uts">
+	// 手机录音纪要：电脑整理好（或员工在电脑上改过）的纪要，手机上只看
+	import { computed, ref } from 'vue'
+	import { Palette, syncStatusBar, theme } from '../../common/theme.uts'
+	import { layout, sidePadding } from '../../common/layout.uts'
+	import { request } from '../../common/api.uts'
+	import { prefs } from '../../common/prefs.uts'
+	import { t as _t } from '../../common/i18n.uts'
+
+	function t(key : string) : string {
+		return _t(key)
+	}
+
+	const c = computed<Palette>(() : Palette => theme.c)
+	const bodyPad = computed<string>(() : string => sidePadding(layout.width, 16).toString() + 'px')
+	const topInset = uni.getWindowInfo().statusBarHeight.toString() + 'px'
+	const fontSize = computed(() : string => prefs.fontSize)
+	const loading = ref(true)
+	const error = ref('')
+	const heading = ref('')
+	const meta = ref('')
+	const summary = ref('')
+	let meetingId = ''
+
+	function pad2(n : number) : string {
+		return n < 10 ? '0' + n.toString() : n.toString()
+	}
+
+	function load() {
+		loading.value = true
+		request('GET', '/api/v1/mobile/meetings/' + meetingId, null).then((res) => {
+			loading.value = false
+			if (!res.ok || res.data == null) {
+				error.value = res.error
+				return
+			}
+			const o = res.data as UTSJSONObject
+			heading.value = o.getString('title') ?? ''
+			summary.value = o.getString('summary') ?? ''
+			const d = new Date(o.getString('created_at') ?? '')
+			const seconds = o.getNumber('duration_seconds') ?? 0
+			meta.value = (isNaN(d.getTime()) ? '' : d.getFullYear().toString() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' '
+				+ pad2(d.getHours()) + ':' + pad2(d.getMinutes())) + ' · ' + Math.ceil(seconds / 60).toString() + ' min'
+		})
+	}
+
+	function copy() {
+		if (summary.value == '') {
+			return
+		}
+		uni.setClipboardData({ data: summary.value })
+	}
+
+	function back() {
+		uni.navigateBack({})
+	}
+
+	onLoad((opts : OnLoadOptions) => {
+		const id = opts['id']
+		meetingId = id != null ? (decodeURIComponent(id) ?? '') : ''
+	})
+
+	onShow(() => {
+		syncStatusBar()
+		load()
+	})
+</script>
+
+<style>
+	.page {
+		flex: 1;
+	}
+	.topbar {
+		height: 52px;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		padding: 0 8px;
+	}
+	.back {
+		width: 80px;
+		height: 44px;
+		justify-content: center;
+		padding-left: 8px;
+	}
+	.back-text {
+		font-size: 16px;
+	}
+	.copy {
+		font-size: 15px;
+		text-align: right;
+		padding-right: 8px;
+	}
+	.title {
+		font-size: 17px;
+		font-weight: bold;
+	}
+	.body {
+		flex: 1;
+		padding: 0 16px;
+	}
+	.empty {
+		font-size: 14px;
+		text-align: center;
+		margin-top: 48px;
+	}
+	.head {
+		font-size: 18px;
+		font-weight: bold;
+		margin: 6px 4px 4px 4px;
+	}
+	.meta {
+		font-size: 12px;
+		margin: 0 4px 12px 4px;
+	}
+	.card {
+		border-radius: 14px;
+		padding: 12px 14px;
+	}
+	.foot {
+		font-size: 12px;
+		line-height: 18px;
+		margin: 12px 4px 32px 4px;
+	}
+</style>

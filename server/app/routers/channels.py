@@ -19,7 +19,7 @@ from .. import crypto
 from ..db import get_session
 from ..deps import require_admin, require_device, require_owner
 from ..models import AdminUser, ChannelBinding, ChannelMessage, Device
-from ..services import mobile_hub
+from ..services import mobile_hub, mobile_meeting
 from ..services.channel_hub import (
     get_config,
     get_wecom_config,
@@ -80,6 +80,8 @@ class ChannelTaskOut(BaseModel):
 
 class ChannelPollOut(BaseModel):
     messages: list[ChannelTaskOut]
+    #: 手机录的会转好了、等这台电脑领的场数
+    meetings: int = 0
 
 
 class ChannelFinishIn(BaseModel):
@@ -145,7 +147,8 @@ async def poll_messages(
         out.append(ChannelTaskOut(id=r.id, channel=r.channel, text=r.text, sender=r.external_name,
                                   conversation_id=binding.conversation_id if binding else "",
                                   permission=r.permission or "", rehearsal=bool(r.rehearsal), expert_id=r.expert_id or ""))
-    return ChannelPollOut(messages=out)
+    # 手机录的会转好了：告诉电脑来领（docs/meeting-minutes.md「手机录音」）
+    return ChannelPollOut(messages=out, meetings=await mobile_meeting.pending_count(session, device.id))
 
 
 @client_router.post("/messages/{message_id}/finish")

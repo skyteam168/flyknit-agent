@@ -377,6 +377,7 @@ export function createMockHost(): HostTransport {
     '质检这周的不良率是一点八%，比上周下降了。',
   ]
   const meetingHistory: any[] = [
+    { id: '20261203-1400-p9q8r7', title: '车间早会（手机录音）', startedAt: new Date(Date.now() - 3600000).toISOString(), durationMs: 2_460_000, chars: 3810, conversationId: null, audioPath: null, transcriptPath: 'C:\\Users\\nguyen\\AppData\\Roaming\\Flyknit\\meetings\\20261203-1400-p9q8r7\\transcript.txt', phone: 'PDA-01', summarized: true },
     { id: '20261202-0930-a1b2c3', title: '12月2日 09:30', startedAt: new Date(Date.now() - 86400000).toISOString(), durationMs: 1_820_000, chars: 5320, conversationId: null, audioPath: 'C:\\Users\\nguyen\\AppData\\Roaming\\Flyknit\\meetings\\20261202-0930-a1b2c3\\audio.wav', transcriptPath: 'C:\\Users\\nguyen\\AppData\\Roaming\\Flyknit\\meetings\\20261202-0930-a1b2c3\\transcript.txt' },
   ]
   let meetingLive: any = null

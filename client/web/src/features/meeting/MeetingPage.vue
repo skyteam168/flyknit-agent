@@ -30,6 +30,7 @@ import {
   Pause,
   Play,
   Settings2,
+  Smartphone,
   Sparkles,
   Square,
   TriangleAlert,
@@ -409,7 +410,10 @@ onMounted(() => {
           <span class="row-ico"><AudioLines :size="17" /></span>
           <span class="row-text">
             <strong>{{ m.title || when(m.startedAt) }}</strong>
-            <small>{{ when(m.startedAt) }} · {{ clock(m.durationMs) }} · {{ t('ui.meeting.chars', { n: m.chars }) }}</small>
+            <small>
+              <span v-if="m.phone != null" class="phone-tag" :title="m.phone || ''"><Smartphone :size="12" /> {{ t('ui.meeting.fromPhone') }}</span>
+              {{ when(m.startedAt) }} · {{ clock(m.durationMs) }} · {{ t('ui.meeting.chars', { n: m.chars }) }}
+            </small>
           </span>
           <button type="button" class="row-btn" @click="openMeetingSummary(m)">
             <Sparkles :size="14" /> {{ m.conversationId ? t('ui.meeting.openSummary') : t('ui.meeting.makeSummary') }}
@@ -1245,6 +1249,17 @@ onMounted(() => {
 .row-text small {
   font-size: var(--t-xs);
   color: var(--ink-faint);
+}
+.phone-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-right: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--indigo-wash, rgba(79, 70, 229, 0.1));
+  color: var(--indigo, #4f46e5);
+  font-weight: 600;
 }
 .row-btn {
   display: inline-flex;

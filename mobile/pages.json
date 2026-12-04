@@ -27,6 +27,14 @@
 		{
 			"path": "pages/shares/view",
 			"style": { "navigationStyle": "custom" }
+		},
+		{
+			"path": "pages/meeting/meeting",
+			"style": { "navigationStyle": "custom" }
+		},
+		{
+			"path": "pages/meeting/view",
+			"style": { "navigationStyle": "custom" }
 		}
 	],
 	"globalStyle": {

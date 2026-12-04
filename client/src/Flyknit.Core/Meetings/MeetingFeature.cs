@@ -54,14 +54,32 @@ public sealed class MeetingFeature : IBridgeModule, IAsyncDisposable
     {
         "meeting.status", "meeting.start", "meeting.pause", "meeting.resume", "meeting.stop", "meeting.sources",
         "meeting.notes", "meeting.list", "meeting.link", "meeting.get", "meeting.translate", "meeting.retemplate", "meeting.reminder",
-        "meeting.update", "meeting.attach", "meeting.detach",
+        "meeting.update", "meeting.attach", "meeting.detach", "meeting.import",
     };
+
+    /// <summary>手机录音纪要（宿主在服务端支持时设置）；null = 不领手机录的会</summary>
+    public PhoneMeetingImporter? Phone { get; set; }
+
+    /// <summary>领服务端转好的手机录音（通道长轮询说有、程序启动时各叫一次）。没开手机录音时什么也不做。</summary>
+    public Task<int> ImportFromPhoneAsync(CancellationToken ct) => Phone?.ImportAsync(ct) ?? Task.FromResult(0);
 
     /// <summary>正在录（或暂停中）：退出程序前要提醒。</summary>
     public bool Active => _session is { Status: "recording" or "paused" };
 
     public async Task<object?> HandleAsync(string method, BridgeArgs args, CancellationToken ct)
     {
+        // 领手机录音要下载、可能还要等 AI 整理：不占录音控制的锁（领的那边自己保证同时只跑一次）
+        if (method == "meeting.import")
+        {
+            try
+            {
+                return new { ok = true, imported = await ImportFromPhoneAsync(ct) };
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return new { ok = false, kind = "import_failed", message = ex.Message };
+            }
+        }
         // 翻译走网关、可能要几秒：不占录音控制的锁（同时最多翻两句）
         if (method == "meeting.translate")
         {
@@ -181,6 +199,8 @@ public sealed class MeetingFeature : IBridgeModule, IAsyncDisposable
                     conversationId = r.ConversationId,
                     audioPath = File.Exists(_store.AudioPath(r.Id)) ? _store.AudioPath(r.Id) : null,
                     transcriptPath = File.Exists(_store.TranscriptPath(r.Id)) ? _store.TranscriptPath(r.Id) : null,
+                    phone = r.PhoneId is null ? null : r.PhoneName,
+                    summarized = r.Summary.Length > 0 || r.AiSummary.Length > 0,
                 }).ToList();
             case "meeting.link":
             {
@@ -203,6 +223,8 @@ public sealed class MeetingFeature : IBridgeModule, IAsyncDisposable
                     template = record.Template,
                     notes = record.Notes,
                     summary = record.Summary,
+                    aiSummary = record.AiSummary,
+                    phone = record.PhoneId is null ? null : record.PhoneName,
                     attachments = Attachments(record),
                     conversationId = record.ConversationId,
                     segments = IsLive(record.Id) ? _session!.SegmentsCopy() : record.Segments,
@@ -250,7 +272,9 @@ public sealed class MeetingFeature : IBridgeModule, IAsyncDisposable
                     r.Notes = notes ?? r.Notes;
                     r.Summary = summary ?? r.Summary;
                 });
-                return new { ok = true, title = record.Title, notes = record.Notes, summary = record.Summary };
+                // 手机录的：纪要、标题改了也回传手机（失败不影响保存，返回 published=false）
+                var published = (summary is not null || title is not null) && Phone is not null && await Phone.PublishAsync(record, ct);
+                return new { ok = true, title = record.Title, notes = record.Notes, summary = record.Summary, published };
             }
             case "meeting.attach":
             {

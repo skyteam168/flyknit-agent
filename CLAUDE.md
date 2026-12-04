@@ -75,6 +75,7 @@ flyknitbuddy/
 | `embedding` | 向量（记忆语义检索） |
 | `asr` | 语音识别（speech 路由） |
 | `asr_realtime` | 实时语音识别（录音纪要，WebSocket `/api/v1/speech/realtime`，百炼任务式 paraformer / fun-asr 或会话式 qwen3-asr-flash-realtime，见 docs/meeting-minutes.md） |
+| `asr_file` | 录音文件转写（手机录音纪要：整场录音在服务端按句转写后交给绑定的电脑，百炼 paraformer-v2 / fun-asr 文件识别，见 docs/meeting-minutes.md「手机录音」） |
 | `tts` | 朗读（文字转语音，`/api/v1/speech/synthesize`，百炼 qwen3-tts / cosyvoice / OpenAI 兼容，见 docs/read-aloud.md；没配时员工端用电脑自带语音） |
 | `image` | AI 生图（`/api/v1/images/generate`，百炼同步 / 异步任务 / OpenAI 兼容，见 docs/image-generation.md） |
 | `image_edit` | AI 改图（带参考图，千问 qwen-image-edit / 万相 2.6+ 图像编辑；没配时 `image` 场景的模型能改图就用它） |

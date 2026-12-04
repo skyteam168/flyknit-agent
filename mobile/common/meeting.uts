@@ -1,0 +1,329 @@
+// 手机录音纪要（docs/meeting-minutes.md「手机录音」）：录音、分段上传、交给服务端。
+//
+// 录音按段录（每段最长 10 分钟），录完一段马上在后台传一段：一场一个半小时的会不用最后一口气传一百多 MB，
+// 中途网络断了也只要补传没传上的那几段。暂停 = 结束当前这段，继续 = 开新的一段。
+// 状态放在这里而不是页面里：员工录着录着回到聊天页，录音照常进行，回来还能接着控制。
+//
+// 服务端收齐后拼成一段转写，转好后绑定的电脑来领、出纪要，纪要再回传，手机上在列表里看。
+
+import { reactive } from 'vue'
+import { state } from './store.uts'
+import { request } from './api.uts'
+import { recorderOwner, releaseRecorder, startRecording, stopRecording } from './recorder.uts'
+
+/** 一段最长 10 分钟（16kHz 单声道 WAV 约 19 MB） */
+const PART_MS = 10 * 60 * 1000
+const UPLOAD_TRIES = 3
+
+export type MeetingPart = { index : number, path : string, done : boolean }
+
+export type MeetingRec = {
+	/** idle / recording / paused / uploading（录完了，在传剩下的段、交给服务端）/ failed（传不上去，等员工点重试） */
+	phase : string
+	id : number
+	title : string
+	/** 已经录完的段加起来的时长；正在录的这段从 partStartedAt 算 */
+	baseMs : number
+	partStartedAt : number
+	parts : Array<MeetingPart>
+	uploaded : number
+	uploading : boolean
+	error : string
+	/** 服务端允许的一场最长时长（分钟） */
+	maxMinutes : number
+}
+
+export const rec = reactive({
+	phase: 'idle',
+	id: 0,
+	title: '',
+	baseMs: 0,
+	partStartedAt: 0,
+	parts: [] as Array<MeetingPart>,
+	uploaded: 0,
+	uploading: false,
+	error: '',
+	maxMinutes: 240
+} as MeetingRec)
+
+/** 员工按了暂停 / 结束：当前这段停下来以后别再自动开新的一段 */
+let wantPause = false
+let wantStop = false
+let partTimer = 0
+/** 每开一场加一：放弃了的那场迟到的上传回调不能去动新的一场 */
+let generation = 0
+
+export function elapsedMs(now : number) : number {
+	return rec.baseMs + (rec.phase == 'recording' && rec.partStartedAt > 0 ? now - rec.partStartedAt : 0)
+}
+
+function keepScreenOn(on : boolean) {
+	try {
+		uni.setKeepScreenOn({ keepScreenOn: on })
+	} catch (_e) {
+	}
+}
+
+function startPart() : boolean {
+	const ok = startRecording('meeting', PART_MS, onPartStop, onPartError)
+	if (!ok) {
+		return false
+	}
+	rec.partStartedAt = Date.now()
+	// 有的系统不认 duration，到点自己停
+	clearTimeout(partTimer)
+	partTimer = setTimeout(() => {
+		if (rec.phase == 'recording') {
+			stopRecording()
+		}
+	}, PART_MS + 2000)
+	return true
+}
+
+function onPartStop(path : string) {
+	clearTimeout(partTimer)
+	if (rec.partStartedAt > 0) {
+		rec.baseMs += Date.now() - rec.partStartedAt
+		rec.partStartedAt = 0
+	}
+	if (path != '') {
+		rec.parts.push({ index: rec.parts.length, path: path, done: false } as MeetingPart)
+		uploadNext()
+	}
+	const tooLong = rec.baseMs >= rec.maxMinutes * 60 * 1000
+	if (wantStop || tooLong) {
+		releaseRecorder('meeting')
+		keepScreenOn(false)
+		rec.phase = 'uploading'
+		uploadNext()
+		return
+	}
+	if (wantPause) {
+		rec.phase = 'paused'
+		return
+	}
+	// 这一段到点了：接着录下一段
+	if (!startPart()) {
+		rec.phase = 'paused'
+	}
+}
+
+function onPartError() {
+	clearTimeout(partTimer)
+	if (rec.partStartedAt > 0) {
+		rec.baseMs += Date.now() - rec.partStartedAt
+		rec.partStartedAt = 0
+	}
+	// 录音器出错：已经录好的段不丢，停在暂停，员工可以点继续或者结束
+	rec.phase = rec.parts.length > 0 ? 'paused' : 'idle'
+	rec.error = 'recorder'
+	if (rec.phase == 'idle') {
+		releaseRecorder('meeting')
+		keepScreenOn(false)
+	}
+}
+
+function uploadPart(p : MeetingPart, tries : number) {
+	const gen = generation
+	uni.uploadFile({
+		url: state.server + '/api/v1/mobile/meetings/' + rec.id.toString() + '/parts/' + p.index.toString(),
+		filePath: p.path,
+		name: 'audio',
+		header: { Authorization: 'Bearer ' + state.token },
+		success: (res) => {
+			if (gen != generation) {
+				return
+			}
+			if (res.statusCode >= 200 && res.statusCode < 300) {
+				p.done = true
+				rec.uploaded = rec.parts.filter((x : MeetingPart) : boolean => x.done).length
+				rec.uploading = false
+				uploadNext()
+				return
+			}
+			retryOrFail(p, tries, detailOf(res.data))
+		},
+		fail: (_err) => {
+			if (gen == generation) {
+				retryOrFail(p, tries, '')
+			}
+		}
+	})
+}
+
+function detailOf(data : string) : string {
+	try {
+		const o = JSON.parse(data) as UTSJSONObject
+		return o.getString('detail') ?? ''
+	} catch (_e) {
+		return ''
+	}
+}
+
+function retryOrFail(p : MeetingPart, tries : number, message : string) {
+	if (tries + 1 < UPLOAD_TRIES) {
+		const gen = generation
+		setTimeout(() => {
+			if (gen == generation) {
+				uploadPart(p, tries + 1)
+			}
+		}, 3000 * (tries + 1))
+		return
+	}
+	rec.uploading = false
+	rec.error = message != '' ? message : 'upload'
+	// 还在录就不打断：只是这一段先没传上，结束时一起补
+	if (rec.phase == 'uploading') {
+		rec.phase = 'failed'
+	}
+}
+
+function uploadNext() {
+	if (rec.uploading) {
+		return
+	}
+	const next = rec.parts.find((x : MeetingPart) : boolean => !x.done)
+	if (next != null) {
+		rec.uploading = true
+		uploadPart(next, 0)
+		return
+	}
+	if (rec.phase == 'uploading') {
+		finish()
+	}
+}
+
+function finish() {
+	const body = { parts: rec.parts.length, title: rec.title } as UTSJSONObject
+	request('POST', '/api/v1/mobile/meetings/' + rec.id.toString() + '/finish', body).then((res) => {
+		if (!res.ok) {
+			rec.error = res.error
+			rec.phase = 'failed'
+			return
+		}
+		reset()
+		uni.showToast({ title: '✓', icon: 'none' })
+	})
+}
+
+function reset() {
+	generation++
+	rec.phase = 'idle'
+	rec.id = 0
+	rec.title = ''
+	rec.baseMs = 0
+	rec.partStartedAt = 0
+	rec.parts = [] as Array<MeetingPart>
+	rec.uploaded = 0
+	rec.uploading = false
+	rec.error = ''
+	wantPause = false
+	wantStop = false
+}
+
+/** 开始录：先在服务端建一场（顺便检查能不能录），再录第一段。返回空字符串表示开始了，否则是原因。 */
+export function startMeeting(title : string, template : string, language : string, maxMinutes : number) : Promise<string> {
+	return new Promise<string>((resolve) => {
+		if (rec.phase != 'idle') {
+			resolve('busy')
+			return
+		}
+		if (recorderOwner() != '') {
+			resolve('recorder_busy')
+			return
+		}
+		const body = { title: title, template: template, language: language } as UTSJSONObject
+		request('POST', '/api/v1/mobile/meetings', body).then((res) => {
+			if (!res.ok || res.data == null) {
+				resolve(res.error != '' ? res.error : 'failed')
+				return
+			}
+			const o = res.data as UTSJSONObject
+			reset()
+			rec.id = o.getNumber('id') ?? 0
+			rec.title = title
+			rec.maxMinutes = maxMinutes > 0 ? maxMinutes : 240
+			try {
+				if (!startPart()) {
+					resolve('recorder_busy')
+					return
+				}
+			} catch (_e) {
+				releaseRecorder('meeting')
+				resolve('recorder')
+				return
+			}
+			rec.phase = 'recording'
+			keepScreenOn(true)
+			resolve('')
+		})
+	})
+}
+
+export function pauseMeeting() {
+	if (rec.phase != 'recording') {
+		return
+	}
+	wantPause = true
+	stopRecording()
+}
+
+export function resumeMeeting() : boolean {
+	if (rec.phase != 'paused') {
+		return false
+	}
+	wantPause = false
+	rec.error = ''
+	try {
+		if (!startPart()) {
+			return false
+		}
+	} catch (_e) {
+		return false
+	}
+	rec.phase = 'recording'
+	return true
+}
+
+/** 结束：录着的停下来，传完剩下的段，交给服务端 */
+export function stopMeeting(title : string) {
+	if (title.trim() != '') {
+		rec.title = title.trim()
+	}
+	wantStop = true
+	if (rec.phase == 'recording') {
+		stopRecording() // 停下来以后在 onPartStop 里转去上传
+		return
+	}
+	if (rec.phase == 'paused') {
+		releaseRecorder('meeting')
+		keepScreenOn(false)
+		rec.phase = 'uploading'
+		uploadNext()
+	}
+}
+
+/** 传不上去时员工点「重试」 */
+export function retryMeeting() {
+	if (rec.phase != 'failed') {
+		return
+	}
+	rec.error = ''
+	rec.phase = 'uploading'
+	uploadNext()
+}
+
+/** 放弃这一场（还没交给服务端的）：服务端那条也删掉 */
+export function discardMeeting() {
+	const id = rec.id
+	if (rec.phase == 'recording') {
+		wantStop = true
+		stopRecording()
+	}
+	releaseRecorder('meeting')
+	keepScreenOn(false)
+	reset()
+	if (id > 0) {
+		void request('DELETE', '/api/v1/mobile/meetings/' + id.toString(), null)
+	}
+}

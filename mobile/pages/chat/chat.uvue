@@ -10,6 +10,11 @@
 				<fk-icon name="jiahao" :color="c.indigo" :size="16"></fk-icon>
 				<text class="new-text" :style="{ color: c.indigo }">{{ t('chat.newChat') }}</text>
 			</view>
+			<!-- 录音纪要：手机录整场会，传到服务端转写，绑定的电脑出纪要 -->
+			<view class="meet-btn" :style="{ backgroundColor: c.chip }" @click="openMeetings">
+				<view class="meet-dot" :style="{ backgroundColor: c.red }"></view>
+				<text class="meet-text" :style="{ color: c.ink }">{{ t('meeting.title') }}</text>
+			</view>
 			<scroll-view direction="vertical" class="conv-list" :show-scrollbar="false">
 				<view v-for="g in groups" :key="g.label" class="group">
 					<text class="group-label" :style="{ color: c.inkFaint }">{{ g.label }}</text>
@@ -303,6 +308,7 @@
 	import { PickedImage, pickFromAlbum, takePhoto, transcribeFile, voiceUnsupported } from '../../common/media.uts'
 	import { i18n, t as _t, tf as _tf } from '../../common/i18n.uts'
 	import { layout, sidePadding } from '../../common/layout.uts'
+	import { releaseRecorder, startRecording, stopRecording } from '../../common/recorder.uts'
 	import FkIcon from '../../components/fk-icon/fk-icon.uvue'
 
 	// 模板里不能直接调用 import 的函数（UTS→Kotlin 报 invoke），用本地包装
@@ -368,7 +374,6 @@
 	const openSources = ref<Array<string>>([] as Array<string>)
 	const modelPickerOpen = ref(false)
 	const recording = ref(false)
-	let recorder : RecorderManager | null = null
 	const deepThinking = computed(() : boolean => prefs.deepThinking)
 	const webSearchOn = computed(() : boolean => prefs.webSearch && state.webSearchEnabled && mode.value == 'chat')
 	const modelChip = computed(() : string => modelLabel())
@@ -1173,34 +1178,37 @@
 		// #endif
 		// #ifndef WEB
 		try {
-			if (recorder == null) {
-				recorder = uni.getRecorderManager()
-				recorder.onStop((res) => {
-					recording.value = false
-					void transcribeFile(res.tempFilePath).then((text : string) => {
-						if (text.trim() != '') {
-							draft.value = draft.value.trim() == '' ? text.trim() : draft.value + text.trim()
-						}
-					})
+			// 录音器全局只有一个，回调统一在 common/recorder.uts 里分发（录音纪要也用它）
+			const ok = startRecording('chat', 0, (path : string) => {
+				recording.value = false
+				releaseRecorder('chat')
+				void transcribeFile(path).then((text : string) => {
+					if (text.trim() != '') {
+						draft.value = draft.value.trim() == '' ? text.trim() : draft.value + text.trim()
+					}
 				})
-				recorder.onError((_err) => {
-					recording.value = false
-					uni.showToast({ title: t('chat.recFail'), icon: 'none' })
-				})
+			}, () => {
+				recording.value = false
+				releaseRecorder('chat')
+				uni.showToast({ title: t('chat.recFail'), icon: 'none' })
+			})
+			if (!ok) {
+				uni.showToast({ title: t('meeting.recorderBusy'), icon: 'none' })
+				return
 			}
 			recording.value = true
-			recorder!.start({ format: 'wav', sampleRate: 16000, numberOfChannels: 1 } as RecorderManagerStartOptions)
 		} catch (_e) {
+			releaseRecorder('chat')
 			voiceUnsupported()
 		}
 		// #endif
 	}
 
 	function voiceEnd() {
-		if (!recording.value || recorder == null) {
+		if (!recording.value) {
 			return
 		}
-		recorder.stop()
+		stopRecording()
 	}
 
 	function taskLabel(s : string) : string {
@@ -1436,6 +1444,11 @@
 	function openSettings() {
 		closeDrawer()
 		uni.navigateTo({ url: '/pages/settings/settings' })
+	}
+
+	function openMeetings() {
+		closeDrawer()
+		uni.navigateTo({ url: '/pages/meeting/meeting' })
 	}
 
 	// 没绑定就去绑定页
@@ -2041,6 +2054,24 @@
 		flex-direction: row;
 		align-items: center;
 		justify-content: center;
+	}
+	.meet-btn {
+		margin: 0 12px 8px 12px;
+		height: 40px;
+		border-radius: 12px;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+	}
+	.meet-dot {
+		width: 8px;
+		height: 8px;
+		border-radius: 4px;
+		margin-right: 8px;
+	}
+	.meet-text {
+		font-size: 14px;
+		font-weight: bold;
 	}
 	.new-text {
 		font-size: 15px;
