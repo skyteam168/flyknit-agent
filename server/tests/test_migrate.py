@@ -237,3 +237,49 @@ def test_devices_wrongly_set_to_unlimited_are_repaired_once(tmp_path):
         assert not any("daily_tokens" in c for c in ensure_schema(conn))
     with engine.connect() as conn:
         assert conn.exec_driver_sql("SELECT daily_tokens FROM devices WHERE id = 1").scalar() == 0
+
+
+def test_plain_string_server_default_is_quoted():
+    """
+    server_default="" 曾被原样拼成「NOT NULL DEFAULT 」，PostgreSQL 老库升级时启动失败
+    （mobile_devices.install_id）。普通字符串要当值加引号，text(...) 才原样用。
+    """
+    from sqlalchemy.dialects import postgresql
+
+    from app.migrate import _add_column_ddl
+
+    class FakeConn:
+        dialect = postgresql.dialect()
+
+    meta = sa.MetaData()
+    table = sa.Table(
+        "t", meta,
+        sa.Column("plain", sa.String(64), nullable=False, server_default=""),
+        sa.Column("quoted", sa.String(64), nullable=False, server_default="it's"),
+        sa.Column("raw", sa.String(64), nullable=False, server_default=sa.text("''")),
+        sa.Column("flag", sa.Boolean, nullable=False, server_default=sa.false()),
+    )
+    prep = FakeConn.dialect.identifier_preparer
+    ddl = {c.name: _add_column_ddl(FakeConn(), table, c, prep) for c in table.columns}
+    assert ddl["plain"].endswith("NOT NULL DEFAULT ''")
+    assert ddl["quoted"].endswith("NOT NULL DEFAULT 'it''s'")
+    assert ddl["raw"].endswith("NOT NULL DEFAULT ''")
+    assert ddl["flag"].endswith("NOT NULL DEFAULT false")
+
+
+def test_every_model_server_default_renders_a_value_on_postgres():
+    """每个带 server_default 的非空列，在 PostgreSQL 下拼出来的 DEFAULT 后面都得有值。"""
+    from sqlalchemy.dialects import postgresql
+
+    from app.migrate import _add_column_ddl
+
+    class FakeConn:
+        dialect = postgresql.dialect()
+
+    prep = FakeConn.dialect.identifier_preparer
+    for table in Base.metadata.sorted_tables:
+        for column in table.columns:
+            if column.primary_key or column.server_default is None:
+                continue
+            ddl = _add_column_ddl(FakeConn(), table, column, prep)
+            assert ddl is not None and not ddl.rstrip().endswith("DEFAULT"), f"{table.name}.{column.name}: {ddl}"

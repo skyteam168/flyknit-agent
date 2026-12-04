@@ -152,7 +152,13 @@ def _bool_literal(connection: Connection, value: bool) -> str:
 def _default_literal(connection: Connection, column: sa.Column, zero_fallback: bool = True) -> str | None:
     """把列的默认值转成 SQL 字面量。只处理常量，函数默认值（如 utcnow）交给应用层。"""
     if column.server_default is not None and hasattr(column.server_default, "arg"):
-        return str(column.server_default.arg)
+        arg = column.server_default.arg
+        if isinstance(arg, str):
+            # server_default="" 这种普通字符串，SQLAlchemy 建表时会加引号当值用；
+            # 原样拼进来就成了「DEFAULT 」后面什么都没有，PostgreSQL 启动直接报语法错误
+            escaped = arg.replace("'", "''")
+            return f"'{escaped}'"
+        return str(arg)  # text("''")、false() 这类本身就是 SQL
 
     default = column.default
     value = default.arg if default is not None and not default.is_callable and not default.is_sequence else None
