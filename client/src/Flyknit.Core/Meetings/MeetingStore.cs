@@ -50,6 +50,8 @@ public sealed class MeetingRecord
     [JsonPropertyName("phoneName")] public string PhoneName { get; set; } = "";
     /// <summary>手机录的：领回来后后台让 AI 整理的纪要（Markdown）；没有纪要任务时面板显示它</summary>
     [JsonPropertyName("aiSummary")] public string AiSummary { get; set; } = "";
+    /// <summary>员工自己起的分组名（「生产例会」「客户」…）；空 = 未分组</summary>
+    [JsonPropertyName("group")] public string Group { get; set; } = "";
 
     [JsonIgnore] public int Chars => Segments.Sum(s => s.Text.Length);
 }
@@ -179,7 +181,7 @@ public sealed class MeetingStore
         }
     }
 
-    /// <summary>删掉一场（只用于没录成的空记录）</summary>
+    /// <summary>删掉一场（没录成的空记录，或员工在历史里删的）：整个文件夹连录音、转写稿、附件一起删</summary>
     public void Delete(string id)
     {
         lock (_gate)

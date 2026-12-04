@@ -378,7 +378,19 @@ export function createMockHost(): HostTransport {
   ]
   const meetingHistory: any[] = [
     { id: '20261203-1400-p9q8r7', title: '车间早会（手机录音）', startedAt: new Date(Date.now() - 3600000).toISOString(), durationMs: 2_460_000, chars: 3810, conversationId: null, audioPath: null, transcriptPath: 'C:\\Users\\nguyen\\AppData\\Roaming\\Flyknit\\meetings\\20261203-1400-p9q8r7\\transcript.txt', phone: 'PDA-01', summarized: true },
-    { id: '20261202-0930-a1b2c3', title: '12月2日 09:30', startedAt: new Date(Date.now() - 86400000).toISOString(), durationMs: 1_820_000, chars: 5320, conversationId: null, audioPath: 'C:\\Users\\nguyen\\AppData\\Roaming\\Flyknit\\meetings\\20261202-0930-a1b2c3\\audio.wav', transcriptPath: 'C:\\Users\\nguyen\\AppData\\Roaming\\Flyknit\\meetings\\20261202-0930-a1b2c3\\transcript.txt' },
+    { id: '20261202-0930-a1b2c3', title: '12月2日 09:30', startedAt: new Date(Date.now() - 86400000).toISOString(), durationMs: 1_820_000, chars: 5320, conversationId: null, audioPath: 'C:\\Users\\nguyen\\AppData\\Roaming\\Flyknit\\meetings\\20261202-0930-a1b2c3\\audio.wav', transcriptPath: 'C:\\Users\\nguyen\\AppData\\Roaming\\Flyknit\\meetings\\20261202-0930-a1b2c3\\transcript.txt', group: '生产例会' },
+    ...Array.from({ length: 14 }, (_, i) => ({
+      id: `202611${String(28 - i).padStart(2, '0')}-0900-m${i}`,
+      title: ['质量周会', '客户来访', '新人培训', '生产例会'][i % 4] + ` ${i + 1}`,
+      startedAt: new Date(Date.now() - (3 + i * 4) * 86400000).toISOString(),
+      durationMs: 1_200_000 + i * 60_000,
+      chars: 2000 + i * 100,
+      conversationId: null,
+      audioPath: null,
+      transcriptPath: null,
+      group: i % 3 === 0 ? '生产例会' : i % 3 === 1 ? '客户' : '',
+      template: ['quality', 'customer', 'training', 'production'][i % 4],
+    })),
   ]
   let meetingLive: any = null
   let meetingReminder = false
@@ -2562,6 +2574,19 @@ const mockMigrationHistory: Record<string, unknown>[] = []
       case 'meeting.reminder':
         if (typeof p.on === 'boolean') meetingReminder = p.on
         return { ok: true, on: meetingReminder }
+      case 'meeting.delete': {
+        const ids: string[] = p.ids ?? []
+        if (meetingLive && ids.includes(meetingLive.id)) return { ok: false, kind: 'busy', message: '这场还在录，结束后再删' }
+        const before = meetingHistory.length
+        for (let i = meetingHistory.length - 1; i >= 0; i--) if (ids.includes(meetingHistory[i].id)) meetingHistory.splice(i, 1)
+        return { ok: true, deleted: before - meetingHistory.length }
+      }
+      case 'meeting.group': {
+        const group = String(p.group ?? '').trim().replace(/\s+/g, ' ').slice(0, 30)
+        let changed = 0
+        for (const h of meetingHistory) if ((p.ids ?? []).includes(h.id)) ((h.group = group), changed++)
+        return { ok: true, changed, group }
+      }
       case 'meeting.link': {
         const h = meetingHistory.find((x) => x.id === p.id)
         if (h) h.conversationId = p.conversationId

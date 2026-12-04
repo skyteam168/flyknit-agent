@@ -261,6 +261,8 @@ class Bridge {
   meetingAttach = (id: string, paths: string[]) =>
     this.call<MeetingReply<{ added: string[]; errors: string[]; message: string; attachments: MeetingAttachment[] }>>('meeting.attach', { id, paths }, undefined, 120_000)
   meetingDetach = (id: string, name: string) => this.call<MeetingReply<{ attachments: MeetingAttachment[] }>>('meeting.detach', { id, name })
+  meetingDelete = (ids: string[]) => this.call<MeetingReply<{ deleted: number }>>('meeting.delete', { ids })
+  meetingGroup = (ids: string[], group: string) => this.call<MeetingReply<{ changed: number; group: string }>>('meeting.group', { ids, group })
   meetingReminder = (on?: boolean) => this.call<{ ok: boolean; on: boolean }>('meeting.reminder', on === undefined ? {} : { on })
   /** 搜索面板（features/search）：按标题和内容找任务，内容命中的带片段 */
   searchConversations = (query: string, limit = 30) =>
