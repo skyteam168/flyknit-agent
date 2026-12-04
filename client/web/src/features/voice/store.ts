@@ -15,7 +15,7 @@
 import { computed, reactive, watch } from 'vue'
 import { bridge } from '../../bridge'
 import { i18n } from '../../i18n'
-import { answerConfirm, convState, ensureConversation, interject, mcpToolLabel, registerFeature, send, state } from '../../store'
+import { answerConfirm, convState, draftMode, ensureConversation, interject, mcpToolLabel, regenerate, registerFeature, send, state } from '../../store'
 import type { HostEvent } from '../../types'
 import { createSpeaker, stopReading } from '../readaloud/store'
 import { detectLang, toSpeakable, type SpeechLang } from '../readaloud/text'
@@ -248,9 +248,11 @@ async function submit(text: string, answer = '') {
   draftSpoken = ''
   seenMessages = -1
   overflowSaid = false
+  handoff = false
+  handedOff = false
   // 浮层打开后员工切到了别的对话：跟着切过去的那个对话说
   try {
-    const id = await ensureConversation()
+    const id = await voiceConversation()
     if (voice.conversationId !== id) {
       if (voice.conversationId) await bridge.voiceSession(voice.conversationId, false).catch(() => null)
       voice.conversationId = id
@@ -277,6 +279,74 @@ async function submit(text: string, answer = '') {
     voice.phase = 'idle'
     voice.error = e instanceof Error ? e.message : String(e)
   }
+}
+
+/**
+ * 语音对话默认用「对话」模式（没有工具，不会有确认打断聊天）：新任务开成对话；
+ * 已经在办的任务、选了专家 / 团队 / 长任务 / 计划 / 沙箱的、翻译，照原样。员工要动手做事时 AI 回记号，再转办事（handOff）。
+ */
+async function voiceConversation(): Promise<string> {
+  const c = state.currentId ? state.conversations.find((x) => x.id === state.currentId) : null
+  if (c) {
+    const empty = c.messageCount === 0 && convState(c.id).messages.length === 0
+    if (empty && c.mode === 'agent' && !c.expertId && !c.teamId && !c.longMode && !c.sandbox && !state.planMode[c.id]) {
+      await bridge.setMode(c.id, 'chat')
+      setLocalMode(c.id, 'chat')
+    }
+    return c.id
+  }
+  const plain = draftMode.mode === 'agent' && !draftMode.expertId && !draftMode.teamId && !draftMode.longMode && !draftMode.planMode && !draftMode.sandbox
+  if (!plain) return ensureConversation()
+  draftMode.mode = 'chat'
+  try {
+    return await ensureConversation()
+  } finally {
+    draftMode.mode = 'agent'
+  }
+}
+
+/** 等宿主时侧栏列表可能已经刷新成新的对象：按编号找当前列表里的那个改 */
+function setLocalMode(id: string, mode: 'chat' | 'agent') {
+  const c = state.conversations.find((x) => x.id === id)
+  if (c) c.mode = mode
+}
+
+/** 对话模式里 AI 只回这一行：这件事要动手做（和宿主 VoiceFeature.HandoffMarker 一致） */
+export const HANDOFF = /^\s*\[\[\s*TASK\s*\]\]/i
+/** 回答开头可能还在半路的记号（「[」「[[TA」）：先别念 */
+export function maybeHandoff(text: string) {
+  const head = text.trimStart().slice(0, 8).toUpperCase().replace(/\s+/g, '')
+  return head.length > 0 && ('[[TASK]]'.startsWith(head) || HANDOFF.test(text))
+}
+
+/** 这一轮 AI 回了记号；handedOff：这句已经转过一次（不再转第二次） */
+let handoff = false
+let handedOff = false
+
+/** 把这个对话转成办事模式，重新答员工刚说的这句（办事模式的确认、安全闸门照旧） */
+async function handOff(id: string): Promise<boolean> {
+  handoff = false
+  if (handedOff) return false
+  handedOff = true
+  const c = state.conversations.find((x) => x.id === id)
+  if (!c || c.mode !== 'chat' || state.currentId !== id || convState(id).busy) return false
+  try {
+    await bridge.setMode(id, 'agent')
+  } catch {
+    return false
+  }
+  setLocalMode(id, 'agent')
+  voice.reply = ''
+  voice.phase = 'thinking'
+  spokenChars = 0
+  draftSpoken = ''
+  // 先说一句，员工知道要开始动手了
+  enqueue(t('ui.voice.handingOff'))
+  const started = regenerate()
+  // regenerate 先同步去掉记号那条回答、开始新的一轮：之后新出来的才是办事的回答
+  seenMessages = convState(id).messages.length
+  await started
+  return true
 }
 
 // ---------- 边生成边念 ----------
@@ -399,13 +469,19 @@ watch(run, (now, before) => {
   if (now.count > seenMessages) {
     for (const m of s.messages.slice(seenMessages)) {
       if (m.role !== 'assistant') continue
+      // 对话模式回了「要动手做」的记号：不念，这一轮结束时转办事
+      if (m.content && HANDOFF.test(m.content)) {
+        handoff = true
+        draftSpoken = ''
+        continue
+      }
       if (m.content) queue(m.content.startsWith(draftSpoken) ? m.content.slice(draftSpoken.length) : draftSpoken ? '' : m.content)
       draftSpoken = ''
     }
     seenMessages = now.count
   }
   // 草稿里新完整的句子；草稿不是接着上次念的那条写的（新的一条回答）就从头算
-  if (now.draft) {
+  if (now.draft && !(draftSpoken === '' && maybeHandoff(now.draft))) {
     if (!now.draft.startsWith(draftSpoken)) draftSpoken = ''
     const end = lastBoundary(now.draft, draftSpoken.length)
     if (end > draftSpoken.length) {
@@ -424,6 +500,13 @@ watch(run, (now, before) => {
   }
   // 这一轮结束了
   if (before?.busy && !now.busy && !awaitingRun) {
+    if (handoff && voice.open) {
+      void handOff(id).then((ok) => {
+        // 转不过去（员工切走了对话之类）：说一句让员工去办事模式说，别一声不响
+        if (!ok) enqueue(t('ui.voice.handoffFailed'))
+      })
+      return
+    }
     const notice = s.notice
     if (notice && notice.kind !== 'stopped' && !voice.reply) voice.error = t('ui.voice.runFailed')
     if (voice.phase === 'confirm') {

@@ -1133,6 +1133,11 @@ public sealed partial class AgentHost : IDisposable
             {
                 extensions = await _runExtensions.PrepareAsync(scope, cts.Token);
             }
+            else if (conv.Mode == ConversationMode.Chat)
+            {
+                // 对话模式只问愿意出场的扩展（如语音对话的口语要求），只收提示词，不加工具
+                extensions = await _runExtensions.PrepareAsync(scope, cts.Token, chat: true);
+            }
             var modelId = conv.ModelId ?? expert?.ModelId ?? extensions.ModelId;
             scope.Binding.ModelId = modelId;
             // 扩展只能把权限收紧（比如只读专家当团队队长）
