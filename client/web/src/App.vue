@@ -7,6 +7,7 @@ import TopBar from './components/TopBar.vue'
 import Home from './components/Home.vue'
 import SearchPalette from './features/search/SearchPalette.vue'
 import MeetingPage from './features/meeting/MeetingPage.vue'
+import { meetingOf } from './features/meeting/store'
 import { openSearch, searchUi } from './features/search/store'
 import SkillsPage from './components/SkillsPage.vue'
 import ConnectorsPage from './components/ConnectorsPage.vue'
@@ -142,7 +143,9 @@ const showRight = computed(
       ((state.browser.active || hasRunningBackground(state.currentId)) && !state.rightClosed) ||
       (showPlan.value && !state.rightClosed) ||
       // 团队任务：成员进度、共享看板（员工点了关闭就不再自动弹）
-      (!!currentTeamRun.value && !state.rightClosed)),
+      (!!currentTeamRun.value && !state.rightClosed) ||
+      // 录音纪要的纪要任务：录音回放、转写、纪要（员工点了关闭就不再自动弹）
+      (!!meetingOf(state.currentId) && !state.rightClosed)),
 )
 /** 有当前对话时显示对话视图，否则显示新任务首页 */
 /**

@@ -357,6 +357,70 @@ public sealed class MeetingTests : IDisposable
         Assert.Equal("bad_request", none.GetProperty("kind").GetString());
     }
 
+    [Fact]
+    public async Task FeatureExportsSummaryAndNotesAsTxtOrWord()
+    {
+        var store = new MeetingStore(_dir);
+        var a = store.Create(new DateTimeOffset(2026, 12, 4, 9, 0, 0, TimeSpan.FromHours(8)), "zh-CN", true, false);
+        a.Title = "二号线/早会";
+        store.Save(a);
+        var feature = new MeetingFeature(store, () => new FakeSource(), () => null, () => new FakeAsr(),
+            _ => Task.FromResult<MeetingServerStatus?>(new MeetingServerStatus(true, true, 240, 14400)), _ => { });
+
+        // 宿主没给「另存为」：不能导出
+        var unsupported = Json(await feature.HandleAsync("meeting.export", Args(new { id = a.Id, format = "txt", text = "x" }), CancellationToken.None));
+        Assert.Equal("unsupported", unsupported.GetProperty("kind").GetString());
+
+        string? askedName = null;
+        string? answer = Path.Combine(_dir, "out.txt");
+        feature.PickSaveFile = (name, _) => { askedName = name; return answer; };
+        var txt = Json(await feature.HandleAsync("meeting.export", Args(new { id = a.Id, format = "txt", text = "# 纪要\n一、排产\n\n笔记：下周换线" }), CancellationToken.None));
+        Assert.True(txt.GetProperty("ok").GetBoolean(), txt.ToString());
+        // 文件名里不能用的字符换掉，带上日期
+        Assert.Equal("二号线_早会 2026-12-04.txt", askedName);
+        var bytes = File.ReadAllBytes(answer);
+        Assert.Equal(new byte[] { 0xEF, 0xBB, 0xBF }, bytes[..3]);
+        // 换行写成 Windows 的 CRLF，记事本里不挤成一行
+        Assert.Equal("# 纪要\r\n一、排产\r\n\r\n笔记：下周换线", System.Text.Encoding.UTF8.GetString(bytes[3..]));
+
+        answer = Path.Combine(_dir, "out.docx");
+        var doc = new { title = "早会", blocks = new object[] { new { type = "heading", level = 1, runs = new[] { new { text = "早会" } } }, new { type = "paragraph", runs = new[] { new { text = "一、排产" } } } } };
+        var docx = Json(await feature.HandleAsync("meeting.export", Args(new { id = a.Id, format = "docx", doc }), CancellationToken.None));
+        Assert.True(docx.GetProperty("ok").GetBoolean(), docx.ToString());
+        Assert.EndsWith(".docx", askedName);
+        using (var zip = System.IO.Compression.ZipFile.OpenRead(answer))
+        {
+            using var reader = new StreamReader(zip.GetEntry("word/document.xml")!.Open());
+            Assert.Contains("一、排产", reader.ReadToEnd());
+        }
+
+        // 员工在另存为里点了取消；没内容不弹框
+        answer = null;
+        var cancelled = Json(await feature.HandleAsync("meeting.export", Args(new { id = a.Id, format = "txt", text = "x" }), CancellationToken.None));
+        Assert.True(cancelled.GetProperty("cancelled").GetBoolean());
+        askedName = null;
+        var empty = Json(await feature.HandleAsync("meeting.export", Args(new { id = a.Id, format = "txt", text = "  " }), CancellationToken.None));
+        Assert.Equal("empty", empty.GetProperty("kind").GetString());
+        Assert.Null(askedName);
+        var missing = Json(await feature.HandleAsync("meeting.export", Args(new { id = "20200101-000000-abcdef", format = "txt", text = "x" }), CancellationToken.None));
+        Assert.Equal("not_found", missing.GetProperty("kind").GetString());
+    }
+
+    [Fact]
+    public async Task FeatureStoresAiSummaryFromTheSummaryTaskWithoutOverridingEdits()
+    {
+        var store = new MeetingStore(_dir);
+        var a = store.Create(DateTimeOffset.Now, "zh-CN", true, false);
+        var feature = new MeetingFeature(store, () => new FakeSource(), () => null, () => new FakeAsr(),
+            _ => Task.FromResult<MeetingServerStatus?>(new MeetingServerStatus(true, true, 240, 14400)), _ => { });
+        await feature.HandleAsync("meeting.update", Args(new { id = a.Id, aiSummary = "  # AI 纪要  " }), CancellationToken.None);
+        Assert.Equal("# AI 纪要", store.Load(a.Id)!.AiSummary);
+        Assert.Equal("", store.Load(a.Id)!.Summary);
+        // 空的不覆盖已有的
+        await feature.HandleAsync("meeting.update", Args(new { id = a.Id, aiSummary = "" }), CancellationToken.None);
+        Assert.Equal("# AI 纪要", store.Load(a.Id)!.AiSummary);
+    }
+
     // ---------- 第二期：说话人、模板、翻译、开会提醒 ----------
 
     [Fact]

@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .. import db
 from ..db import get_session
 from ..deps import require_device
 from ..models import AuditLog, Device, MobileDevice, MobileMeeting
@@ -33,9 +34,13 @@ MAX_SUMMARY = 100_000
 
 
 async def notify(row: MobileMeeting) -> None:
-    """状态变了：推给手机；转好了叫电脑来领（电脑的通道长轮询会被唤醒）。"""
+    """状态变了：推给绑这台电脑的手机；转好了叫电脑来领（电脑的通道长轮询会被唤醒）。"""
     try:
-        await phones.send(row.mobile_id, {"type": "meeting.changed", "meeting": _json(mm.out(row))})
+        async with db.get_sessionmaker()() as session:
+            ids = (await session.scalars(select(MobileDevice.id).where(MobileDevice.device_id == row.device_id))).all()
+        event = {"type": "meeting.changed", "meeting": _json(mm.out(row))}
+        for mid in set(ids) | {row.mobile_id}:
+            await phones.send(mid, event)
     except Exception:  # noqa: BLE001  手机没连着不要紧，打开 App 时会重新拉列表
         log.debug("推手机失败 meeting=%s", row.id, exc_info=True)
     if row.status == "ready":
@@ -51,8 +56,12 @@ def _bad(exc: mm.MeetingError) -> HTTPException:
 
 
 async def _mine(session: AsyncSession, meeting_id: int, mobile: MobileDevice) -> MobileMeeting:
+    """
+    手机能看、能管的会：按绑定的电脑算，不按是哪部手机录的。
+    手机没有自己的身份（继承那台电脑那位员工），以前换了手机或重新扫码后旧的会就看不到了。
+    """
     row = await session.get(MobileMeeting, meeting_id)
-    if row is None or row.mobile_id != mobile.id:
+    if row is None or row.device_id != mobile.device_id:
         raise HTTPException(404, "没有这场会")
     return row
 
@@ -165,7 +174,7 @@ async def finish_meeting(meeting_id: int, data: FinishIn, ctx: tuple[MobileDevic
 async def list_meetings(ctx: tuple[MobileDevice, Device] = Depends(require_mobile),
                         session: AsyncSession = Depends(get_session)):
     mobile, _ = ctx
-    rows = (await session.scalars(select(MobileMeeting).where(MobileMeeting.mobile_id == mobile.id)
+    rows = (await session.scalars(select(MobileMeeting).where(MobileMeeting.device_id == mobile.device_id)
                                   .order_by(MobileMeeting.id.desc()).limit(50))).all()
     return [_json(mm.out(r)) for r in rows]
 

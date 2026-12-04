@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import select
 
 from app import db
-from app.models import Device, UsageDaily
+from app.models import ChannelBinding, Device, MobileDevice, MobileMeeting, UsageDaily
 from app.services import usage_store
 from conftest import ADMIN
 
@@ -119,3 +119,32 @@ async def test_offline_device_can_be_deleted(client):
         await s.commit()
     assert (await client.delete(f"/api/v1/admin/devices/{d['device_id']}", headers=ADMIN)).status_code == 204
     assert (await client.delete("/api/v1/admin/devices/9999", headers=ADMIN)).status_code == 404
+
+
+async def test_merging_keeps_the_bound_phone_and_its_meetings(client):
+    """以前合并时旧行级联删掉，绑在旧行上的手机就被「解绑」了：员工得重新扫码、手机上的会也没了。"""
+    assert (await client.put("/api/v1/admin/mobile", headers=ADMIN, json={"enabled": True})).status_code == 200
+    old, h_old = await register(client, guid="")
+    await beat(client, h_old)
+    code = (await client.post("/api/v1/client/mobile/pair-code", headers=h_old)).json()["code"]
+    r = await client.post("/api/v1/mobile/pair", json={"code": code, "name": "PDA-01"})
+    assert r.status_code == 200, r.text
+    phone = {"Authorization": f"Bearer {r.json()['token']}"}
+    async with db.get_sessionmaker()() as s:
+        mobile = await s.scalar(select(MobileDevice))
+        s.add(MobileMeeting(mobile_id=mobile.id, device_id=old["device_id"], title="周会", status="delivered",
+                            summary="# 纪要"))
+        await s.commit()
+    await client.post("/api/v1/devices/logout", headers=h_old)
+
+    new, h_new = await register(client, guid="")
+    await beat(client, h_new)
+    assert [d["id"] for d in await devices(client)] == [new["device_id"]]
+
+    me = await client.get("/api/v1/mobile/me", headers=phone)
+    assert me.status_code == 200, me.text
+    meetings = (await client.get("/api/v1/mobile/meetings", headers=phone)).json()
+    assert [m["title"] for m in meetings] == ["周会"]
+    async with db.get_sessionmaker()() as s:
+        binding = await s.scalar(select(ChannelBinding).where(ChannelBinding.channel == "mobile"))
+        assert binding is not None and binding.device_id == new["device_id"]

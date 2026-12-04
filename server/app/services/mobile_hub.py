@@ -342,23 +342,45 @@ class MobileHub:
         self._pair_failures.setdefault(source, []).append(time.monotonic())
 
     async def pair(self, session: AsyncSession, code: str, name: str, platform: str, app_version: str,
-                   token_hash: str) -> tuple[MobileDevice, Device] | None:
+                   token_hash: str, install_id: str = "") -> tuple[MobileDevice, Device] | None:
         row = await session.get(MobilePairCode, code.strip().upper())
         if row is None or _aware(row.expires_at) < _now():
             return None
         device = await session.get(Device, row.device_id)
         if device is None or device.disabled:
             return None
-        mobile = MobileDevice(device_id=device.id, name=(name.strip() or "手机")[:100], platform=platform[:20],
-                              app_version=app_version[:50], token_hash=token_hash, last_seen=_now())
-        session.add(mobile)
+        install_id = install_id.strip()[:64]
+        # 同一部手机（同一个安装编号）重新扫同一台电脑：沿用原来那一行，只换令牌。
+        # 录音纪要、办事绑定、手机上的对话都挂在这一行上，重扫不会丢；旧令牌随之作废
+        mobile = None
+        if install_id:
+            mobile = await session.scalar(select(MobileDevice).where(
+                MobileDevice.device_id == device.id, MobileDevice.install_id == install_id)
+                .order_by(MobileDevice.id.desc()))
+        reused = mobile is not None
+        if mobile is None:
+            mobile = MobileDevice(device_id=device.id, install_id=install_id)
+            session.add(mobile)
+        mobile.name = (name.strip() or "手机")[:100]
+        mobile.platform = platform[:20]
+        mobile.app_version = app_version[:50]
+        mobile.token_hash = token_hash
+        mobile.last_seen = _now()
         await session.delete(row)  # 一次性
         await session.flush()
-        # 办事走通道中枢：给这部手机建一条绑定，和钉钉、企业微信的绑定放在一起
-        session.add(ChannelBinding(channel=CHANNEL, external_id=external_id(mobile.id),
-                                   external_name=mobile.name, device_id=device.id))
+        # 办事走通道中枢：这部手机一条绑定，和钉钉、企业微信的绑定放在一起
+        binding = await session.scalar(select(ChannelBinding).where(
+            ChannelBinding.channel == CHANNEL, ChannelBinding.external_id == external_id(mobile.id)))
+        if binding is None:
+            session.add(ChannelBinding(channel=CHANNEL, external_id=external_id(mobile.id),
+                                       external_name=mobile.name, device_id=device.id))
+        else:
+            binding.external_name, binding.device_id = mobile.name, device.id
         await session.commit()
-        log.info("手机 %s（#%s）绑定到电脑 %s", mobile.name, mobile.id, device.machine_name)
+        if reused:
+            await self.close_all(mobile.id)  # 拿旧令牌连着的连接断开
+        log.info("手机 %s（#%s）%s电脑 %s", mobile.name, mobile.id, "重新绑定到" if reused else "绑定到",
+                 device.machine_name)
         return mobile, device
 
     async def unpair(self, session: AsyncSession, mobile: MobileDevice) -> None:

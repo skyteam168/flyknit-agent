@@ -127,6 +127,8 @@ public class TeamTests
         private int _writers;
         public Func<string, int, SubtaskRecord?> Outcome = (id, attempt) => Record(id);
         public TimeSpan Delay = TimeSpan.FromMilliseconds(40);
+        /// <summary>某位专家单独的耗时（没设的用 Delay）</summary>
+        public Func<string, TimeSpan?> DelayOf = _ => null;
         private readonly ConcurrentDictionary<string, int> _attempts = new();
         public Func<string, bool> IsWriter = _ => false;
 
@@ -142,7 +144,7 @@ public class TeamTests
             }
             try
             {
-                await Task.Delay(Delay, ct);
+                await Task.Delay(DelayOf(r.ExpertId) ?? Delay, ct);
             }
             catch (OperationCanceledException)
             {
@@ -258,12 +260,18 @@ public class TeamTests
     [Fact]
     public async Task StoppingOneMemberLeavesTheOthersRunning()
     {
-        var fake = new FakeDispatch { Delay = TimeSpan.FromMilliseconds(400) };
+        // qc 跑得很久，停它的时候一定还在跑：CI 机器忙时测试线程可能被耽搁好几百毫秒，跑 400 毫秒的话停之前就跑完了
+        var fake = new FakeDispatch { Delay = TimeSpan.FromMilliseconds(200), DelayOf = id => id == "qc" ? TimeSpan.FromSeconds(30) : null };
         var experts = new[] { X("mes", true), X("qc", true) }.ToDictionary(e => e.Id);
         var scheduler = new TeamScheduler(fake.Run, id => experts.GetValueOrDefault(id)) { Parallel = 3 };
         var team = TeamOf("mes", "qc");
         var run = scheduler.RunAsync("tr1", "c", Plan(("mes", Array.Empty<string>()), ("qc", Array.Empty<string>())), team, Settings(team), new TeamBoard(), Ctx(), CancellationToken.None);
-        await Task.Delay(100);
+        // 等 qc 真的开工了再停（固定等一会儿在慢的机器上可能还没开工）
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (!fake.Started.Contains("qc") && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(10);
+        }
         Assert.True(scheduler.StopMember("qc"));
         var results = (await run).ToDictionary(r => r.Item.ExpertId);
         Assert.Equal(TeamMemberStatus.Done, results["mes"].Status);

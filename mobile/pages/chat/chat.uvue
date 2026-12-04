@@ -301,7 +301,7 @@
 <script setup lang="uts">
 	import { computed, nextTick, ref, watch } from 'vue'
 	import { Palette, syncStatusBar, theme } from '../../common/theme.uts'
-	import { Approval, Conv, Msg, SearchSource, createConv, currentConv, newId, newMsg, notifyMessages, onApprovalsChanged, removeConv, renameConv, saveConversations, state, touch } from '../../common/store.uts'
+	import { Approval, Conv, Msg, SearchSource, createConv, currentConv, loadAuth, newId, newMsg, notifyMessages, onApprovalsChanged, removeConv, renameConv, saveConversations, state, touch } from '../../common/store.uts'
 	import { request } from '../../common/api.uts'
 	import { answerApproval, connect, sendChat, stopChat } from '../../common/socket.uts'
 	import { ModelInfo, bodyFontPx, bodyLinePx, modelLabel, prefs, refreshModels, setDeepThinking, setModelId, setWebSearch } from '../../common/prefs.uts'
@@ -1451,8 +1451,11 @@
 		uni.navigateTo({ url: '/pages/meeting/meeting' })
 	}
 
-	// 没绑定就去绑定页
+	// 没绑定就去绑定页。先再读一次本地绑定：别因为启动顺序的问题把绑着的手机赶去重新扫码
 	onLoad((_opts : OnLoadOptions) => {
+		if (state.token == '') {
+			loadAuth()
+		}
 		if (state.token == '') {
 			uni.reLaunch({ url: '/pages/pair/pair' })
 			return

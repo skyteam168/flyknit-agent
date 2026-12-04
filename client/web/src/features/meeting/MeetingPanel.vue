@@ -15,6 +15,7 @@ import {
   Bold,
   Check,
   ChevronDown,
+  Download,
   FileText,
   Italic,
   Languages,
@@ -37,7 +38,7 @@ import {
   X,
 } from '@lucide/vue'
 import { bridge } from '../../bridge'
-import { htmlToMarkdown, renderDocument } from '../../documents'
+import { htmlToMarkdown, markdownToDocModel, renderDocument } from '../../documents'
 import { renderMarkdown, stripToolMarkup } from '../../markdown'
 import { current, currentState, toast } from '../../store'
 import {
@@ -53,7 +54,7 @@ import {
   updateMeeting,
 } from './store'
 import type { MeetingSegment } from './types'
-import { parseChapters, speakerClass, speakerKey } from './util'
+import { exportMarkdown, markdownToPlain, parseChapters, speakerClass, speakerKey } from './util'
 
 const { t } = useI18n()
 
@@ -202,7 +203,7 @@ const notesDraft = ref('')
 const editor = ref<HTMLElement | null>(null)
 /** 纪要编辑器被动过才存（没动过就继续跟着 AI 的回答走） */
 const summaryDirty = ref(false)
-const menu = ref<'' | 'block' | 'list'>('')
+const menu = ref<'' | 'block' | 'list' | 'export'>('')
 const block = ref('p')
 /** 编辑中切到别的标签时，纪要编辑器里的内容先收在这里 */
 let summaryDraft = ''
@@ -312,6 +313,43 @@ function onPaste(e: ClipboardEvent) {
   document.execCommand('insertText', false, text)
 }
 
+// ---------- 导出：AI 纪要连同笔记 ----------
+const exporting = ref(false)
+async function exportAs(format: 'docx' | 'txt') {
+  menu.value = ''
+  const d = detail.value
+  if (!d || exporting.value) return
+  // 编辑中没点「完成」的也算：导出员工眼前看到的
+  const summary = editing.value ? currentSummary() : summaryText.value
+  const notes = editing.value ? notesDraft.value : d.notes
+  const files = (d.attachments ?? []).map((a) => a.name)
+  if (!summary.trim() && !notes.trim()) {
+    toast(t('ui.meeting.panel.exportEmpty'))
+    return
+  }
+  const when = new Date(d.startedAt)
+  const meta = `${when.toLocaleString()} · ${clock(d.durationMs)}`
+  const text = exportMarkdown(d.title, summary, notes, files, {
+    meta,
+    summary: t('ui.meeting.panel.summary'),
+    notes: t('ui.meeting.panel.exportNotes'),
+    attachments: t('ui.meeting.panel.exportAttachments'),
+  })
+  exporting.value = true
+  try {
+    const r =
+      format === 'docx'
+        ? await bridge.meetingExport(d.id, 'docx', { doc: markdownToDocModel(text, d.title) })
+        : await bridge.meetingExport(d.id, 'txt', { text: markdownToPlain(text) })
+    if (r.ok) toast(t('ui.meeting.panel.exported', { path: r.path }))
+    else if (!r.cancelled) toast(t('ui.meeting.panel.exportFailed', { message: r.message }))
+  } catch (e) {
+    toast(t('ui.meeting.panel.exportFailed', { message: String(e) }))
+  } finally {
+    exporting.value = false
+  }
+}
+
 function closeMenu(e: MouseEvent) {
   if (!(e.target as HTMLElement).closest?.('.dd')) menu.value = ''
 }
@@ -359,6 +397,23 @@ function openAttachment(path: string | null) {
             <button type="button" class="ibtn small" :title="t('ui.meeting.panel.rename')" @click="startRename"><Pencil :size="13" /></button>
           </template>
           <span class="spacer" />
+          <div class="dd">
+            <button
+              type="button"
+              class="ibtn"
+              :disabled="exporting"
+              :title="t('ui.meeting.panel.exportHint')"
+              :aria-label="t('ui.meeting.panel.export')"
+              :aria-expanded="menu === 'export'"
+              @click="menu = menu === 'export' ? '' : 'export'"
+            >
+              <Loader2 v-if="exporting" :size="16" class="spin" /><Download v-else :size="16" />
+            </button>
+            <div v-if="menu === 'export'" class="menu right" role="menu">
+              <button type="button" role="menuitem" class="mi" @click="exportAs('docx')"><FileText :size="14" /> {{ t('ui.meeting.panel.exportWord') }}</button>
+              <button type="button" role="menuitem" class="mi" @click="exportAs('txt')"><FileText :size="14" /> {{ t('ui.meeting.panel.exportTxt') }}</button>
+            </div>
+          </div>
           <button
             v-if="!editing"
             type="button"
@@ -959,6 +1014,11 @@ function openAttachment(path: string | null) {
   border-radius: 10px;
   background: var(--cloth);
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
+}
+.menu.right {
+  left: auto;
+  right: 0;
+  min-width: 150px;
 }
 .mi {
   display: flex;

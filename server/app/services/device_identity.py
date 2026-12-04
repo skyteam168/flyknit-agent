@@ -6,7 +6,8 @@
 
 现在按「系统标识（machine_guid）+ Windows 账号」认人：
 - 注册时找到原来那一行就沿用它，只换令牌（用量、额度、备注、单独的安全设置都还在）；
-- 已经分裂出来的几行，在新行第一次上报系统标识时并到新行上（用量相加、聊天和审计记录改挂过来），旧行删掉。
+- 已经分裂出来的几行，在新行第一次上报系统标识时并到新行上（用量相加、聊天和审计记录改挂过来，
+  绑定的手机和手机上录的会、钉钉绑定也跟过来），旧行删掉。
 
 同一台电脑换了个员工登录，账号不同，还是各算各的。
 """
@@ -18,7 +19,8 @@ import logging
 from sqlalchemy import delete, desc, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..models import AuditLog, ChatRecord, Device, DevicePolicy, Feedback, InstructionRun, Subtask, UsageDaily
+from ..models import (AuditLog, ChannelBindCode, ChannelBinding, ChatRecord, Device, DevicePolicy, Feedback,
+                      InstructionRun, MobileDevice, MobileMeeting, MobilePairCode, Subtask, UsageDaily)
 
 log = logging.getLogger("flyknit.audit")
 
@@ -73,7 +75,10 @@ async def _merge_into(session: AsyncSession, old: Device, keep: Device) -> None:
             await session.delete(row)
     await session.flush()
 
-    for model in (AuditLog, ChatRecord, Feedback, InstructionRun):
+    # 手机、手机上录的会、钉钉 / 手机的通道绑定、没用掉的绑定码也搬过来：
+    # 这些表对设备是级联删除，不搬的话合并一次手机就被「解绑」了，员工得重新扫码，手机上的会也没了
+    for model in (AuditLog, ChatRecord, Feedback, InstructionRun, MobileDevice, MobileMeeting, ChannelBinding,
+                  ChannelBindCode, MobilePairCode):
         await session.execute(update(model).where(model.device_id == old.id).values(device_id=keep.id))
     # 派遣记录也改挂过来。(设备, run_id, seq) 有唯一约束：两边万一有同一个 run_id 就不搬，留着电脑名和账号、设备置空
     taken = select(Subtask.run_id).where(Subtask.device_id == keep.id)

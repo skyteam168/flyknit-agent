@@ -2581,6 +2581,11 @@ const mockMigrationHistory: Record<string, unknown>[] = []
         for (let i = meetingHistory.length - 1; i >= 0; i--) if (ids.includes(meetingHistory[i].id)) meetingHistory.splice(i, 1)
         return { ok: true, deleted: before - meetingHistory.length }
       }
+      case 'meeting.export': {
+        // 浏览器里没有「另存为」：假装存到了下载目录
+        const ext = p?.format === 'txt' ? 'txt' : 'docx'
+        return { ok: true, cancelled: false, message: '', path: `C:\\Users\\me\\Downloads\\会议纪要.${ext}` }
+      }
       case 'meeting.group': {
         const group = String(p.group ?? '').trim().replace(/\s+/g, ' ').slice(0, 30)
         let changed = 0

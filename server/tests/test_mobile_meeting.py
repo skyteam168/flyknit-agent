@@ -65,9 +65,9 @@ def _pc(tc, name="PC-001") -> dict:
     return {"Authorization": f"Bearer {r.json()['token']}"}
 
 
-def _pair(tc, pc: dict, name="PDA-01") -> dict:
+def _pair(tc, pc: dict, name="PDA-01", install_id="") -> dict:
     code = tc.post("/api/v1/client/mobile/pair-code", headers=pc).json()["code"]
-    r = tc.post("/api/v1/mobile/pair", json={"code": code, "name": name})
+    r = tc.post("/api/v1/mobile/pair", json={"code": code, "name": name, "install_id": install_id})
     assert r.status_code == 200, r.text
     return {"Authorization": f"Bearer {r.json()['token']}"}
 
@@ -212,6 +212,35 @@ def test_parts_are_checked_and_isolated(tc, fake_asr):
     # 手机删自己的
     assert tc.delete(f"/api/v1/mobile/meetings/{mid}", headers=phone).status_code == 200
     assert not mm.folder(mid).exists()
+
+
+def test_rescanning_keeps_the_phone_and_its_meetings(tc, fake_asr):
+    """同一部手机重新扫码：沿用原来那一行，只换令牌，录过的会都还在；换一部手机绑同一台电脑也看得到。"""
+    pc = _pc(tc)
+    _setup(tc)
+    phone = _pair(tc, pc, install_id="inst-aaaa")
+    me = tc.get("/api/v1/mobile/me", headers=phone).json()
+    mid = _record(tc, phone, parts=1)
+    _wait(tc, phone, mid, "ready")
+
+    again = _pair(tc, pc, name="PDA-01 新名字", install_id="inst-aaaa")
+    assert tc.get("/api/v1/mobile/me", headers=again).json()["id"] == me["id"]
+    # 旧令牌作废
+    assert tc.get("/api/v1/mobile/me", headers=phone).status_code == 401
+    assert [m["id"] for m in tc.get("/api/v1/mobile/meetings", headers=again).json()] == [mid]
+    phones = tc.get("/api/v1/client/mobile", headers=pc).json()["phones"]
+    assert [p["name"] for p in phones] == ["PDA-01 新名字"]
+
+    # 老版本 App（不报安装编号）、另一部手机：新的一行，但会是按电脑算的，照样看得到
+    other = _pair(tc, pc, name="PDA-02")
+    assert tc.get("/api/v1/mobile/me", headers=other).json()["id"] != me["id"]
+    assert [m["id"] for m in tc.get("/api/v1/mobile/meetings", headers=other).json()] == [mid]
+    assert tc.get(f"/api/v1/mobile/meetings/{mid}", headers=other).status_code == 200
+    # 别的电脑的手机即使碰巧报了同一个安装编号，也不会沿用这台电脑的那一行
+    other_pc = _pc(tc, "PC-002")
+    stranger = _pair(tc, other_pc, install_id="inst-aaaa")
+    assert tc.get("/api/v1/mobile/meetings", headers=stranger).json() == []
+    assert tc.get("/api/v1/mobile/me", headers=again).status_code == 200
 
 
 def test_daily_limit_shared_with_pc(tc, fake_asr):
