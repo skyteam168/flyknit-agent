@@ -24,6 +24,7 @@ public partial class App : Application
     private const int TranslateHotkeyId = 0xF18;
     private const int ScreenshotHotkeyId = 0xF19;
     private const int MeetingHotkeyId = 0xF1A;
+    private const int VoiceHotkeyId = 0xF1B;
 
     private Mutex? _mutex;
     private AppSettings _settings = new();
@@ -1072,6 +1073,12 @@ public partial class App : Application
                     _main?.Bridge?.Post(new { type = "meeting.hotkey" });
                     handled = true;
                     break;
+                case VoiceHotkeyId:
+                    // 语音对话：打开浮层开始听；开着时再按 = 结束（开关没开时界面会提示）
+                    _main?.ShowAndFocus();
+                    _main?.Bridge?.Post(new { type = "voice.hotkey" });
+                    handled = true;
+                    break;
             }
             return IntPtr.Zero;
         });
@@ -1080,6 +1087,7 @@ public partial class App : Application
         RegisterOne(TranslateHotkeyId, "selection.translate", resolved);
         RegisterOne(ScreenshotHotkeyId, "screenshot.ask", resolved);
         RegisterOne(MeetingHotkeyId, "meeting.toggle", resolved);
+        RegisterOne(VoiceHotkeyId, "voice.toggle", resolved);
     }
 
     private void RegisterOne(int hotkeyId, string commandId, IReadOnlyDictionary<string, string> resolved)
@@ -1110,6 +1118,7 @@ public partial class App : Application
             UnregisterHotKey(_hotkeySource.Handle, TranslateHotkeyId);
             UnregisterHotKey(_hotkeySource.Handle, ScreenshotHotkeyId);
             UnregisterHotKey(_hotkeySource.Handle, MeetingHotkeyId);
+            UnregisterHotKey(_hotkeySource.Handle, VoiceHotkeyId);
             _hotkeySource.Dispose();
         }
     }

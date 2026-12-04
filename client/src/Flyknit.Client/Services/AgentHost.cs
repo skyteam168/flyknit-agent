@@ -62,6 +62,9 @@ public sealed partial class AgentHost : IDisposable
     /// <summary>录音纪要（Core/Meetings）：退出前看看是不是还在录</summary>
     public Flyknit.Core.Meetings.MeetingFeature? Meetings { get; private set; }
 
+    /// <summary>语音对话（docs/voice-chat.md）：听员工说一句、转成文字交给界面；语音对话里的这一轮回答要口语、简短。</summary>
+    public Flyknit.Core.Voice.VoiceFeature Voice { get; }
+
     /// <summary>员工在录音纪要页开关了「开会提醒」：App 据此起停检测</summary>
     public event Action<bool>? MeetingReminderChanged;
 
@@ -460,6 +463,13 @@ public sealed partial class AgentHost : IDisposable
         }, Log.Info);
         // 上次装好的先用起来（不联网）；服务端的新清单到了再同步
         Runtimes.LoadInstalled();
+        // 语音对话：每句开一个麦克风、一条转写连接（purpose=voice，服务端按 voice_chat 开关放行）；正在录会时不开始
+        Voice = new Flyknit.Core.Voice.VoiceFeature(
+            Audio.MicAudioSource.TryCreate,
+            () => new Flyknit.Core.Meetings.ServerRealtimeTranscriber(ct => Server.ConnectRealtimeSpeechAsync(ct, "voice")),
+            ct => Server.GetVoiceStatusAsync(ct),
+            evt => Events?.Post(evt),
+            () => Meetings?.Recording == true ? "正在录音纪要，麦克风被占用" : null);
         // 功能模块（docs/extension-architecture.md）：底座只认扩展点，团队、派遣专家、子代理都从这里接进来。
         // 注册顺序就是出场顺序；互斥由各扩展自己声明（团队出场时派遣专家、子代理不出场）
         Teams = new Flyknit.Core.Teams.TeamFeature(Security, Server, id => Experts.Get(id), () => Dispatcher, message => Log.Warn(message),
@@ -468,6 +478,8 @@ public sealed partial class AgentHost : IDisposable
             new Flyknit.Core.Agent.Extensions.IRunExtension<Flyknit.Core.Agent.Extensions.RunScope>[]
             {
                 Teams,
+                // 语音对话：浮层开着的那个对话，这一轮回答要口语、简短（只加提示词，不加工具、不改权限）
+                Voice,
                 // 编码模式：员工正在看的项目、文件、位置 + 项目概况，放进本轮参考资料（Core/Code/EditorContext）
                 new Flyknit.Core.Code.EditorContextRunExtension(Code.Editors, Code.Handoffs),
                 // 项目：任务在某个项目的文件夹里时，第一次发消息带上项目目标和说明（Core/Projects）
@@ -535,6 +547,7 @@ public sealed partial class AgentHost : IDisposable
         BridgeModules = new Flyknit.Core.Hosting.BridgeModuleRegistry().Register(Teams).Register(Notices).Register(Code).Register(UserTerminals).Register(Projects).Register(SourceControl).Register(Lsp).Register(TrustedFolders).Register(Migration)
             .Register(Shares).Register(new Flyknit.Core.Dlp.DlpFeature(Server.SendShareAsync))
             .Register(new Flyknit.Core.Speech.ReadAloudFeature(Server))
+            .Register(Voice)
             .Register(new Flyknit.Core.Search.SearchFeature(() => Store))
             .Register(Meetings = new Flyknit.Core.Meetings.MeetingFeature(
                 meetingStore,
@@ -1996,6 +2009,14 @@ public sealed partial class AgentHost : IDisposable
         try
         {
             Meetings?.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(5));
+        }
+        catch (Exception)
+        {
+        }
+        // 语音对话正在听：关掉麦克风和转写连接
+        try
+        {
+            Voice.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(3));
         }
         catch (Exception)
         {

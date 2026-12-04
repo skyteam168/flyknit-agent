@@ -178,6 +178,92 @@ export async function toggleReading(id: string, markdown: string) {
   }
 }
 
+/**
+ * 给语音对话（features/voice）用的播放器：一句一句排队念，用和朗读一样的线上语音 / 本机语音。
+ * 和上面「朗读」各管各的：朗读在 AI 开始新一轮时会停，这个不受影响。
+ */
+export function createSpeaker() {
+  let mine = 0
+  let el: HTMLAudioElement | null = null
+  let online: boolean | null = null
+  let tail: Promise<void> = Promise.resolve()
+
+  const stopped = (n: number) => n !== mine
+
+  async function play(mime: string, data: string, n: number) {
+    if (stopped(n)) return
+    await new Promise<void>((resolve) => {
+      const a = new Audio(`data:${mime};base64,${data}`)
+      el = a
+      a.onended = () => resolve()
+      a.onerror = () => resolve()
+      a.play().catch(() => resolve())
+    })
+  }
+
+  async function local(text: string, lang: SpeechLang, n: number) {
+    if (!localSupported || stopped(n)) return
+    await voicesReady()
+    const voice = pickVoice(lang)
+    if (!voice || stopped(n)) return
+    for (const piece of splitSentences(text, LOCAL_MAX)) {
+      if (stopped(n)) return
+      await new Promise<void>((resolve) => {
+        const u = new SpeechSynthesisUtterance(piece)
+        u.voice = voice
+        u.lang = voice.lang
+        u.onend = () => resolve()
+        u.onerror = () => resolve()
+        window.speechSynthesis.speak(u)
+      })
+    }
+  }
+
+  async function one(text: string, lang: SpeechLang, n: number) {
+    if (online === null) {
+      const status = await bridge.readAloudStatus().catch(() => ({ enabled: false, languages: [] as string[] }))
+      online = status.enabled && status.languages.includes(lang.slice(0, 2))
+    }
+    for (const chunk of splitSentences(text, ONLINE_MAX)) {
+      if (stopped(n)) return
+      if (online) {
+        const got = await fetchAudio(chunk, lang)
+        if (stopped(n)) return
+        if (got.ok) {
+          await play(got.mime, got.data, n)
+          continue
+        }
+        if (!FALL_BACK.has(got.kind)) online = false
+      }
+      await local(chunk, lang, n)
+    }
+  }
+
+  return {
+    /** 排到队尾；返回这一句念完（或被停掉）时 resolve */
+    say(text: string, lang: SpeechLang): Promise<void> {
+      const n = mine
+      tail = tail.then(() => (stopped(n) ? undefined : one(text, lang, n))).catch(() => undefined)
+      return tail
+    },
+    /** 停掉正在念的和排着的 */
+    stop() {
+      mine++
+      tail = Promise.resolve()
+      if (localSupported) window.speechSynthesis.cancel()
+      if (el) {
+        el.pause()
+        el.removeAttribute('src')
+        el = null
+      }
+    },
+    /** 下次念之前重新问一次有没有线上语音（换了语言时） */
+    reset() {
+      online = null
+    },
+  }
+}
+
 // 切换对话、AI 开始新一轮：停掉
 watch(() => state.currentId, () => readAloud.id && stopReading())
 watch(

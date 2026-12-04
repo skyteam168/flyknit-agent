@@ -1,0 +1,349 @@
+<script setup lang="ts">
+/**
+ * 语音对话浮层（docs/voice-chat.md）：中间是「星尘」——五百多颗光点组成的球，
+ * 听的时候随员工的声音起伏，思考时转快、变紫，念回答时随朗读起伏。下面是字幕：员工说的、AI 念的、正在做的那一步。
+ * 要员工点确认时收成右下角的小球，让出对话里的确认卡片。
+ */
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { X, Minimize2 } from '@lucide/vue'
+import { closeVoice, currentStep, tapOrb, voice, type VoicePhase } from './store'
+
+const { t } = useI18n()
+
+const canvas = ref<HTMLCanvasElement>()
+const mini = ref<HTMLCanvasElement>()
+
+type Rgb = [number, number, number]
+const PAL: Record<VoicePhase, [Rgb, Rgb, Rgb]> = {
+  idle: [[56, 189, 248], [79, 70, 229], [167, 243, 208]],
+  listening: [[56, 189, 248], [99, 102, 241], [167, 243, 208]],
+  thinking: [[168, 85, 247], [99, 102, 241], [244, 114, 182]],
+  speaking: [[45, 212, 191], [56, 189, 248], [236, 253, 245]],
+  confirm: [[251, 191, 36], [249, 115, 22], [254, 243, 199]],
+}
+
+// 球面上均匀分布的点（斐波那契球），第四个数是每颗点自己的起伏相位
+const POINTS: [number, number, number, number][] = []
+{
+  const n = 520
+  const g = Math.PI * (3 - Math.sqrt(5))
+  for (let i = 0; i < n; i++) {
+    const y = 1 - (2 * (i + 0.5)) / n
+    const r = Math.sqrt(1 - y * y)
+    const th = g * i
+    const h = Math.sin(i * 12.9898) * 43758.5453
+    POINTS.push([Math.cos(th) * r, y, Math.sin(th) * r, h - Math.floor(h)])
+  }
+}
+
+let pal = PAL.idle.map((c) => c.slice()) as Rgb[]
+let level = 0
+let spin = 1
+let angle = 0
+let raf = 0
+let last = performance.now()
+const reduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
+
+const rgba = (c: number[], a: number) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`
+
+function fit(el: HTMLCanvasElement) {
+  const d = Math.min(2, devicePixelRatio || 1)
+  const w = el.clientWidth
+  const h = el.clientHeight
+  if (el.width !== Math.round(w * d) || el.height !== Math.round(h * d)) {
+    el.width = Math.round(w * d)
+    el.height = Math.round(h * d)
+  }
+  const ctx = el.getContext('2d')!
+  ctx.setTransform(d, 0, 0, d, 0, 0)
+  return { ctx, w, h }
+}
+
+function draw(el: HTMLCanvasElement, t: number, scale: number, small: boolean) {
+  const { ctx, w, h } = fit(el)
+  ctx.clearRect(0, 0, w, h)
+  const cx = w / 2
+  const cy = h / 2
+  const thinking = voice.phase === 'thinking'
+  const R = Math.min(w, h) * scale * (1 + 0.12 * level) * (thinking ? 0.9 + 0.03 * Math.sin(t * 3) : 1)
+  // 背后的光晕
+  // 外圈半径不超过画布：不然光晕在画布边上被切成一个方块
+  const outer = Math.max(R * 0.7, Math.min(R * 2, Math.min(w, h) / 2))
+  const g = ctx.createRadialGradient(cx, cy, R * 0.6, cx, cy, outer)
+  g.addColorStop(0, rgba(pal[0], 0.2 + 0.3 * level))
+  g.addColorStop(1, rgba(pal[0], 0))
+  ctx.fillStyle = g
+  ctx.fillRect(0, 0, w, h)
+  // 光点：绕 Y 轴转、往前倾一点，越靠前越大越亮
+  const ry = angle
+  const rx = 0.45
+  const cY = Math.cos(ry)
+  const sY = Math.sin(ry)
+  const cX = Math.cos(rx)
+  const sX = Math.sin(rx)
+  ctx.globalCompositeOperation = 'lighter'
+  const step = small ? 3 : 1
+  for (let i = 0; i < POINTS.length; i += step) {
+    const p = POINTS[i]
+    const x = p[0] * cY + p[2] * sY
+    const z = -p[0] * sY + p[2] * cY
+    const y = p[1] * cX - z * sX
+    const z2 = p[1] * sX + z * cX
+    const d = 1 + level * 0.35 * (0.5 + 0.5 * Math.sin(p[3] * 20 + t * 6))
+    const k = (z2 + 1) / 2
+    const mix = (y + 1) / 2
+    const col = pal[0].map((v, j) => v + (pal[1][j] - v) * mix)
+    ctx.fillStyle = rgba(col, 0.2 + 0.75 * k)
+    ctx.beginPath()
+    ctx.arc(cx + x * R * d, cy + y * R * d, (0.6 + 1.9 * k) * (small ? 0.8 : 1), 0, Math.PI * 2)
+    ctx.fill()
+  }
+  ctx.globalCompositeOperation = 'source-over'
+}
+
+function frame(now: number) {
+  const dt = Math.min(0.1, (now - last) / 1000)
+  last = now
+  const t = now / 1000
+  const target = PAL[voice.phase]
+  pal = pal.map((c, i) => c.map((v, j) => v + (target[i][j] - v) * 0.06)) as Rgb[]
+  level += (voice.level - level) * 0.25
+  spin += ((voice.phase === 'thinking' ? 3 : 1) - spin) * 0.05
+  if (!reduced) angle += dt * 0.4 * spin
+  if (voice.collapsed) {
+    if (mini.value) draw(mini.value, t, 0.36, true)
+  } else if (canvas.value) {
+    draw(canvas.value, t, 0.3, false)
+  }
+  raf = requestAnimationFrame(frame)
+}
+
+onMounted(() => {
+  last = performance.now()
+  raf = requestAnimationFrame(frame)
+  window.addEventListener('keydown', onKey, true)
+})
+onBeforeUnmount(() => {
+  cancelAnimationFrame(raf)
+  window.removeEventListener('keydown', onKey, true)
+})
+
+function onKey(e: KeyboardEvent) {
+  if (!voice.open || voice.collapsed) return
+  if (e.key === 'Escape') {
+    e.preventDefault()
+    e.stopPropagation()
+    void closeVoice()
+  } else if (e.key === ' ' || e.key === 'Enter') {
+    e.preventDefault()
+    e.stopPropagation()
+    tapOrb()
+  }
+}
+
+const label = computed(() => t(`ui.voice.phase.${voice.phase}`))
+const hint = computed(() => {
+  switch (voice.phase) {
+    case 'listening':
+      return t('ui.voice.hint.listening')
+    case 'speaking':
+      return t('ui.voice.hint.speaking')
+    case 'idle':
+      return t('ui.voice.hint.idle')
+    default:
+      return t('ui.voice.hint.thinking')
+  }
+})
+const userLine = computed(() => (voice.phase === 'listening' ? voice.partial : voice.heard))
+/** 字幕只留最后一段，太长了看不住 */
+const replyLine = computed(() => (voice.reply.length > 160 ? '…' + voice.reply.slice(-160) : voice.reply))
+
+const orbButton = ref<HTMLButtonElement>()
+watch(
+  () => voice.collapsed,
+  (c) => !c && nextTick(() => orbButton.value?.focus()),
+)
+onMounted(() => nextTick(() => orbButton.value?.focus()))
+</script>
+
+<template>
+  <div v-if="!voice.collapsed" class="voice-ov" role="dialog" aria-modal="true" :aria-label="t('ui.voice.title')">
+    <div class="top">
+      <span class="status" :class="voice.phase"><i />{{ label }}</span>
+      <span class="sp" />
+      <button type="button" class="icon" :title="t('ui.voice.collapse')" @click="voice.collapsed = true"><Minimize2 :size="18" /></button>
+      <button type="button" class="icon" :title="t('ui.voice.close')" @click="closeVoice()"><X :size="20" /></button>
+    </div>
+    <button ref="orbButton" type="button" class="orb" :aria-label="hint" @click="tapOrb()">
+      <canvas ref="canvas" />
+    </button>
+    <div class="cap" aria-live="polite">
+      <div class="u">{{ userLine }}</div>
+      <div v-if="voice.error" class="err">{{ voice.error }}</div>
+      <div v-else class="a">{{ replyLine }}</div>
+      <div v-if="currentStep && voice.phase === 'thinking'" class="step">{{ currentStep }}</div>
+    </div>
+    <div class="foot">{{ hint }} · {{ t('ui.voice.escHint') }}</div>
+  </div>
+  <button v-else type="button" class="voice-mini" :class="voice.phase" :title="t(voice.phase === 'confirm' ? 'ui.voice.confirmHint' : 'ui.voice.expand')" @click="voice.collapsed = false">
+    <canvas ref="mini" />
+    <span>{{ voice.phase === 'confirm' ? t('ui.voice.confirmHint') : label }}</span>
+  </button>
+</template>
+
+<style scoped>
+.voice-ov {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: radial-gradient(120% 90% at 50% 40%, #0b1226, #05070e);
+  color: #e6ecff;
+  animation: vo-in 0.28s ease-out;
+}
+@keyframes vo-in {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+.top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 12px 14px;
+}
+.sp {
+  flex: 1;
+}
+.icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #9fb0d6;
+  cursor: pointer;
+}
+.icon:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+}
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: calc(13px * var(--font-scale, 1));
+  color: #9fb0d6;
+}
+.status i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #38bdf8;
+  box-shadow: 0 0 10px currentColor;
+}
+.status.thinking i {
+  background: #a855f7;
+}
+.status.speaking i {
+  background: #2dd4bf;
+}
+.status.confirm i {
+  background: #fbbf24;
+}
+.status.idle i {
+  background: #64748b;
+}
+.status.listening i {
+  animation: vo-pulse 1.2s ease-in-out infinite;
+}
+@keyframes vo-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+.orb {
+  flex: 1;
+  width: 100%;
+  min-height: 200px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.orb:focus-visible {
+  outline: none;
+}
+.orb canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.cap {
+  width: min(720px, calc(100% - 32px));
+  min-height: 120px;
+  text-align: center;
+}
+.cap .u {
+  min-height: 24px;
+  color: #8ea0c8;
+  font-size: calc(15px * var(--font-scale, 1));
+}
+.cap .a {
+  min-height: 32px;
+  margin-top: 8px;
+  font-size: calc(20px * var(--font-scale, 1));
+  line-height: 1.5;
+}
+.cap .err {
+  margin-top: 8px;
+  color: #fca5a5;
+  font-size: calc(15px * var(--font-scale, 1));
+}
+.cap .step {
+  display: inline-block;
+  margin-top: 10px;
+  padding: 4px 12px;
+  border: 1px solid #2a3654;
+  border-radius: 999px;
+  color: #9fb0d6;
+  font-size: calc(13px * var(--font-scale, 1));
+}
+.foot {
+  padding: 14px 16px 22px;
+  color: #64748b;
+  font-size: calc(12px * var(--font-scale, 1));
+  text-align: center;
+}
+.voice-mini {
+  position: fixed;
+  top: 64px;
+  right: 18px;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px 6px 6px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  border-radius: 999px;
+  background: #0b1226;
+  color: #e6ecff;
+  font-size: calc(13px * var(--font-scale, 1));
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+}
+.voice-mini.confirm {
+  border-color: rgba(251, 191, 36, 0.6);
+}
+.voice-mini canvas {
+  width: 40px;
+  height: 40px;
+}
+</style>

@@ -1375,7 +1375,8 @@ export async function quickReply(text: string) {
  * 输入框要把文字放回去，免得用户辛苦打的字丢了。
  */
 /** 当前对话；还在「新任务」页面就按选好的模式、工作区、权限新建一个（发送、拆分都用） */
-async function ensureConversation(): Promise<string> {
+/** 还没有对话就按输入框下面的设置建一个（语音对话要先拿到对话 ID 再发第一句） */
+export async function ensureConversation(): Promise<string> {
   if (state.currentId) return state.currentId
   const c = await bridge.createConversation(
     draftMode.expertId || draftMode.teamId ? 'agent' : draftMode.mode,

@@ -256,3 +256,39 @@ def test_protocol_choice_by_model_name():
     assert t("qwen3-livetranslate-flash-realtime") == "realtime"
     assert t("paraformer-realtime-v2", api="realtime") == "realtime"
     assert asr_realtime.RealtimeTarget(model="x", base_url="http://asr.internal/v1", api_key="").ws_root == "ws://asr.internal"
+
+
+def test_voice_chat_has_its_own_switch_and_shares_the_daily_minutes(tc, fake):
+    """语音对话（docs/voice-chat.md）走同一条转写通道：开关看 voice_chat（默认关），时长和录音纪要共用，审计分开记。"""
+    made, _ = fake
+    h = _device(tc)
+    _setup(tc, minutes=10)  # 只开了录音纪要
+    assert tc.get("/api/v1/speech/voice-status", headers=h).json()["enabled"] is False
+    with tc.websocket_connect("/api/v1/speech/realtime?purpose=voice", headers=h) as ws:
+        msg = ws.receive_json()
+        assert msg["kind"] == "disabled" and "语音对话" in msg["message"]
+    assert not made
+
+    assert tc.put("/api/v1/admin/security", headers=ADMIN,
+                  json={"values": {"voice_chat": True, "meeting_minutes": False, "meeting_daily_minutes": 10}, "locks": {}}).status_code == 200
+    status = tc.get("/api/v1/speech/voice-status", headers=h).json()
+    assert status["enabled"] is True and status["configured"] is True and status["left_seconds"] == 600
+    # 录音纪要关了，语音对话不受影响；反过来也一样
+    with tc.websocket_connect("/api/v1/speech/realtime", headers=h) as ws:
+        assert ws.receive_json()["kind"] == "disabled"
+
+    out = []
+    with tc.websocket_connect("/api/v1/speech/realtime?purpose=voice", headers=h) as ws:
+        ws.send_json({"type": "start", "language": "zh-CN"})
+        out.append(ws.receive_json())
+        ws.send_bytes(PCM)
+        ws.send_bytes(PCM)
+        ws.send_json({"type": "stop"})
+        while out[-1]["type"] != "closed":
+            out.append(ws.receive_json())
+    assert [m["type"] for m in out] == ["ready", "partial", "final", "closed"]
+    # 用的时长记在同一份里
+    assert tc.get("/api/v1/speech/meeting-status", headers=h).json()["used_seconds"] == 2
+    assert tc.get("/api/v1/speech/voice-status", headers=h).json()["left_seconds"] == 598
+    items = tc.get("/api/v1/admin/audit", headers=ADMIN).json()
+    assert any(x["tool_name"] == "voice.transcribe" and x["status"] == "ok" for x in items), [(x["tool_name"], x["summary"]) for x in items]

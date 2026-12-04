@@ -234,6 +234,13 @@ class Bridge {
   readAloudStatus = () => this.call<{ enabled: boolean; languages: string[] }>('readAloud.status')
   readAloudSynthesize = (text: string, language: string) =>
     this.call<{ ok: true; mime: string; data: string } | { ok: false; kind: string; message: string }>('readAloud.synthesize', { text, language }, undefined, 90_000)
+  /** 语音对话（features/voice）：听一句、交给对话；浮层开着的对话这一轮回答口语化 */
+  voiceStatus = () => this.call<{ enabled: boolean; configured: boolean; leftSeconds: number; mic: boolean }>('voice.status', {}, undefined, 20_000)
+  voiceListen = (language: string) =>
+    this.call<{ ok: boolean; turn: number; kind: string; message: string }>('voice.listen', { language }, undefined, 40_000)
+  voiceCommit = () => this.call<{ ok: boolean }>('voice.commit', {})
+  voiceCancel = () => this.call<{ ok: boolean }>('voice.cancel', {})
+  voiceSession = (conversationId: string, active: boolean) => this.call<{ ok: boolean }>('voice.session', { conversationId, active })
   /** 录音纪要（features/meeting） */
   meetingStatus = () => this.call<MeetingStatus>('meeting.status', {}, undefined, 20_000)
   meetingStart = (language: string, mic: boolean, system: boolean, template = 'general') =>

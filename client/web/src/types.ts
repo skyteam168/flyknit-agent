@@ -1059,6 +1059,14 @@ export type ConfirmChoice = 'allowOnce' | 'allowForSession' | 'allowAlways' | 'r
 
 // ---------- 宿主推送的事件 ----------
 export type HostEvent =
+  // 语音对话（features/voice）：turn 是第几次聆听，界面只认当前这次
+  | { type: 'voice.hotkey' }
+  | { type: 'voice.listening'; turn: number }
+  | { type: 'voice.level'; turn: number; level: number }
+  | { type: 'voice.partial'; turn: number; text: string }
+  | { type: 'voice.utterance'; turn: number; text: string }
+  | { type: 'voice.timeout'; turn: number }
+  | { type: 'voice.error'; turn: number; kind: string; message: string }
   // 录音纪要（features/meeting）
   | { type: 'meeting.state'; state: unknown }
   | { type: 'meeting.segment'; segment: { begin: number; end: number; text: string; speaker?: string; translations?: Record<string, string> }; index?: number }
