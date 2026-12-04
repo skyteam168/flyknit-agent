@@ -6,19 +6,22 @@ public sealed record BargeInTiming
     /// <summary>开始念之后这么久不判断（播放刚开始音量不稳）。</summary>
     public int GraceMs { get; init; } = 400;
 
-    /// <summary>扬声器的声音传到麦克风、再进录音缓冲要一会儿：拿最近这么久里扬声器最响的那一下来比。</summary>
-    public int EchoWindowMs { get; init; } = 350;
+    /// <summary>
+    /// 扬声器的声音传到麦克风、再进录音缓冲要一会儿，房间里还有余音：拿最近这么久里扬声器最响的那一下来比。
+    /// 太短时两句之间的余音会被当成人声（AI 被自己的声音打断）。
+    /// </summary>
+    public int EchoWindowMs { get; init; } = 600;
 
-    /// <summary>麦克风比「预计的回声」响这么多倍才算有人说话（2 倍约 6 分贝）。</summary>
-    public double OverEcho { get; init; } = 2.0;
+    /// <summary>麦克风比「预计的回声」响这么多倍才算有人说话（3 倍约 10 分贝；外放时宁可晚点打断）。</summary>
+    public double OverEcho { get; init; } = 3.0;
 
     /// <summary>麦克风至少这么响（RMS）才算有人说话；也要高过底噪的 3 倍。</summary>
     public double MinLevel { get; init; } = 0.015;
 
     /// <summary>最近 <see cref="WindowMs"/> 里有这么久是人声才打断（咳嗽、关门不算）。</summary>
-    public int SpeechMs { get; init; } = 300;
+    public int SpeechMs { get; init; } = 400;
 
-    public int WindowMs { get; init; } = 500;
+    public int WindowMs { get; init; } = 600;
 
     /// <summary>
     /// 一开始假设麦克风收到的回声和扬声器一样响（外放、麦克风离得近时差不多就是这样），宁可晚点打断也不要被自己的声音打断；
@@ -44,6 +47,7 @@ public sealed class BargeInDetector
     private readonly Queue<(long At, int Ms)> _voiced = new();
     private double _coupling;
     private double _noise = 0.003;
+    private bool _heardReference;
 
     public BargeInDetector(BargeInTiming timing, long nowMs)
     {
@@ -59,6 +63,10 @@ public sealed class BargeInDetector
     public void OnReference(double rms, long nowMs)
     {
         _reference.Enqueue((nowMs, rms));
+        if (rms >= _timing.MinLevel)
+        {
+            _heardReference = true;
+        }
         while (_reference.Count > 0 && nowMs - _reference.Peek().At > _timing.EchoWindowMs)
         {
             _reference.Dequeue();
@@ -82,7 +90,7 @@ public sealed class BargeInDetector
             if (reference > _timing.MinLevel / 2)
             {
                 var ratio = rms / reference;
-                _coupling += (ratio - _coupling) * (ratio < _coupling ? 0.25 : 0.03);
+                _coupling += (ratio - _coupling) * (ratio < _coupling ? 0.12 : 0.03);
             }
             else
             {
@@ -91,6 +99,12 @@ public sealed class BargeInDetector
         }
 
         if (nowMs - _start < _timing.GraceMs)
+        {
+            return false;
+        }
+        // 一直没录到扬声器的声音：AI 的声音从别的设备放出来（耳机、蓝牙音箱……），这里没法分辨回声，
+        // 宁可不打断（员工还能点光球），不能让 AI 被自己的声音打断
+        if (!_heardReference)
         {
             return false;
         }

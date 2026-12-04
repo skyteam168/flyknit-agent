@@ -196,15 +196,44 @@ public partial class VoiceTests
             d.OnReference(0.2, t);
             Assert.False(d.OnMic(0.1, 100, t));
         }
-        // 员工开口：麦克风明显比回声响
+        // 员工开口：麦克风明显比回声响，说够 400 毫秒才算
+        for (var i = 0; i < 3; i++, t += 100)
+        {
+            d.OnReference(0.2, t);
+            Assert.False(d.OnMic(0.4, 100, t));
+        }
         d.OnReference(0.2, t);
-        Assert.False(d.OnMic(0.3, 100, t));
-        t += 100;
-        d.OnReference(0.2, t);
-        Assert.False(d.OnMic(0.3, 100, t));
-        t += 100;
-        d.OnReference(0.2, t);
-        Assert.True(d.OnMic(0.3, 100, t));
+        Assert.True(d.OnMic(0.4, 100, t));
+    }
+
+    [Fact]
+    public void ReverbBetweenSentencesDoesNotInterrupt()
+    {
+        // 外放：一句念完扬声器停了，房间里的余音还在麦克风里拖一会儿
+        var d = new BargeInDetector(new BargeInTiming(), 0);
+        var t = 0;
+        for (; t < 2000; t += 100)
+        {
+            d.OnReference(0.25, t);
+            Assert.False(d.OnMic(0.15, 100, t));
+        }
+        foreach (var tail in new[] { 0.14, 0.12, 0.09, 0.06, 0.03 })
+        {
+            Assert.False(d.OnMic(tail, 100, t), $"{t} 毫秒被余音打断了");
+            t += 100;
+        }
+    }
+
+    [Fact]
+    public void NeverInterruptsWhenTheSpeakerIsNotHeard()
+    {
+        // AI 的声音从录不到的设备放出来：环回一直是静音，麦克风里的全是回声，分不出来就不打断
+        var d = new BargeInDetector(new BargeInTiming(), 0);
+        for (var t = 0; t < 3000; t += 100)
+        {
+            d.OnReference(0, t);
+            Assert.False(d.OnMic(0.2, 100, t));
+        }
     }
 
     [Fact]
@@ -225,9 +254,10 @@ public partial class VoiceTests
             Assert.False(d.OnMic(0.01, 100, t));
         }
         // 两句之间扬声器没声音时开口
-        Assert.False(d.OnMic(0.1, 100, 2000));
-        Assert.False(d.OnMic(0.1, 100, 2100));
-        Assert.True(d.OnMic(0.1, 100, 2200));
+        Assert.False(d.OnMic(0.15, 100, 2000));
+        Assert.False(d.OnMic(0.15, 100, 2100));
+        Assert.False(d.OnMic(0.15, 100, 2200));
+        Assert.True(d.OnMic(0.15, 100, 2300));
     }
 
     [Fact]
@@ -261,7 +291,7 @@ public partial class VoiceTests
         Assert.Empty(rig.Of("voice.bargein"));
 
         // 员工开口
-        for (var i = 0; i < 4 && rig.Of("voice.bargein").Count == 0; i++)
+        for (var i = 0; i < 8 && rig.Of("voice.bargein").Count == 0; i++)
         {
             Interlocked.Add(ref rig.Now, 100);
             speaker.Emit(6000);
