@@ -39,7 +39,7 @@ const SCENE_HINTS: Record<string, string> = {
   image: 'AI 生图：员工让 AI 画图时用。阿里百炼选 qwen-image-plus / qwen-image-max（千问生图，中文好）或 wan2.x-t2i（万相）；其他厂商填 OpenAI 兼容的 /images/generations 地址。还要在「安全中心」打开「AI 生图」，每台电脑每天的张数也在那里设',
   image_edit: 'AI 改图：员工拿已有图片让 AI 改（换颜色、换背景、改局部）。百炼选 qwen-image-edit-plus；不配的话，「AI 生图」选的是 wan2.6-image 这类能改图的模型也行',
   asr_realtime: '实时语音识别（录音纪要）：开会时边说边转成文字。百炼选 qwen3-asr-flash-realtime（多语种，含越南语请在百炼文档确认）、fun-asr-realtime 或 paraformer-realtime-v2；协议按模型名自动选。热词沿用「语音转文字」页的全厂热词表。还要在「安全中心」打开「录音纪要」',
-  asr_file: '录音文件转写（手机录音纪要）：手机录完的整场会议（最长 4 小时）在服务端整段转写，再交给绑定的电脑出纪要。百炼选 paraformer-v2 或 fun-asr（录音文件识别，多语种请在百炼文档确认是否含越南语）；要区分发言人，在「额外参数」里写 {"file_parameters": {"diarization_enabled": true}}。全厂热词对它不生效，要用热词请在百炼注册词表后填 asr_vocabulary_id。还要在「安全中心」打开「录音纪要」，转写时长和电脑上的录音纪要共用每天的额度',
+  asr_file: '录音文件转写（手机录音纪要）：手机录完的整场会议（最长 4 小时）在服务端整段转写，再交给绑定的电脑出纪要。百炼选文件转写模型：paraformer-v2、fun-asr 或 qwen3-asr-flash-filetrans（多语种请在百炼文档确认是否含越南语）。只收短音频的 qwen3-asr-flash 会自动换成 qwen3-asr-flash-filetrans；要区分发言人，在「额外参数」里写 {"file_parameters": {"diarization_enabled": true}}。全厂热词对它不生效，要用热词请在百炼注册词表后填 asr_vocabulary_id。还要在「安全中心」打开「录音纪要」，转写时长和电脑上的录音纪要共用每天的额度',
   tts: '朗读：员工点回答下面的「朗读」时把文字转成语音。百炼选 qwen3-tts-flash（中文、英文，默认音色 Cherry）；要越南语请选支持越南语的语音模型，并在模型配置的「额外参数」里写 tts_voices，例如 {"tts_voices": {"zh": "Cherry", "en": "Cherry", "vi": "音色名"}}。没配的语言、含受保护信息的段落，员工端自动改用电脑自带的语音。不配置就全部用电脑自带的语音',
   background: '后台整理：压缩长对话、任务复盘、整理记忆、判断任务是否卡住。员工看不到结果，选便宜快速、上下文够长的模型即可（建议 3 万 token 以上）。不配置就和原来一样用任务模型；请求太长、带工具或图片时也自动用任务模型',
 }

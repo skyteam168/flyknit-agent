@@ -322,24 +322,42 @@ async def transcribe_long(client: httpx.AsyncClient, target: AsrTarget, path: st
     """
     if not target.api_key:
         raise AsrError("语音服务没有配置密钥，请联系 IT")
+    model = long_model(target.model)
+    if model != target.model:
+        log.info("录音文件转写：%s 只收短音频，改用 %s", target.model, model)
     with open(path, "rb") as fh:
         file_url = await _upload(client, target, fh, fmt, name=os.urandom(6).hex())
     headers = _headers(target, {"X-DashScope-OssResourceResolve": "enable", "X-DashScope-Async": "enable"})
     params: dict[str, Any] = {"channel_id": [0]}
-    if target.language:
-        params["language_hints"] = [target.language]
+    qwen = _is_qwen_filetrans(model)
+    if qwen:
+        # 千问文件转写：input.file_url（单个），自己认语种
+        body_input: dict[str, Any] = {"file_url": file_url}
+        params["enable_itn"] = True
+    else:
+        # paraformer / fun-asr 的录音文件识别：input.file_urls（数组），language_hints 只有 paraformer-v2 / fun-asr 认
+        body_input = {"file_urls": [file_url]}
+        if target.language and (model.startswith("paraformer-v2") or model.startswith("fun-asr")):
+            params["language_hints"] = [target.language]
     if target.vocabulary_id:
         params["vocabulary_id"] = target.vocabulary_id
     if parameters:
         params.update(parameters)
-    body = {"model": target.model, "input": {"file_url": file_url}, "parameters": params}
-    submit = await client.post(f"{target.root}/api/v1/services/audio/asr/transcription", headers=headers, json=body)
-    if submit.status_code >= 400:
-        raise _from_status(submit, "long.submit")
-    task_id = ((submit.json() or {}).get("output") or {}).get("task_id")
-    if not task_id:
-        raise AsrError("上游没有返回任务号")
-    payload = await _poll(client, target, task_id, timeout=poll_timeout, interval=poll_interval)
+    body = {"model": model, "input": body_input, "parameters": params}
+    try:
+        submit = await client.post(f"{target.root}/api/v1/services/audio/asr/transcription", headers=headers, json=body)
+        if submit.status_code >= 400:
+            raise _from_status(submit, "long.submit")
+        task_id = ((submit.json() or {}).get("output") or {}).get("task_id")
+        if not task_id:
+            raise AsrError("上游没有返回任务号")
+        payload = await _poll(client, target, task_id, timeout=poll_timeout, interval=poll_interval)
+    except AsrError as e:
+        # 「url error」几乎都是模型不对：选了只收短音频的模型，上游不认文件地址
+        if "url error" in str(e).lower():
+            raise AsrError(f"{e}（「录音文件转写」请选文件转写模型：paraformer-v2、fun-asr 或 qwen3-asr-flash-filetrans）",
+                           retryable=e.retryable) from e
+        raise
     out = payload.get("output") or {}
     # 两种结果形状：qwen3-asr-flash-filetrans 是 output.result.transcription_url；
     # paraformer / fun-asr 的批量接口是 output.results[].transcription_url（这里只交一个文件）
@@ -354,6 +372,20 @@ async def transcribe_long(client: httpx.AsyncClient, target: AsrTarget, path: st
     if not url:
         raise AsrError("转写完成但没有拿到结果地址")
     return parse_sentences(await _fetch_transcription(client, url), payload)
+
+
+def _is_qwen_filetrans(model: str) -> bool:
+    return "filetrans" in model.lower()
+
+
+def long_model(model: str) -> str:
+    """整段录音只能交给文件转写模型。后台配成 qwen3-asr-flash（同步接口，只收几分钟的短音频）时，
+    换成同一家的 qwen3-asr-flash-filetrans；别的原样用。"""
+    m = model.strip()
+    low = m.lower()
+    if low.startswith("qwen3-asr-flash") and "filetrans" not in low and "realtime" not in low:
+        return "qwen3-asr-flash-filetrans"
+    return m
 
 
 def parse_sentences(doc: dict[str, Any], payload: dict[str, Any] | None = None) -> LongResult:

@@ -114,7 +114,11 @@
      → 后台用 chat 场景整理纪要（AiSummary）→ PUT summary 回传 → 手机列表「纪要已好」，点开看
 ```
 
-- 场景 `asr_file`（后台「模型路由」→「录音文件转写」），不设备用模型；模型配置 `extra_body.file_parameters` 并进上游 parameters（如 `diarization_enabled`），
+- 场景 `asr_file`（后台「模型路由」→「录音文件转写」），不设备用模型。请求体按模型分：
+  paraformer / fun-asr 是 `input.file_urls`（数组），`language_hints` 只给 paraformer-v2 / fun-asr；
+  千问 `*-filetrans` 是 `input.file_url`（单个）+ `enable_itn`，自己认语种。
+  配成只收短音频的 `qwen3-asr-flash`（同步接口）时自动改用 `qwen3-asr-flash-filetrans`（`asr.long_model`）；
+  上游回「url error」时错误信息里提示该选哪些文件转写模型。模型配置 `extra_body.file_parameters` 并进上游 parameters（如 `diarization_enabled`），
   `asr_vocabulary_id` 用上游注册的词表（文件转写不收现拼的热词）。结果两种形状都认：`output.result.transcription_url`（qwen3-asr-flash-filetrans）、
   `output.results[].transcription_url`（paraformer / fun-asr）。轮询最多 45 分钟。
 - 开关跟着**绑定电脑**的安全设置 `meeting_minutes`；时长和电脑上的实时转写共用 `meeting_daily_minutes`（`asr_realtime` + `asr_file` 两个场景的秒数加起来）。

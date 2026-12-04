@@ -325,13 +325,74 @@ async def test_transcribe_long_request_and_parse(tmp_path):
         out = await asr.transcribe_long(client, target, str(path), "wav", {"diarization_enabled": True},
                                         poll_interval=0.01)
     assert seen["uploaded"] > 64000
-    assert seen["submit"]["input"]["file_url"].startswith("oss://dir/flyknit-")
+    # paraformer / fun-asr 的录音文件识别收 file_urls（数组），不是 file_url
+    assert seen["submit"]["model"] == "paraformer-v2"
+    assert list(seen["submit"]["input"]) == ["file_urls"]
+    assert seen["submit"]["input"]["file_urls"][0].startswith("oss://dir/flyknit-")
     assert seen["submit"]["parameters"] == {"channel_id": [0], "language_hints": ["vi"], "vocabulary_id": "vocab-1",
                                             "diarization_enabled": True}
     assert seen["headers"]["x-dashscope-ossresourceresolve"] == "enable"
     assert [s["text"] for s in out.segments] == ["第一句", "第二句"]
     assert out.segments[0] == {"begin": 0, "end": 1000, "text": "第一句", "speaker": 0}
     assert out.duration_seconds == 2
+
+
+def _qwen_handler(seen: dict, fail: str = ""):
+    def handler(req: httpx.Request) -> httpx.Response:
+        url = str(req.url)
+        if "/api/v1/uploads" in url:
+            return httpx.Response(200, json={"data": {"upload_host": "https://oss.example/up", "upload_dir": "dir",
+                                                      "policy": "p", "signature": "s", "oss_access_key_id": "ak"}})
+        if url.startswith("https://oss.example/up"):
+            return httpx.Response(200)
+        if url.endswith("/api/v1/services/audio/asr/transcription"):
+            seen["submit"] = json.loads(req.content)
+            if fail:
+                return httpx.Response(400, json={"code": "InvalidParameter", "message": fail})
+            return httpx.Response(200, json={"output": {"task_id": "t2"}})
+        if url.endswith("/api/v1/tasks/t2"):
+            return httpx.Response(200, json={"output": {"task_status": "SUCCEEDED",
+                                                        "result": {"transcription_url": "https://result.example/q.json"}}})
+        if url == "https://result.example/q.json":
+            return httpx.Response(200, json={"transcripts": [{"sentences": [{"begin_time": 0, "end_time": 900, "text": "好"}]}]})
+        return httpx.Response(404)
+    return handler
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("configured", ["qwen3-asr-flash", "qwen3-asr-flash-filetrans"])
+async def test_transcribe_long_uses_qwen_filetrans(tmp_path, configured):
+    """后台配成只收短音频的 qwen3-asr-flash 时换成 qwen3-asr-flash-filetrans；千问文件转写收 file_url（单个）。"""
+    path = tmp_path / "a.wav"
+    path.write_bytes(_wav(1))
+    seen: dict = {}
+    target = asr.AsrTarget(model=configured, base_url=DS, api_key="k", language="zh")
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_qwen_handler(seen))) as client:
+        out = await asr.transcribe_long(client, target, str(path), "wav", poll_interval=0.01)
+    assert seen["submit"]["model"] == "qwen3-asr-flash-filetrans"
+    assert list(seen["submit"]["input"]) == ["file_url"]
+    assert seen["submit"]["input"]["file_url"].startswith("oss://")
+    assert "language_hints" not in seen["submit"]["parameters"]
+    assert [s["text"] for s in out.segments] == ["好"]
+
+
+def test_long_model_only_swaps_short_qwen():
+    assert asr.long_model("qwen3-asr-flash") == "qwen3-asr-flash-filetrans"
+    assert asr.long_model("qwen3-asr-flash-2025-09-08") == "qwen3-asr-flash-filetrans"
+    assert asr.long_model("qwen3-asr-flash-realtime") == "qwen3-asr-flash-realtime"
+    assert asr.long_model("fun-asr") == "fun-asr"
+    assert asr.long_model("paraformer-v2") == "paraformer-v2"
+
+
+@pytest.mark.asyncio
+async def test_transcribe_long_url_error_says_which_models(tmp_path):
+    path = tmp_path / "a.wav"
+    path.write_bytes(_wav(1))
+    target = asr.AsrTarget(model="sensevoice-v1", base_url=DS, api_key="k")
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_qwen_handler({}, fail="url error, please check url!"))) as client:
+        with pytest.raises(asr.AsrError) as e:
+            await asr.transcribe_long(client, target, str(path), "wav", poll_interval=0.01)
+    assert "paraformer-v2" in str(e.value) and "qwen3-asr-flash-filetrans" in str(e.value)
 
 
 def test_parse_sentences_falls_back_to_text():
