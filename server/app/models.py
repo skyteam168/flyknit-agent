@@ -1192,7 +1192,7 @@ class MobileDevice(Base):
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     #: App 装好后自己生成的一串随机编号（解绑也不清）。同一部手机重新扫同一台电脑时沿用原来那一行，
     #: 只换令牌：录音纪要、办事绑定都还在。老版本 App 不报，为空
-    install_id: Mapped[str] = mapped_column(String(64), default="", server_default="", index=True)
+    install_id: Mapped[str] = mapped_column(String(64), default="", server_default=text("''"), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     last_seen: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
