@@ -68,6 +68,23 @@ public sealed partial class AgentHost : IDisposable
     public bool MeetingReminderOn => _settings.MeetingReminder;
 
     /// <summary>录音纪要的一句转写翻成 target：和划词翻译同一条路（翻译场景，服务端照常做数据保护）</summary>
+    /// <summary>
+    /// 手机录的会领回来后在后台出纪要：转写稿（开头就是整理要求）整段交给对话场景，和员工在电脑上点「整理纪要」同一句话。
+    /// 经网关，数据保护、用量照常。
+    /// </summary>
+    private async Task<string> SummarizeMeetingAsync(string transcript, CancellationToken ct)
+    {
+        var request = new ChatRequest
+        {
+            Scene = Scenes.Chat,
+            Stream = true,
+            ConversationId = "meet-" + Guid.NewGuid().ToString("N"),
+            Messages = new[] { Flyknit.Core.Chat.ChatMessage.User(transcript + "\n\n请按上面的要求整理这场会议的纪要。") },
+        };
+        var turn = await Server.CompleteAsync(request, null, ct);
+        return Flyknit.Core.Translation.SelectionTranslation.StripThinking(turn.Content);
+    }
+
     private async Task<string> TranslateMeetingLineAsync(string text, string target, CancellationToken ct)
     {
         var request = Flyknit.Core.Translation.SelectionTranslation.BuildRequest(text, target, target,
@@ -514,12 +531,13 @@ public sealed partial class AgentHost : IDisposable
             ResizeRun = ResizeTerminalRun,
         };
         Shares = new Flyknit.Core.Sharing.ShareFeature(Server, Store);
+        var meetingStore = new Flyknit.Core.Meetings.MeetingStore(AppPaths.Meetings);
         BridgeModules = new Flyknit.Core.Hosting.BridgeModuleRegistry().Register(Teams).Register(Notices).Register(Code).Register(UserTerminals).Register(Projects).Register(SourceControl).Register(Lsp).Register(TrustedFolders).Register(Migration)
             .Register(Shares).Register(new Flyknit.Core.Dlp.DlpFeature(Server.SendShareAsync))
             .Register(new Flyknit.Core.Speech.ReadAloudFeature(Server))
             .Register(new Flyknit.Core.Search.SearchFeature(() => Store))
             .Register(Meetings = new Flyknit.Core.Meetings.MeetingFeature(
-                new Flyknit.Core.Meetings.MeetingStore(AppPaths.Meetings),
+                meetingStore,
                 Audio.MicAudioSource.TryCreate,
                 Audio.LoopbackAudioSource.TryCreate,
                 () => new Flyknit.Core.Meetings.ServerRealtimeTranscriber(ct => Server.ConnectRealtimeSpeechAsync(ct)),
@@ -533,6 +551,8 @@ public sealed partial class AgentHost : IDisposable
                     _settings.Save();
                     MeetingReminderChanged?.Invoke(on);
                 }));
+        // 手机录音纪要：通道长轮询说有转好的会时来领，存成本机的一场，后台整理纪要回传手机
+        Meetings!.Phone = new Flyknit.Core.Meetings.PhoneMeetingImporter(meetingStore, Server, SummarizeMeetingAsync, evt => Events?.Post(evt));
         _configTimer = new Timer(_ => _ = RefreshConfigAsync(), null, Timeout.Infinite, Timeout.Infinite);
     }
 

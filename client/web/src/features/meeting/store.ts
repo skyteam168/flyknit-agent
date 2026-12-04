@@ -412,6 +412,13 @@ registerFeature({
       case 'meeting.open':
         openMeeting()
         break
+      case 'meeting.imported': {
+        // 手机录的会到了这台电脑（宿主已存好、后台整理过纪要）
+        const t = i18n.global.t
+        toast(t(ev.summarized ? 'ui.meeting.importedReady' : 'ui.meeting.imported', { title: String(ev.title ?? '') }))
+        void loadMeetingHistory()
+        break
+      }
       case 'meeting.partial':
         meeting.partial = String(ev.text ?? '')
         break

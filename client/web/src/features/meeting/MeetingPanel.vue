@@ -159,8 +159,8 @@ const latestAnswer = computed(() => {
   const last = [...st.messages].reverse().find((m) => m.role === 'assistant' && m.content.trim())
   return last ? stripToolMarkup(last.content) : ''
 })
-/** 纪要正文：员工改过就用改过的，否则用 AI 最新的回答 */
-const summaryText = computed(() => detail.value?.summary?.trim() || latestAnswer.value)
+/** 纪要正文：员工改过就用改过的，否则用 AI 最新的回答；手机录的还没有回答时用领回来后后台整理的 */
+const summaryText = computed(() => detail.value?.summary?.trim() || latestAnswer.value || detail.value?.aiSummary?.trim() || '')
 const summaryHtml = computed(() => renderMarkdown(summaryText.value))
 const chapters = computed(() => parseChapters(summaryText.value))
 

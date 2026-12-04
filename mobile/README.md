@@ -56,6 +56,12 @@ mobile/
 
 接口在 `server/app/routers/mobile.py`：`POST /api/v1/mobile/pair`、`GET /api/v1/mobile/me`、`POST/GET /api/v1/mobile/tasks`、`GET/POST /api/v1/mobile/approvals`、`WS /api/v1/mobile/ws`。
 
+## 录音纪要（手机录会议）
+
+菜单里的「录音纪要」：录整场会（最长 4 小时，每 10 分钟一段边录边传），服务端转写后绑定的电脑领走出纪要，纪要回传手机。
+需要后台开手机端、安全中心给这台电脑开「录音纪要」、模型路由配「录音文件转写」。流程见 `docs/meeting-minutes.md`「手机录音」。
+录音器在 `common/recorder.uts` 统一管理（聊天语音输入也走它），录音状态在 `common/meeting.uts`，离开页面不停录。
+
 ## 平板与横竖屏
 
 有的部门把 App 装在平板上用，所以界面跟着屏幕转（`pages.json` 里 `globalStyle.pageOrientation: "auto"`）。
@@ -70,5 +76,6 @@ mobile/
 
 - 服务端接口、WebSocket 协议（聊天流、办事进度、审批）有自动化测试（`server/tests/test_mobile.py`）。
 - `common/markdown.uts` 和二维码解析的逻辑，按 TypeScript 在 Node 里跑过用例。
+- 录音纪要没上真机：要确认长时间录音（锁屏、切后台、来电）、每 10 分钟自动接下一段、上传大文件。
 - 平板 / 横屏适配同样没上真机，要在手机和平板上各转一次屏确认（尤其 `uni.onWindowResize` 在 App 端是否触发）。
 - **App 本身还没有在 HBuilderX 里编译、也没有上真机**（开发环境里没有 HBuilderX）。首次编译如果报 UTS 类型错误，多半是个别 API 的参数类型写法，按提示改即可。

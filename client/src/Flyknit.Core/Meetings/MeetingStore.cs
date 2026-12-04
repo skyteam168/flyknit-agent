@@ -44,6 +44,13 @@ public sealed class MeetingRecord
     /// <summary>笔记里加的附件，文件复制在这场录音的 attachments 文件夹里</summary>
     [JsonPropertyName("attachments")] public List<MeetingAttachment> Attachments { get; set; } = new();
 
+    /// <summary>手机录的：服务端那场的编号（纪要回传时用）；电脑上录的为 null</summary>
+    [JsonPropertyName("phoneId")] public int? PhoneId { get; set; }
+    /// <summary>手机录的：哪部手机</summary>
+    [JsonPropertyName("phoneName")] public string PhoneName { get; set; } = "";
+    /// <summary>手机录的：领回来后后台让 AI 整理的纪要（Markdown）；没有纪要任务时面板显示它</summary>
+    [JsonPropertyName("aiSummary")] public string AiSummary { get; set; } = "";
+
     [JsonIgnore] public int Chars => Segments.Sum(s => s.Text.Length);
 }
 

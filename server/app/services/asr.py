@@ -20,6 +20,7 @@ import asyncio
 import base64
 import json
 import logging
+import os
 import re
 from dataclasses import dataclass, field
 from typing import Any
@@ -156,8 +157,11 @@ async def _inline(client: httpx.AsyncClient, target: AsrTarget, audio: bytes, fm
 # 路线 2：临时文件上传 + 异步任务轮询
 # --------------------------------------------------------------------------
 
-async def _upload(client: httpx.AsyncClient, target: AsrTarget, audio: bytes, fmt: str) -> str:
-    """把音频传到百炼的临时空间，换回一个 oss:// 地址。48 小时后自动失效。"""
+async def _upload(client: httpx.AsyncClient, target: AsrTarget, audio: Any, fmt: str, name: str = "") -> str:
+    """把音频传到百炼的临时空间，换回一个 oss:// 地址。48 小时后自动失效。
+
+    audio 是字节，或打开的文件（会议录音几十上百 MB，不整段读进内存）；后者要给 name。
+    """
     policy_url = f"{target.root}/api/v1/uploads"
     resp = await client.get(
         policy_url,
@@ -172,7 +176,8 @@ async def _upload(client: httpx.AsyncClient, target: AsrTarget, audio: bytes, fm
     if missing:
         raise AsrError(f"上游没有返回上传凭证（缺 {', '.join(missing)}），无法上传录音")
 
-    key = f"{data['upload_dir']}/flyknit-{abs(hash(audio)) & 0xFFFFFFFF:08x}.{fmt}"
+    tag = name or f"{abs(hash(audio)) & 0xFFFFFFFF:08x}"
+    key = f"{data['upload_dir']}/flyknit-{tag}.{fmt}"
     form = {
         "key": key,
         "policy": data["policy"],
@@ -236,11 +241,12 @@ async def _filetrans(client: httpx.AsyncClient, target: AsrTarget, audio: bytes,
     return _parse_transcription(await _fetch_transcription(client, result), payload)
 
 
-async def _poll(client: httpx.AsyncClient, target: AsrTarget, task_id: str) -> dict[str, Any]:
+async def _poll(client: httpx.AsyncClient, target: AsrTarget, task_id: str,
+                timeout: float = POLL_TIMEOUT_SECONDS, interval: float = POLL_INTERVAL_SECONDS) -> dict[str, Any]:
     """返回整个响应体：usage 是 output 的兄弟字段，不在 output 里面。"""
     url = f"{target.root}/api/v1/tasks/{task_id}"
     headers = {"Authorization": f"Bearer {target.api_key}"}
-    deadline = asyncio.get_running_loop().time() + POLL_TIMEOUT_SECONDS
+    deadline = asyncio.get_running_loop().time() + timeout
     while True:
         resp = await client.get(url, headers=headers)
         if resp.status_code >= 400:
@@ -255,7 +261,7 @@ async def _poll(client: httpx.AsyncClient, target: AsrTarget, task_id: str) -> d
             raise AsrError(f"转写失败：{reason}")
         if asyncio.get_running_loop().time() >= deadline:
             raise AsrError("转写超时，请再说一次", retryable=True)
-        await asyncio.sleep(POLL_INTERVAL_SECONDS)
+        await asyncio.sleep(interval)
 
 
 async def _fetch_transcription(client: httpx.AsyncClient, url: str) -> dict[str, Any]:
@@ -288,6 +294,92 @@ def _parse_transcription(doc: dict[str, Any], payload: dict[str, Any]) -> AsrRes
         duration_seconds=int((usage or {}).get("seconds") or 0),
         transport="filetrans",
     )
+
+
+# --------------------------------------------------------------------------
+# 会议录音：整段文件转写，带每句的时间（手机录音纪要，docs/meeting-minutes.md）
+# --------------------------------------------------------------------------
+
+#: 一场会的录音最多等这么久（百炼文件转写一小时的录音一般几分钟）
+LONG_POLL_TIMEOUT_SECONDS = 45 * 60.0
+LONG_POLL_INTERVAL_SECONDS = 3.0
+
+
+@dataclass
+class LongResult:
+    #: [{begin, end, text, speaker}]，毫秒；speaker 是上游给的发言人编号（开了 diarization 才有），没有为 None
+    segments: list[dict[str, Any]]
+    duration_seconds: int = 0
+
+
+async def transcribe_long(client: httpx.AsyncClient, target: AsrTarget, path: str, fmt: str,
+                          parameters: dict[str, Any] | None = None, *,
+                          poll_timeout: float = LONG_POLL_TIMEOUT_SECONDS,
+                          poll_interval: float = LONG_POLL_INTERVAL_SECONDS) -> LongResult:
+    """整段录音走文件转写（只有这条路收得下一小时的录音），按句返回。
+
+    parameters 并进请求的 parameters（模型配置里的 file_parameters，比如 diarization_enabled）。
+    """
+    if not target.api_key:
+        raise AsrError("语音服务没有配置密钥，请联系 IT")
+    with open(path, "rb") as fh:
+        file_url = await _upload(client, target, fh, fmt, name=os.urandom(6).hex())
+    headers = _headers(target, {"X-DashScope-OssResourceResolve": "enable", "X-DashScope-Async": "enable"})
+    params: dict[str, Any] = {"channel_id": [0]}
+    if target.language:
+        params["language_hints"] = [target.language]
+    if target.vocabulary_id:
+        params["vocabulary_id"] = target.vocabulary_id
+    if parameters:
+        params.update(parameters)
+    body = {"model": target.model, "input": {"file_url": file_url}, "parameters": params}
+    submit = await client.post(f"{target.root}/api/v1/services/audio/asr/transcription", headers=headers, json=body)
+    if submit.status_code >= 400:
+        raise _from_status(submit, "long.submit")
+    task_id = ((submit.json() or {}).get("output") or {}).get("task_id")
+    if not task_id:
+        raise AsrError("上游没有返回任务号")
+    payload = await _poll(client, target, task_id, timeout=poll_timeout, interval=poll_interval)
+    out = payload.get("output") or {}
+    # 两种结果形状：qwen3-asr-flash-filetrans 是 output.result.transcription_url；
+    # paraformer / fun-asr 的批量接口是 output.results[].transcription_url（这里只交一个文件）
+    url = (out.get("result") or {}).get("transcription_url")
+    if not url:
+        for r in out.get("results") or []:
+            if isinstance(r, dict) and r.get("transcription_url"):
+                url = r["transcription_url"]
+                break
+            if isinstance(r, dict) and (r.get("subtask_status") or "").upper() == "FAILED":
+                raise AsrError(f"转写失败：{r.get('message') or r.get('code') or 'FAILED'}")
+    if not url:
+        raise AsrError("转写完成但没有拿到结果地址")
+    return parse_sentences(await _fetch_transcription(client, url), payload)
+
+
+def parse_sentences(doc: dict[str, Any], payload: dict[str, Any] | None = None) -> LongResult:
+    """transcripts[].sentences[] → 按开始时间排好的句子。没有分句的退回整段文字（时间记 0）。"""
+    segments: list[dict[str, Any]] = []
+    longest = 0
+    for tr in doc.get("transcripts") or []:
+        sentences = tr.get("sentences") or []
+        if not sentences and (text := (tr.get("text") or "").strip()):
+            segments.append({"begin": 0, "end": 0, "text": text, "speaker": None})
+        for st in sentences:
+            text = (st.get("text") or "").strip()
+            if not text:
+                continue
+            begin = int(st.get("begin_time") or 0)
+            end = int(st.get("end_time") or begin)
+            speaker = st.get("speaker_id")
+            segments.append({"begin": begin, "end": end, "text": text,
+                             "speaker": int(speaker) if isinstance(speaker, (int, float)) or (isinstance(speaker, str) and speaker.isdigit()) else None})
+            longest = max(longest, end)
+        props = doc.get("properties") or {}
+        longest = max(longest, int(props.get("original_duration_in_milliseconds") or 0), int(tr.get("content_duration_in_milliseconds") or 0))
+    segments.sort(key=lambda x: x["begin"])
+    usage = (payload or {}).get("usage") if isinstance((payload or {}).get("usage"), dict) else {}
+    seconds = int((usage or {}).get("duration") or (usage or {}).get("seconds") or 0) or (longest + 999) // 1000
+    return LongResult(segments=segments, duration_seconds=seconds)
 
 
 # --------------------------------------------------------------------------

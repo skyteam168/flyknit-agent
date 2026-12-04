@@ -84,15 +84,20 @@ public sealed class ChannelRelay : IDisposable
     {
         var until = DateTime.UtcNow.AddMinutes(10);
         var failures = 0;
+        ImportPhoneMeetings(token); // 电脑关着的时候手机录的会：一开始先领一遍
         while (!token.IsCancellationRequested && DateTime.UtcNow < until)
         {
             try
             {
                 using var call = CancellationTokenSource.CreateLinkedTokenSource(token);
                 call.CancelAfter(TimeSpan.FromSeconds(Wait + 20));
-                var list = await _host.Server.PollChannelAsync(Wait, call.Token);
+                var poll = await _host.Server.PollChannelAsync(Wait, call.Token);
                 failures = 0;
-                foreach (var task in list)
+                if (poll.Meetings > 0)
+                {
+                    ImportPhoneMeetings(token);
+                }
+                foreach (var task in poll.Messages)
                 {
                     if (!_host.RouterOn)
                     {
@@ -117,6 +122,33 @@ public sealed class ChannelRelay : IDisposable
                 await Task.Delay(TimeSpan.FromSeconds(5 * failures), token);
             }
         }
+    }
+
+    /// <summary>手机录的会转好了：后台去领（下载录音、AI 整理纪要要一会儿，不挡着领消息）。同时只跑一次。</summary>
+    private void ImportPhoneMeetings(CancellationToken token)
+    {
+        if (_host.Meetings is not { } meetings)
+        {
+            return;
+        }
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var n = await meetings.ImportFromPhoneAsync(token);
+                if (n > 0)
+                {
+                    Log.Info($"领回 {n} 场手机录音");
+                }
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("领手机录音失败", ex);
+            }
+        }, token);
     }
 
     /// <summary>

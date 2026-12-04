@@ -16,8 +16,8 @@ from sqlalchemy.engine import make_url
 
 from . import __version__, db
 from .config import Settings, get_settings
-from .routers import admin, agents, channels, chats, client, commands, departments, evals, events, grants, hooks, observability, plugins, tool_rules, console, experts, feedback, gateway, instructions, landing, mcp, mcp_runtime, mobile, mobile_releases, releases, speech, subtasks, teams, notices, dlp, unattended, shares, runtimes, images, skill_suites
-from .services import audit_chain, skill_market, channel_hub, housekeeping, telemetry, unattended_service, usage_store
+from .routers import admin, agents, channels, chats, client, commands, departments, evals, events, grants, hooks, observability, plugins, tool_rules, console, experts, feedback, gateway, instructions, landing, mcp, mcp_runtime, mobile, mobile_meetings, mobile_releases, releases, speech, subtasks, teams, notices, dlp, unattended, shares, runtimes, images, skill_suites
+from .services import audit_chain, skill_market, channel_hub, housekeeping, mobile_meeting, telemetry, unattended_service, usage_store
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
@@ -120,10 +120,12 @@ async def lifespan(app: FastAPI):
     otel = asyncio.create_task(telemetry.run_forever(db.get_sessionmaker()))
     # 审计日志防篡改：把写入几秒后的审计记录按顺序接到哈希链上（docs/audit-chain.md）
     chain = asyncio.create_task(audit_chain.run_forever(db.get_sessionmaker())) if settings.audit_chain_sealer else None
+    # 手机录音纪要：转写队列（一次一场），没开录音纪要时队列是空的
+    meetings = asyncio.create_task(mobile_meeting.run_forever(db.get_sessionmaker(), app.state.http, mobile_meetings.notify))
 
     yield
 
-    for task in (channels, unattended, otel, *([chain] if chain else [])):
+    for task in (channels, unattended, otel, meetings, *([chain] if chain else [])):
         task.cancel()
         with suppress(asyncio.CancelledError):
             await task
@@ -185,6 +187,8 @@ app.include_router(channels.admin_router)
 app.include_router(mobile.router)
 app.include_router(mobile.client_router)
 app.include_router(mobile.admin_router)
+app.include_router(mobile_meetings.router)
+app.include_router(mobile_meetings.client_router)
 app.include_router(mobile_releases.router)
 app.include_router(commands.admin_router)
 app.include_router(tool_rules.admin_router)

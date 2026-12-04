@@ -93,6 +93,46 @@
 - 测试：`MeetingTests` 里改标题 / 笔记 / 纪要只动传了的字段、空标题、超长截断、换模板清空纪要、附件复制和重名、拒绝文件夹和不存在的文件、个数上限、删附件不能借名字删到别处、录音中改标题。
   界面在模拟环境跑过：改标题、编辑笔记、加附件、标题 2 / 有序列表 / 加粗、切标签后草稿还在、保存后显示「已编辑」。
 
+## 手机录音
+
+车间开会不一定有电脑：用绑定的手机录整场会，纪要在电脑和手机上都能看。
+
+```
+手机（16kHz WAV，每段 ≤10 分钟，边录边传）──POST parts──▶ 服务端 data/mobile_meetings/{id}/
+  结束 → finish：按顺序拼成 audio.wav → 排队 → asr_file 场景整段文件转写（百炼临时 OSS + 异步任务，按句带时间、发言人）
+  转好（ready）→ 叫醒绑定电脑的通道长轮询（ChannelPollOut.meetings）
+电脑 ──GET 列表 / 下载录音──▶ 存成本机一场（PhoneId、PhoneName），写转写稿 → POST delivered：服务端删录音、清转写
+     → 后台用 chat 场景整理纪要（AiSummary）→ PUT summary 回传 → 手机列表「纪要已好」，点开看
+```
+
+- 场景 `asr_file`（后台「模型路由」→「录音文件转写」），不设备用模型；模型配置 `extra_body.file_parameters` 并进上游 parameters（如 `diarization_enabled`），
+  `asr_vocabulary_id` 用上游注册的词表（文件转写不收现拼的热词）。结果两种形状都认：`output.result.transcription_url`（qwen3-asr-flash-filetrans）、
+  `output.results[].transcription_url`（paraformer / fun-asr）。轮询最多 45 分钟。
+- 开关跟着**绑定电脑**的安全设置 `meeting_minutes`；时长和电脑上的实时转写共用 `meeting_daily_minutes`（`asr_realtime` + `asr_file` 两个场景的秒数加起来）。
+  开始录时剩余为 0 拒绝（429）；转写前时长不够标失败，原因写明，录音还在可以「重试」。
+- 服务端（`services/mobile_meeting.py`、`routers/mobile_meetings.py`，表 `mobile_meetings`）：
+  - 手机：`GET /api/v1/mobile/meetings/status`、`POST /api/v1/mobile/meetings`、`POST …/{id}/parts/{index}`（WAV，单段 ≤40 MB，重传覆盖）、
+    `POST …/{id}/finish {parts}`（缺段、格式不一致拒绝）、`GET` 列表 / 详情（带纪要）、`POST …/{id}/retry`、`DELETE …/{id}`；
+  - 电脑：`GET /api/v1/client/mobile-meetings`（转好的，带按句转写）、`GET …/{id}/audio`、`POST …/{id}/delivered {local_id}`、`PUT …/{id}/summary`；
+  - 一次只转一场（后台队列，重启时把「转写中」放回队列）；没传完的 1 天、转好没人领的 7 天后删录音；
+  - 录音、转写只中转：电脑领走后删；留下标题、状态、纪要。审计 `meeting.mobile_upload`、`meeting.transcribe_file`（只有秒数和模型），actor `mobile`。
+- 电脑（`Core/Meetings/PhoneMeetings.cs` `PhoneMeetingImporter`）：通道长轮询看到 `meetings > 0`（以及每次开始长轮询时）去领；同时只领一次；
+  下载断了整场不留、下次再领；本机已有同一 `PhoneId` 的只补回报；转写少于 20 字不交给 AI；整理失败照样存下（员工打开时照常开纪要任务）；
+  员工在会议面板改纪要 / 标题时 `meeting.update` 回传手机（「恢复 AI 版本」回传后台整理的那份）。界面：历史里标「手机录音」，到了提示一句，
+  面板在没有纪要任务时显示 `aiSummary`。
+- 手机（`mobile/common/meeting.uts`、`common/recorder.uts`、`pages/meeting/`）：录音器全局只有一个，停止 / 出错回调统一分发（聊天语音输入也改用它）；
+  录音状态放在模块里，离开页面不停；暂停 = 结束当前段，继续 = 新的一段；每段到点（`duration` 不被认时自己计时）自动接下一段；
+  上传失败重试 3 次，录着不打断，结束时补传，传不上去可以「重试」或「放弃这场」；录音时保持屏幕常亮。
+
+### 手机录音测试
+
+- 服务端 `tests/test_mobile_meeting.py`：开关和模型、完整流程（分段拼接、转写参数、电脑领取、删录音、纪要回传、用量共用、审计不记内容）、
+  分段校验和隔离（坏文件、缺段、格式不一致、别的手机 / 电脑、手机令牌冒充电脑）、额度共用与重试、上游失败重试、清理丢下的上传、
+  文件转写的上游请求格式（假的百炼 HTTP：上传、提交参数、轮询、`results[]` 结果、按句排序、发言人）。
+- 员工端 `PhoneMeetingTests`：领取存盘与转写稿、发言人、回报与回传、下载断了不留、已存的只回报、整理失败、太短不整理、面板列表与编辑回传、电脑录的不回传。
+- **需要真机验证**：手机 App 没在 HBuilderX 编译、没上真机（录音器 `duration`、锁屏 / 切后台是否停录、`uni.setKeepScreenOn`、`uploadFile` 大文件）；
+  百炼文件转写用假上游测的，配好 `asr_file` 后请实际录一场确认（尤其越南语要选支持的模型）。
+
 ## 以后
 
 会后对整段录音跑带 diarization 的文件识别，回填更准的发言人；同传模型（gummy / livetranslate）直接出译文，省一次翻译调用。

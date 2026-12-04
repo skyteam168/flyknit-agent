@@ -1194,6 +1194,41 @@ class MobileDevice(Base):
     last_seen: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class MobileMeeting(Base):
+    """
+    手机上录的会（docs/meeting-minutes.md「手机录音」）。
+
+    手机分段上传录音 → 服务端拼成一段、用「录音文件转写」（asr_file 场景）转成文字 →
+    绑定的电脑领走录音和转写、在电脑上出纪要 → 纪要回传，手机上能看。
+    录音和转写只在服务端中转：电脑领走后立刻删掉，没人领的 7 天后清掉；留下的只有标题、状态和纪要。
+    """
+
+    __tablename__ = "mobile_meetings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    mobile_id: Mapped[int] = mapped_column(ForeignKey("mobile_devices.id", ondelete="CASCADE"), index=True)
+    device_id: Mapped[int] = mapped_column(ForeignKey("devices.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(200), default="")
+    #: 纪要模板（和电脑端 MeetingTemplates 一致）
+    template: Mapped[str] = mapped_column(String(20), default="general")
+    language: Mapped[str] = mapped_column(String(10), default="zh-CN")
+    #: recording（还在传）/ queued（等转写）/ transcribing / ready（等电脑领）/ delivered（电脑已领）/ failed
+    status: Mapped[str] = mapped_column(String(20), default="recording", index=True)
+    error: Mapped[str] = mapped_column(String(500), default="")
+    #: 已收到的分段数（拼接时按 0..parts-1 顺序）
+    parts: Mapped[int] = mapped_column(Integer, default=0)
+    duration_seconds: Mapped[int] = mapped_column(Integer, default=0)
+    size_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    #: 转写结果 [{begin, end, text, speaker}]（毫秒）；电脑领走后清空
+    segments: Mapped[list] = mapped_column(JSON, default=list)
+    #: 电脑上那场会的编号（领走时回报）
+    local_id: Mapped[str] = mapped_column(String(64), default="")
+    #: 电脑整理好的纪要（Markdown），手机上看
+    summary: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class MobilePairCode(Base):
     """电脑上生成、放进二维码里的一次性配对码。"""
 

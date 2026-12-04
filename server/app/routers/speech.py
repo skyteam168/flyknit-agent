@@ -21,7 +21,7 @@ from ..crypto import hash_token
 from ..db import get_session, get_sessionmaker
 from ..deps import require_device
 from ..models import AuditLog, Device
-from ..services import asr, asr_realtime, device_security, dlp, dlp_store, model_router, settings_store, tts, usage_store
+from ..services import asr, asr_realtime, device_security, dlp, dlp_store, mobile_meeting, model_router, settings_store, tts, usage_store
 
 log = logging.getLogger("flyknit.speech")
 router = APIRouter(prefix="/api/v1", tags=["speech"])
@@ -238,8 +238,8 @@ async def _meeting_state(session: AsyncSession, device: Device) -> dict:
         await build_realtime_target(session)
     except model_router.NoRouteError:
         configured = False
-    # 用量表里这个场景的「次数」记的是秒数（实时识别按时长计费）
-    used = await usage_store.requests_today(session, device.id, "asr_realtime")
+    # 用量表里这个场景的「次数」记的是秒数（实时识别按时长计费）；手机录音的文件转写（asr_file）共用每天的时长
+    used = await mobile_meeting.used_seconds(session, device.id)
     return {"enabled": enabled, "configured": configured, "daily_minutes": limit,
             "used_seconds": used, "left_seconds": max(0, limit * 60 - used)}
 

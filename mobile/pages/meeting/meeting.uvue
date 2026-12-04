@@ -1,0 +1,520 @@
+<template>
+	<view class="page" :style="{ backgroundColor: c.sunk, paddingTop: topInset }">
+		<view class="topbar">
+			<view class="back" @click="back">
+				<text class="back-text" :style="{ color: c.ink }">{{ t('common.back') }}</text>
+			</view>
+			<text class="title" :style="{ color: c.ink }">{{ t('meeting.title') }}</text>
+			<view class="back"></view>
+		</view>
+		<scroll-view direction="vertical" class="body" :style="{ paddingLeft: bodyPad, paddingRight: bodyPad }">
+			<text class="hint" :style="{ color: c.inkFaint }">{{ t('meeting.hint') }}</text>
+
+			<!-- 不能录：IT 没开 / 没配模型 -->
+			<view v-if="loaded && !canRecord && rec.phase == 'idle'" class="card" :style="{ backgroundColor: c.cloth }">
+				<text class="warn" :style="{ color: c.red }">{{ blockedText }}</text>
+			</view>
+
+			<!-- 开始前：标题、模板、语言 -->
+			<view v-else-if="rec.phase == 'idle'" class="card" :style="{ backgroundColor: c.cloth }">
+				<text class="label" :style="{ color: c.inkSoft }">{{ t('meeting.name') }}</text>
+				<input class="input" :style="{ backgroundColor: c.sunk, color: c.ink }" :value="title" :placeholder="t('meeting.namePh')" maxlength="100" @input="onTitle" />
+				<text class="label" :style="{ color: c.inkSoft }">{{ t('meeting.template') }}</text>
+				<view class="pills">
+					<view v-for="k in TEMPLATES" :key="k" class="pill" :style="{ backgroundColor: k == template ? c.indigoWash : c.chip }" @click="template = k">
+						<text class="pill-text" :style="{ color: k == template ? c.indigo : c.inkSoft }">{{ t('meeting.tpl.' + k) }}</text>
+					</view>
+				</view>
+				<text class="label" :style="{ color: c.inkSoft }">{{ t('meeting.language') }}</text>
+				<view class="pills">
+					<view v-for="l in LANGS" :key="l.id" class="pill" :style="{ backgroundColor: l.id == language ? c.indigoWash : c.chip }" @click="language = l.id">
+						<text class="pill-text" :style="{ color: l.id == language ? c.indigo : c.inkSoft }">{{ l.label }}</text>
+					</view>
+				</view>
+				<text class="consent" :style="{ color: c.inkFaint }">{{ t('meeting.consent') }}</text>
+				<view class="start" :style="{ backgroundColor: c.red, opacity: starting ? 0.6 : 1 }" @click="start">
+					<view class="start-dot"></view>
+					<text class="start-text">{{ starting ? t('meeting.starting') : t('meeting.start') }}</text>
+				</view>
+				<text class="meta-line" :style="{ color: c.inkFaint }">{{ leftText }}</text>
+			</view>
+
+			<!-- 录音中 / 暂停 / 上传 -->
+			<view v-else class="card live" :style="{ backgroundColor: c.cloth }">
+				<text class="live-title" :style="{ color: c.ink }">{{ rec.title != '' ? rec.title : t('meeting.untitled') }}</text>
+				<text class="clock" :style="{ color: rec.phase == 'recording' ? c.red : c.ink }">{{ clock }}</text>
+				<text class="live-state" :style="{ color: c.inkSoft }">{{ phaseText }}</text>
+				<text v-if="rec.parts.length > 0" class="meta-line" :style="{ color: c.inkFaint }">{{ partsText }}</text>
+				<text v-if="errorText != ''" class="warn" :style="{ color: c.red }">{{ errorText }}</text>
+				<view v-if="rec.phase == 'recording' || rec.phase == 'paused'" class="ctrls">
+					<view class="ctrl" :style="{ backgroundColor: c.chip }" @click="togglePause">
+						<text class="ctrl-text" :style="{ color: c.ink }">{{ rec.phase == 'recording' ? t('meeting.pause') : t('meeting.resume') }}</text>
+					</view>
+					<view class="ctrl" :style="{ backgroundColor: c.red }" @click="stop">
+						<text class="ctrl-text" :style="{ color: '#ffffff' }">{{ t('meeting.stop') }}</text>
+					</view>
+				</view>
+				<view v-if="rec.phase == 'failed'" class="ctrls">
+					<view class="ctrl" :style="{ backgroundColor: c.indigo }" @click="retryUpload">
+						<text class="ctrl-text" :style="{ color: '#ffffff' }">{{ t('meeting.retry') }}</text>
+					</view>
+					<view class="ctrl" :style="{ backgroundColor: c.chip }" @click="discard">
+						<text class="ctrl-text" :style="{ color: c.red }">{{ t('meeting.discard') }}</text>
+					</view>
+				</view>
+				<text v-if="rec.phase == 'recording' || rec.phase == 'paused'" class="keep" :style="{ color: c.inkFaint }">{{ t('meeting.keepOpen') }}</text>
+			</view>
+
+			<!-- 录过的 -->
+			<text class="section" :style="{ color: c.inkFaint }">{{ t('meeting.history') }}</text>
+			<text v-if="items.length == 0" class="empty" :style="{ color: c.inkFaint }">{{ t('meeting.historyEmpty') }}</text>
+			<view v-for="m in items" :key="m.id" class="row" :style="{ backgroundColor: c.cloth }" @click="openItem(m)" @longpress="itemMenu(m)">
+				<view class="row-main">
+					<text class="row-title" :style="{ color: c.ink }">{{ m.title != '' ? m.title : t('meeting.untitled') }}</text>
+					<text class="row-meta" :style="{ color: c.inkFaint }">{{ m.meta }}</text>
+					<text v-if="m.status == 'failed' && m.error != ''" class="row-err" :style="{ color: c.red }">{{ m.error }}</text>
+				</view>
+				<text class="badge" :style="{ color: badgeInk(m), backgroundColor: badgeBg(m) }">{{ statusText(m) }}</text>
+			</view>
+		</scroll-view>
+	</view>
+</template>
+
+<script setup lang="uts">
+	// 手机录音纪要（docs/meeting-minutes.md「手机录音」）：录音控制在 common/meeting.uts，这里是界面和列表
+	import { computed, ref } from 'vue'
+	import { Palette, syncStatusBar, theme } from '../../common/theme.uts'
+	import { layout, sidePadding } from '../../common/layout.uts'
+	import { request } from '../../common/api.uts'
+	import { i18n, t as _t, tf as _tf } from '../../common/i18n.uts'
+	import { elapsedMs, discardMeeting, pauseMeeting, rec, resumeMeeting, retryMeeting, startMeeting, stopMeeting } from '../../common/meeting.uts'
+
+	function t(key : string) : string {
+		return _t(key)
+	}
+
+	type LangChoice = { id : string, label : string }
+	type MeetingRow = { id : number, title : string, status : string, error : string, hasSummary : boolean, meta : string }
+
+	const TEMPLATES = ['general', 'production', 'quality', 'customer', 'training', 'interview']
+	const LANGS = [
+		{ id: 'zh-CN', label: '中文' } as LangChoice,
+		{ id: 'vi-VN', label: 'Tiếng Việt' } as LangChoice,
+		{ id: 'en-US', label: 'English' } as LangChoice
+	]
+
+	const c = computed<Palette>(() : Palette => theme.c)
+	const bodyPad = computed<string>(() : string => sidePadding(layout.width, 16).toString() + 'px')
+	const topInset = uni.getWindowInfo().statusBarHeight.toString() + 'px'
+
+	const loaded = ref(false)
+	const enabled = ref(false)
+	const configured = ref(false)
+	const leftSeconds = ref(0)
+	const maxMinutes = ref(240)
+	const title = ref('')
+	const template = ref('general')
+	const language = ref(i18n.locale == 'vi' ? 'vi-VN' : (i18n.locale == 'en' ? 'en-US' : 'zh-CN'))
+	const starting = ref(false)
+	const items = ref<Array<MeetingRow>>([])
+	const now = ref(Date.now())
+	let ticker = 0
+	let refresher = 0
+
+	const canRecord = computed<boolean>(() : boolean => enabled.value && configured.value)
+	const blockedText = computed<string>(() : string => !enabled.value ? t('meeting.disabled') : t('meeting.notConfigured'))
+	const leftText = computed<string>(() : string => _tf('meeting.left', Math.floor(leftSeconds.value / 60).toString()))
+
+	function pad2(n : number) : string {
+		return n < 10 ? '0' + n.toString() : n.toString()
+	}
+
+	function fmtClock(ms : number) : string {
+		const s = Math.floor(ms / 1000)
+		const h = Math.floor(s / 3600)
+		const m = Math.floor((s % 3600) / 60)
+		return (h > 0 ? h.toString() + ':' : '') + pad2(m) + ':' + pad2(s % 60)
+	}
+
+	const clock = computed<string>(() : string => fmtClock(elapsedMs(now.value)))
+	const phaseText = computed<string>(() : string => {
+		const p = rec.phase
+		if (p == 'recording') return t('meeting.recording')
+		if (p == 'paused') return t('meeting.paused')
+		if (p == 'uploading') return t('meeting.uploading')
+		if (p == 'failed') return t('meeting.uploadFailed')
+		return ''
+	})
+	const partsText = computed<string>(() : string => _tf('meeting.parts', rec.uploaded.toString() + '/' + rec.parts.length.toString()))
+	const errorText = computed<string>(() : string => {
+		const e = rec.error
+		if (e == '') return ''
+		if (e == 'upload') return t('meeting.uploadRetrying')
+		if (e == 'recorder') return t('meeting.recorderError')
+		return e
+	})
+
+	function onTitle(e : UniInputEvent) {
+		title.value = e.detail.value
+	}
+
+	function str(o : UTSJSONObject, key : string) : string {
+		return o.getString(key) ?? ''
+	}
+
+	function when(iso : string) : string {
+		// 2026-12-04T09:30:00+00:00 → 12-04 17:30（本地时间）
+		const d = new Date(iso)
+		if (isNaN(d.getTime())) {
+			return ''
+		}
+		return pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes())
+	}
+
+	function loadStatus() {
+		request('GET', '/api/v1/mobile/meetings/status', null).then((res) => {
+			loaded.value = true
+			if (!res.ok || res.data == null) {
+				enabled.value = false
+				return
+			}
+			const o = res.data as UTSJSONObject
+			enabled.value = o.getBoolean('enabled') ?? false
+			configured.value = o.getBoolean('configured') ?? false
+			leftSeconds.value = o.getNumber('left_seconds') ?? 0
+			maxMinutes.value = o.getNumber('max_minutes') ?? 240
+		})
+	}
+
+	function loadList() {
+		request('GET', '/api/v1/mobile/meetings', null).then((res) => {
+			if (!res.ok || res.data == null) {
+				return
+			}
+			const list = [] as Array<MeetingRow>
+			const data = res.data as Array<any>
+			data.forEach((raw : any) => {
+				const o = raw as UTSJSONObject
+				const seconds = o.getNumber('duration_seconds') ?? 0
+				list.push({
+					id: o.getNumber('id') ?? 0,
+					title: str(o, 'title'),
+					status: str(o, 'status'),
+					error: str(o, 'error'),
+					hasSummary: o.getBoolean('has_summary') ?? false,
+					meta: when(str(o, 'created_at')) + (seconds > 0 ? ' · ' + fmtClock(seconds * 1000) : '')
+				} as MeetingRow)
+			})
+			items.value = list
+		})
+	}
+
+	function statusText(m : MeetingRow) : string {
+		if (m.hasSummary) return t('meeting.st.summary')
+		return t('meeting.st.' + m.status)
+	}
+
+	function badgeInk(m : MeetingRow) : string {
+		if (m.hasSummary) return c.value.thread
+		if (m.status == 'failed') return c.value.red
+		return c.value.indigo
+	}
+
+	function badgeBg(m : MeetingRow) : string {
+		if (m.hasSummary) return c.value.threadWash
+		if (m.status == 'failed') return c.value.redWash
+		return c.value.indigoWash
+	}
+
+	function start() {
+		if (starting.value) {
+			return
+		}
+		starting.value = true
+		startMeeting(title.value.trim(), template.value, language.value, maxMinutes.value).then((err : string) => {
+			starting.value = false
+			if (err == '') {
+				title.value = ''
+				return
+			}
+			let msg = err
+			if (err == 'recorder_busy') msg = t('meeting.recorderBusy')
+			else if (err == 'recorder' || err == 'failed') msg = t('meeting.recorderError')
+			uni.showToast({ title: msg, icon: 'none' })
+		})
+	}
+
+	function togglePause() {
+		if (rec.phase == 'recording') {
+			pauseMeeting()
+		} else if (!resumeMeeting()) {
+			uni.showToast({ title: t('meeting.recorderError'), icon: 'none' })
+		}
+	}
+
+	function stop() {
+		uni.showModal({
+			title: t('meeting.stopConfirm'),
+			content: t('meeting.stopHint'),
+			success: (r) => {
+				if (r.confirm) {
+					stopMeeting('')
+				}
+			}
+		})
+	}
+
+	function retryUpload() {
+		retryMeeting()
+	}
+
+	function discard() {
+		uni.showModal({
+			title: t('meeting.discardConfirm'),
+			success: (r) => {
+				if (r.confirm) {
+					discardMeeting()
+					loadList()
+				}
+			}
+		})
+	}
+
+	function openItem(m : MeetingRow) {
+		if (m.hasSummary) {
+			uni.navigateTo({ url: '/pages/meeting/view?id=' + m.id.toString() })
+			return
+		}
+		if (m.status == 'failed') {
+			itemMenu(m)
+			return
+		}
+		uni.showToast({ title: t('meeting.hint.' + m.status), icon: 'none' })
+	}
+
+	function itemMenu(m : MeetingRow) {
+		const actions = [] as Array<string>
+		if (m.status == 'failed') {
+			actions.push(t('meeting.retry'))
+		}
+		actions.push(t('common.delete'))
+		uni.showActionSheet({
+			itemList: actions,
+			success: (r) => {
+				const picked = actions[r.tapIndex]
+				if (picked == t('meeting.retry')) {
+					request('POST', '/api/v1/mobile/meetings/' + m.id.toString() + '/retry', null).then((res) => {
+						if (!res.ok) {
+							uni.showToast({ title: res.error, icon: 'none' })
+						}
+						loadList()
+					})
+				} else {
+					request('DELETE', '/api/v1/mobile/meetings/' + m.id.toString(), null).then((res) => {
+						if (!res.ok) {
+							uni.showToast({ title: res.error, icon: 'none' })
+						}
+						loadList()
+					})
+				}
+			}
+		})
+	}
+
+	function back() {
+		uni.navigateBack({})
+	}
+
+	onShow(() => {
+		syncStatusBar()
+		loadStatus()
+		loadList()
+		clearInterval(ticker)
+		ticker = setInterval(() => { now.value = Date.now() }, 500)
+		// 转写、电脑整理要几分钟：页面开着时每 15 秒刷一次列表
+		clearInterval(refresher)
+		refresher = setInterval(() => { loadList() }, 15000)
+	})
+
+	onHide(() => {
+		clearInterval(ticker)
+		clearInterval(refresher)
+	})
+
+	onUnload(() => {
+		clearInterval(ticker)
+		clearInterval(refresher)
+	})
+</script>
+
+<style>
+	.page {
+		flex: 1;
+	}
+	.topbar {
+		height: 52px;
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		padding: 0 8px;
+	}
+	.back {
+		width: 80px;
+		height: 44px;
+		justify-content: center;
+		padding-left: 8px;
+	}
+	.back-text {
+		font-size: 16px;
+	}
+	.title {
+		font-size: 17px;
+		font-weight: bold;
+	}
+	.body {
+		flex: 1;
+		padding: 0 16px;
+	}
+	.hint {
+		font-size: 12px;
+		line-height: 18px;
+		margin: 4px 4px 12px 4px;
+	}
+	.card {
+		border-radius: 16px;
+		padding: 16px;
+		margin-bottom: 16px;
+	}
+	.warn {
+		font-size: 14px;
+		line-height: 20px;
+		margin-top: 6px;
+	}
+	.label {
+		font-size: 13px;
+		margin: 10px 0 6px 0;
+	}
+	.input {
+		height: 44px;
+		border-radius: 10px;
+		padding: 0 12px;
+		font-size: 15px;
+	}
+	.pills {
+		flex-direction: row;
+		flex-wrap: wrap;
+	}
+	.pill {
+		padding: 7px 12px;
+		border-radius: 999px;
+		margin: 0 8px 8px 0;
+	}
+	.pill-text {
+		font-size: 13px;
+	}
+	.consent {
+		font-size: 12px;
+		line-height: 18px;
+		margin-top: 8px;
+	}
+	.start {
+		margin-top: 14px;
+		height: 52px;
+		border-radius: 26px;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+	}
+	.start-dot {
+		width: 12px;
+		height: 12px;
+		border-radius: 6px;
+		background-color: #ffffff;
+		margin-right: 8px;
+	}
+	.start-text {
+		font-size: 16px;
+		font-weight: bold;
+		color: #ffffff;
+	}
+	.meta-line {
+		font-size: 12px;
+		margin-top: 10px;
+		text-align: center;
+	}
+	.live {
+		align-items: center;
+	}
+	.live-title {
+		font-size: 15px;
+		font-weight: bold;
+	}
+	.clock {
+		font-size: 44px;
+		font-weight: bold;
+		margin-top: 10px;
+	}
+	.live-state {
+		font-size: 14px;
+		margin-top: 4px;
+	}
+	.ctrls {
+		flex-direction: row;
+		margin-top: 16px;
+	}
+	.ctrl {
+		width: 120px;
+		height: 46px;
+		border-radius: 23px;
+		align-items: center;
+		justify-content: center;
+		margin: 0 8px;
+	}
+	.ctrl-text {
+		font-size: 15px;
+		font-weight: bold;
+	}
+	.keep {
+		font-size: 12px;
+		line-height: 18px;
+		margin-top: 12px;
+		text-align: center;
+	}
+	.section {
+		font-size: 12px;
+		margin: 4px 4px 8px 4px;
+	}
+	.empty {
+		font-size: 13px;
+		text-align: center;
+		margin: 16px 0;
+	}
+	.row {
+		flex-direction: row;
+		align-items: center;
+		border-radius: 14px;
+		padding: 12px 14px;
+		margin-bottom: 10px;
+	}
+	.row-main {
+		flex: 1;
+	}
+	.row-title {
+		font-size: 15px;
+		font-weight: bold;
+	}
+	.row-meta {
+		font-size: 12px;
+		margin-top: 4px;
+	}
+	.row-err {
+		font-size: 12px;
+		margin-top: 4px;
+	}
+	.badge {
+		font-size: 12px;
+		padding: 3px 8px;
+		border-radius: 999px;
+		margin-left: 8px;
+	}
+</style>

@@ -1,0 +1,70 @@
+// 录音器只有一个（uni.getRecorderManager 是全局单例）：聊天的语音输入和录音纪要都用它。
+// 停止 / 出错的回调只在这里注册一次，再交给当前在用的那一页，
+// 免得两页各注册一份：录会议时聊天页拿到录音去转文字，或者反过来。
+
+type StopCallback = (path : string) => void
+type ErrorCallback = () => void
+
+let manager : RecorderManager | null = null
+let owner = ''
+let stopCb : StopCallback | null = null
+let errorCb : ErrorCallback | null = null
+
+function ensure() : RecorderManager {
+	if (manager == null) {
+		const m = uni.getRecorderManager()
+		m.onStop((res) => {
+			const cb = stopCb
+			if (cb != null) {
+				cb(res.tempFilePath)
+			}
+		})
+		m.onError((_err) => {
+			const cb = errorCb
+			if (cb != null) {
+				cb()
+			}
+		})
+		manager = m
+	}
+	return manager!
+}
+
+/** 谁在用：'' 没人用，'chat' 语音输入，'meeting' 录音纪要 */
+export function recorderOwner() : string {
+	return owner
+}
+
+/**
+ * 开始录一段 16kHz 单声道 WAV（服务端语音识别都按这个格式）。
+ * durationMs > 0 时到点自动停（录音纪要按段录）；别人正在用时返回 false。
+ */
+export function startRecording(who : string, durationMs : number, onStop : StopCallback, onError : ErrorCallback) : boolean {
+	if (owner != '' && owner != who) {
+		return false
+	}
+	owner = who
+	stopCb = onStop
+	errorCb = onError
+	const opts = { format: 'wav', sampleRate: 16000, numberOfChannels: 1 } as RecorderManagerStartOptions
+	if (durationMs > 0) {
+		opts.duration = durationMs
+	}
+	ensure().start(opts)
+	return true
+}
+
+export function stopRecording() {
+	if (manager != null) {
+		manager!.stop()
+	}
+}
+
+/** 用完了：放开录音器（停止回调已经处理完之后再调） */
+export function releaseRecorder(who : string) {
+	if (owner == who) {
+		owner = ''
+		stopCb = null
+		errorCb = null
+	}
+}
