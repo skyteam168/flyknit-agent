@@ -11,6 +11,7 @@ public sealed record MeetingServerStatus(bool Enabled, bool Configured, int Dail
 /// - meeting.status：服务端开没开、配没配、今天还剩多少分钟；这台电脑有没有麦克风、能不能录系统声音；正在录的状态
 /// - meeting.start / pause / resume / stop / sources / notes：录音控制
 /// - meeting.list / meeting.link：历史记录；结束后界面自动开的纪要任务记回这条记录
+/// - meeting.update / attach / detach：会议面板编辑模式改标题、笔记、纪要，加删附件（附件复制到这场的文件夹）
 ///
 /// 推给界面的事件：meeting.state（整体状态）、meeting.segment（一句定稿）、meeting.partial（这句还在说）、
 /// meeting.level（音量和时长，每 100 毫秒）、meeting.error。
@@ -53,6 +54,7 @@ public sealed class MeetingFeature : IBridgeModule, IAsyncDisposable
     {
         "meeting.status", "meeting.start", "meeting.pause", "meeting.resume", "meeting.stop", "meeting.sources",
         "meeting.notes", "meeting.list", "meeting.link", "meeting.get", "meeting.translate", "meeting.retemplate", "meeting.reminder",
+        "meeting.update", "meeting.attach", "meeting.detach",
     };
 
     /// <summary>正在录（或暂停中）：退出程序前要提醒。</summary>
@@ -200,6 +202,8 @@ public sealed class MeetingFeature : IBridgeModule, IAsyncDisposable
                     language = record.Language,
                     template = record.Template,
                     notes = record.Notes,
+                    summary = record.Summary,
+                    attachments = Attachments(record),
                     conversationId = record.ConversationId,
                     segments = IsLive(record.Id) ? _session!.SegmentsCopy() : record.Segments,
                     live = IsLive(record.Id),
@@ -216,9 +220,79 @@ public sealed class MeetingFeature : IBridgeModule, IAsyncDisposable
                 }
                 var record = _store.Load(args.Str("id")) ?? throw new MeetingException("找不到这条录音纪要", "not_found");
                 record.Template = MeetingTemplates.Normalize(args.Str("template"));
+                // 员工改过的纪要让位给重新整理出来的新版本
+                record.Summary = "";
                 _store.Save(record);
                 var path = _store.WriteTranscript(record);
                 return new { ok = true, transcriptPath = path, chars = record.Chars, title = record.Title, templateName = MeetingTemplates.Name(record.Template) };
+            }
+            case "meeting.update":
+            {
+                // 会议面板编辑模式保存：只改传了的字段
+                string? title = null;
+                if (args.Raw.TryGetProperty("title", out _))
+                {
+                    title = args.Str("title").Trim();
+                    if (title.Length == 0)
+                    {
+                        throw new MeetingException("标题不能为空", "bad_request");
+                    }
+                    if (title.Length > MaxTitle)
+                    {
+                        title = title[..MaxTitle];
+                    }
+                }
+                var notes = args.Raw.TryGetProperty("notes", out _) ? args.Str("notes") : null;
+                var summary = args.Raw.TryGetProperty("summary", out _) ? args.Str("summary") : null;
+                var record = Change(args.Str("id"), r =>
+                {
+                    r.Title = title ?? r.Title;
+                    r.Notes = notes ?? r.Notes;
+                    r.Summary = summary ?? r.Summary;
+                });
+                return new { ok = true, title = record.Title, notes = record.Notes, summary = record.Summary };
+            }
+            case "meeting.attach":
+            {
+                var id = args.Str("id");
+                var existing = (Find(id) ?? throw new MeetingException("找不到这条录音纪要", "not_found")).Attachments.Select(x => x.Name).ToList();
+                var items = new List<MeetingAttachment>();
+                var errors = new List<string>();
+                foreach (var path in args.StrList("paths"))
+                {
+                    try
+                    {
+                        var item = _store.CopyAttachment(id, existing, path);
+                        existing.Add(item.Name);
+                        items.Add(item);
+                    }
+                    catch (Exception ex) when (ex is MeetingException or IOException or UnauthorizedAccessException)
+                    {
+                        errors.Add($"{Path.GetFileName(path)}：{ex.Message}");
+                    }
+                }
+                var record = Change(id, r => r.Attachments.AddRange(items));
+                return new
+                {
+                    ok = errors.Count == 0 || items.Count > 0,
+                    added = items.Select(x => x.Name).ToList(),
+                    errors,
+                    message = string.Join("\n", errors),
+                    attachments = Attachments(record),
+                };
+            }
+            case "meeting.detach":
+            {
+                var id = args.Str("id");
+                var name = args.Str("name");
+                var removed = false;
+                var record = Change(id, r => removed = r.Attachments.RemoveAll(x => x.Name == name) > 0);
+                if (!removed)
+                {
+                    throw new MeetingException("找不到这个附件", "not_found");
+                }
+                _store.DeleteAttachmentFile(id, name);
+                return new { ok = true, attachments = Attachments(record) };
             }
             case "meeting.reminder":
                 if (args.Raw.TryGetProperty("on", out _))
@@ -230,6 +304,30 @@ public sealed class MeetingFeature : IBridgeModule, IAsyncDisposable
                 throw new ArgumentOutOfRangeException(nameof(method), method, null);
         }
     }
+
+    private const int MaxTitle = 100;
+
+    /// <summary>改一场的记录：正在录的改会话里的（会话负责存盘），其余读盘、改完存回去</summary>
+    private MeetingRecord Change(string id, Action<MeetingRecord> change)
+    {
+        if (IsLive(id))
+        {
+            _session!.Edit(change);
+            return _session.Record!;
+        }
+        var record = _store.Load(id) ?? throw new MeetingException("找不到这条录音纪要", "not_found");
+        change(record);
+        _store.Save(record);
+        return record;
+    }
+
+    private object Attachments(MeetingRecord record) => record.Attachments.Select(a => new
+    {
+        name = a.Name,
+        size = a.Size,
+        addedAt = a.AddedAt,
+        path = _store.AttachmentPath(record.Id, a.Name),
+    }).ToList();
 
     private MeetingSession Require() => _session ?? throw new MeetingException("没有在录音", "bad_request");
 

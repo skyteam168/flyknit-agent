@@ -8,7 +8,7 @@
  * 在普通浏览器中运行（npm run dev）时，使用 mockHost 模拟宿主。
  */
 import type { ProjectInfo } from './features/projects/types'
-import type { MeetingDetail, MeetingReply, MeetingState, MeetingStatus, MeetingSummary } from './features/meeting/types'
+import type { MeetingAttachment, MeetingDetail, MeetingReply, MeetingState, MeetingStatus, MeetingSummary } from './features/meeting/types'
 import type { CodeSearchResult, LspDiagnostic, LspReply, LspStatus, ScmResult, ScmStatus } from './features/code/types'
 import type { DocModel } from './documents'
 import type {
@@ -256,6 +256,11 @@ class Bridge {
     this.call<MeetingReply<{ text: string }>>('meeting.translate', { id, index, target }, undefined, 60_000)
   meetingRetemplate = (id: string, template: string) =>
     this.call<MeetingReply<{ transcriptPath: string; chars: number; title: string; templateName: string }>>('meeting.retemplate', { id, template })
+  meetingUpdate = (id: string, fields: { title?: string; notes?: string; summary?: string }) =>
+    this.call<MeetingReply<{ title: string; notes: string; summary: string }>>('meeting.update', { id, ...fields })
+  meetingAttach = (id: string, paths: string[]) =>
+    this.call<MeetingReply<{ added: string[]; errors: string[]; message: string; attachments: MeetingAttachment[] }>>('meeting.attach', { id, paths }, undefined, 120_000)
+  meetingDetach = (id: string, name: string) => this.call<MeetingReply<{ attachments: MeetingAttachment[] }>>('meeting.detach', { id, name })
   meetingReminder = (on?: boolean) => this.call<{ ok: boolean; on: boolean }>('meeting.reminder', on === undefined ? {} : { on })
   /** 搜索面板（features/search）：按标题和内容找任务，内容命中的带片段 */
   searchConversations = (query: string, limit = 30) =>

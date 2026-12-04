@@ -398,6 +398,7 @@ export function createMockHost(): HostTransport {
     '20261202-0930-a1b2c3': meetingLines.map((text, i) => ({ begin: i * 9000, end: i * 9000 + 7000, text, speaker: i % 2 ? 's1' : 's0', translations: {} })),
   }
   const meetingTemplates: Record<string, string> = {}
+  const meetingEdits: Record<string, { notes: string; summary: string; attachments: { name: string; size: number; addedAt: string; path: string }[] }> = {}
   let meetingTimer = 0
   const meetingTick = () => {
     if (!meetingLive || meetingLive.status !== 'recording') return
@@ -2507,7 +2508,38 @@ const mockMigrationHistory: Record<string, unknown>[] = []
       case 'meeting.get': {
         const h = meetingHistory.find((x) => x.id === p.id)
         if (!h) return { ok: false, kind: 'not_found', message: '找不到这条录音纪要' }
-        return { ok: true, ...h, language: 'zh-CN', template: meetingTemplates[h.id] ?? 'general', notes: '张经理周五前确认物料', segments: meetingSegments[h.id] ?? [] }
+        const ed = meetingEdits[h.id] ?? (meetingEdits[h.id] = { notes: '张经理周五前确认物料', summary: '', attachments: [] })
+        return { ok: true, ...h, language: 'zh-CN', template: meetingTemplates[h.id] ?? 'general', ...ed, segments: meetingSegments[h.id] ?? [] }
+      }
+      case 'meeting.update': {
+        const h = meetingHistory.find((x) => x.id === p.id)
+        if (!h) return { ok: false, kind: 'not_found', message: '找不到这条录音纪要' }
+        const ed = meetingEdits[h.id] ?? (meetingEdits[h.id] = { notes: '', summary: '', attachments: [] })
+        if (typeof p.title === 'string') {
+          if (!p.title.trim()) return { ok: false, kind: 'bad_request', message: '标题不能为空' }
+          h.title = p.title.trim().slice(0, 100)
+        }
+        if (typeof p.notes === 'string') ed.notes = p.notes
+        if (typeof p.summary === 'string') ed.summary = p.summary
+        return { ok: true, title: h.title, notes: ed.notes, summary: ed.summary }
+      }
+      case 'meeting.attach': {
+        const ed = meetingEdits[p.id] ?? (meetingEdits[p.id] = { notes: '', summary: '', attachments: [] })
+        const added: string[] = []
+        for (const path of p.paths as string[]) {
+          const name = path.split(/[\\/]/).pop() ?? path
+          let n = name
+          for (let i = 2; ed.attachments.some((a) => a.name === n); i++) n = name.replace(/(\.[^.]*)?$/, ` (${i})$1`)
+          ed.attachments.push({ name: n, size: 284000, addedAt: new Date().toISOString(), path: `C:\\Users\\demo\\AppData\\Roaming\\Flyknit\\meetings\\${p.id}\\attachments\\${n}` })
+          added.push(n)
+        }
+        return { ok: true, added, errors: [], message: '', attachments: ed.attachments }
+      }
+      case 'meeting.detach': {
+        const ed = meetingEdits[p.id]
+        if (!ed?.attachments.some((a) => a.name === p.name)) return { ok: false, kind: 'not_found', message: '找不到这个附件' }
+        ed.attachments = ed.attachments.filter((a) => a.name !== p.name)
+        return { ok: true, attachments: ed.attachments }
       }
       case 'meeting.translate': {
         await sleep(400)
