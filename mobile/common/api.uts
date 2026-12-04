@@ -1,6 +1,6 @@
 // 访问 FlyknitBuddy 服务器：配对、我的电脑、办事任务、审批。聊天走 WebSocket（见 socket.uts）。
 
-import { state } from './store.uts'
+import { installId, state } from './store.uts'
 import { t, tf } from './i18n.uts'
 
 export type ApiResult = {
@@ -109,6 +109,7 @@ export function pair(server : string, code : string) : Promise<ApiResult> {
 		code: code.trim().toUpperCase(),
 		name: name != '' ? name : t('api.phoneName'),
 		platform: 'android',
-		app_version: app.appVersion ?? ''
+		app_version: app.appVersion ?? '',
+		install_id: installId()
 	} as UTSJSONObject, server)
 }

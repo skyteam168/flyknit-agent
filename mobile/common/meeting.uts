@@ -9,6 +9,7 @@
 import { reactive } from 'vue'
 import { state } from './store.uts'
 import { request } from './api.uts'
+import { t } from './i18n.uts'
 import { recorderOwner, releaseRecorder, startRecording, stopRecording } from './recorder.uts'
 
 /** 一段最长 10 分钟（16kHz 单声道 WAV 约 19 MB） */
@@ -175,6 +176,7 @@ function retryOrFail(p : MeetingPart, tries : number, message : string) {
 	// 还在录就不打断：只是这一段先没传上，结束时一起补
 	if (rec.phase == 'uploading') {
 		rec.phase = 'failed'
+		uni.showToast({ title: t('meeting.uploadFailedToast'), icon: 'none', duration: 3500 })
 	}
 }
 
@@ -199,11 +201,34 @@ function finish() {
 		if (!res.ok) {
 			rec.error = res.error
 			rec.phase = 'failed'
+			uni.showToast({ title: t('meeting.uploadFailedToast'), icon: 'none', duration: 3500 })
 			return
 		}
 		reset()
-		uni.showToast({ title: '✓', icon: 'none' })
+		// 只有一个勾员工看不懂：用文字说清楚接下来会发生什么
+		uni.showToast({ title: t('meeting.uploaded'), icon: 'none', duration: 3500 })
+		meetingsChanged()
 	})
+}
+
+// ---------- 列表刷新 ----------
+
+/** 录音纪要页登记的刷新回调：服务端推 meeting.changed、传完一场时叫它重新拉列表 */
+const listeners = [] as Array<() => void>
+
+export function onMeetingsChanged(fn : () => void) {
+	listeners.push(fn)
+}
+
+export function offMeetingsChanged(fn : () => void) {
+	const i = listeners.indexOf(fn)
+	if (i >= 0) {
+		listeners.splice(i, 1)
+	}
+}
+
+export function meetingsChanged() {
+	listeners.slice().forEach((fn : () => void) => { fn() })
 }
 
 function reset() {

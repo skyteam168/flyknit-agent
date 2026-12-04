@@ -3,10 +3,10 @@
  * 录音、转写、存文件都在宿主（Core/Meetings）；这里管页面状态、宿主推来的 meeting.* 事件，
  * 以及结束后自动开一个「整理纪要」的任务：对话模式，转写稿作为「粘贴的文本」附件整段交给 AI。
  */
-import { reactive } from 'vue'
+import { reactive, watch } from 'vue'
 import { bridge } from '../../bridge'
 import { i18n } from '../../i18n'
-import { newConversation, openConversation, registerFeature, send, state, toast } from '../../store'
+import { convState, newConversation, openConversation, registerFeature, send, startConversationInBackground, state, toast } from '../../store'
 import type { HostEvent } from '../../types'
 import type { MeetingDetail, MeetingSegment, MeetingState, MeetingSummary } from './types'
 
@@ -404,6 +404,11 @@ export async function finishMeeting(notes: string) {
   }
 }
 
+function transcriptAttachment(m: { title: string; transcriptPath: string | null; chars: number }) {
+  const t = i18n.global.t
+  return { fileName: t('ui.meeting.transcriptName', { title: m.title }) + '.txt', localPath: m.transcriptPath!, mime: 'text/plain', size: m.chars * 3, pasted: true }
+}
+
 /** 历史里的一场：有纪要任务就打开它，没有（太短、当时没生成）就重新交给 AI 整理 */
 export async function openMeetingSummary(m: MeetingSummary) {
   if (m.conversationId && state.conversations.some((c) => c.id === m.conversationId && !c.deletedAt)) {
@@ -416,6 +421,25 @@ export async function openMeetingSummary(m: MeetingSummary) {
     toast(t('ui.meeting.tooShort'))
     return
   }
+  // 已经有纪要（手机录音领回来时后台整理好的、员工改过的）：直接打开看，不再让 AI 重写一遍。
+  // 开一个空的对话挂上这场，转写稿放进输入框的附件里：员工想接着问时一发就带上
+  if (m.summarized) {
+    const c = await bridge.createConversation('chat', null, null, 'workspace').catch(() => null)
+    if (c) {
+      state.conversations.unshift(c)
+      convState(c.id).loaded = true
+      await bridge.meetingLink(m.id, c.id).catch(() => {})
+      await loadMeetingHistory()
+      meeting.detail = null
+      await openConversation(c.id)
+      // 输入框里的卡片显示转写的开头几行（只给员工看；发出去时宿主按文件读全文）
+      const d = await loadMeetingDetail(m.id)
+      const att = transcriptAttachment(m)
+      state.pending = [{ ...att, pasteText: (d?.segments ?? []).map((x) => x.text).join('\n') || att.fileName }]
+      showPanel()
+      return
+    }
+  }
   newConversation('chat')
   state.pending = [
     { fileName: t('ui.meeting.transcriptName', { title: m.title }) + '.txt', localPath: m.transcriptPath, mime: 'text/plain', size: m.chars * 3, pasted: true },
@@ -427,6 +451,48 @@ export async function openMeetingSummary(m: MeetingSummary) {
     meeting.detail = null
     showPanel()
   }
+}
+
+/**
+ * 手机录的会到了这台电脑（宿主已存好，一般也已经在后台整理好纪要、回传了手机）。
+ * 后台没整理成（模型出错、当时网关不通）时不用员工去点：自动在后台开一个「整理纪要」任务，
+ * 不切换员工正在看的对话；任务答完把纪要记回这场、回传手机。
+ */
+async function onPhoneImported(id: string, title: string, summarized: boolean) {
+  const t = i18n.global.t
+  await loadMeetingHistory()
+  const m = meeting.history.find((x) => x.id === id)
+  if (summarized || !m || !m.transcriptPath || m.chars < MIN_CHARS || m.conversationId) {
+    toast(t(summarized ? 'ui.meeting.importedReady' : 'ui.meeting.imported', { title }))
+    return
+  }
+  const cid = await startConversationInBackground('chat', t('ui.meeting.summaryPrompt', { title: m.title }), [transcriptAttachment(m)])
+  if (!cid) {
+    toast(t('ui.meeting.imported', { title }))
+    return
+  }
+  await bridge.meetingLink(m.id, cid).catch(() => {})
+  void loadMeetingHistory()
+  toast(t('ui.meeting.importedAuto', { title }))
+  backfillWhenDone(m.id, cid)
+}
+
+/** 自动开的纪要任务答完：回答记成这场的 AI 纪要（宿主顺带回传手机）。答失败了就不记，员工打开任务能看到原因 */
+function backfillWhenDone(meetingId: string, conversationId: string) {
+  const stop = watch(
+    () => convState(conversationId).busy,
+    async (busy) => {
+      if (busy) return
+      stop()
+      const s = convState(conversationId)
+      if (s.notice) return
+      const last = [...s.messages].reverse().find((x) => x.role === 'assistant' && x.content.trim())
+      if (!last) return
+      await bridge.meetingUpdate(meetingId, { aiSummary: last.content.trim() }).catch(() => null)
+      void loadMeetingHistory()
+      if (meeting.detail?.id === meetingId) meeting.detail = null
+    },
+  )
 }
 
 registerFeature({
@@ -451,13 +517,9 @@ registerFeature({
       case 'meeting.open':
         openMeeting()
         break
-      case 'meeting.imported': {
-        // 手机录的会到了这台电脑（宿主已存好、后台整理过纪要）
-        const t = i18n.global.t
-        toast(t(ev.summarized ? 'ui.meeting.importedReady' : 'ui.meeting.imported', { title: String(ev.title ?? '') }))
-        void loadMeetingHistory()
+      case 'meeting.imported':
+        void onPhoneImported(String(ev.id ?? ''), String(ev.title ?? ''), !!ev.summarized)
         break
-      }
       case 'meeting.partial':
         meeting.partial = String(ev.text ?? '')
         break

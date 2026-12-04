@@ -13,6 +13,7 @@ public sealed record MeetingServerStatus(bool Enabled, bool Configured, int Dail
 /// - meeting.list / meeting.link：历史记录；结束后界面自动开的纪要任务记回这条记录
 /// - meeting.delete / meeting.group：历史里删掉几场、归到员工自己起的分组
 /// - meeting.update / attach / detach：会议面板编辑模式改标题、笔记、纪要，加删附件（附件复制到这场的文件夹）
+/// - meeting.export：AI 纪要连同笔记导出成 Word 或 TXT（员工选保存位置）
 ///
 /// 推给界面的事件：meeting.state（整体状态）、meeting.segment（一句定稿）、meeting.partial（这句还在说）、
 /// meeting.level（音量和时长，每 100 毫秒）、meeting.error。
@@ -51,12 +52,91 @@ public sealed class MeetingFeature : IBridgeModule, IAsyncDisposable
         _post = post;
     }
 
+    /// <summary>
+    /// 导出纪要：内容由界面拼好传过来（和面板上看到的一致：员工改过的纪要、或 AI 最新的回答，加上笔记）。
+    /// Word 用界面按 markdown 拆好的块（DocModel）写；TXT 直接写文字（带 BOM，老版记事本也不乱码）。
+    /// 文件名由宿主按标题拼，保存位置由员工在「另存为」里选，不接受页面给的路径。
+    /// </summary>
+    private async Task<object> ExportAsync(BridgeArgs args, CancellationToken ct)
+    {
+        var record = Find(args.Str("id")) ?? throw new MeetingException("找不到这条录音纪要", "not_found");
+        var format = args.OptStr("format") == "txt" ? "txt" : "docx";
+        Documents.DocModel? doc = null;
+        var text = "";
+        if (format == "docx")
+        {
+            if (args.Raw.TryGetProperty("doc", out var d) && d.ValueKind == System.Text.Json.JsonValueKind.Object)
+            {
+                doc = System.Text.Json.JsonSerializer.Deserialize<Documents.DocModel>(d);
+            }
+            if (doc is null || doc.Blocks.Count == 0)
+            {
+                throw new MeetingException("没有可导出的内容", "empty");
+            }
+        }
+        else
+        {
+            text = args.OptStr("text") ?? "";
+            if (text.Trim().Length == 0)
+            {
+                throw new MeetingException("没有可导出的内容", "empty");
+            }
+        }
+        if (PickSaveFile is null)
+        {
+            throw new MeetingException("这个版本不能导出", "unsupported");
+        }
+        var name = ExportFileName(record.Title, record.StartedAt, format);
+        var target = PickSaveFile(name, format == "txt" ? "文本文件 (*.txt)|*.txt" : "Word 文档 (*.docx)|*.docx");
+        if (target is null)
+        {
+            return new { ok = false, cancelled = true, kind = "", message = "", path = "" };
+        }
+        try
+        {
+            if (format == "txt")
+            {
+                await File.WriteAllTextAsync(target, text.Replace("\r\n", "\n").Replace("\n", "\r\n"), new System.Text.UTF8Encoding(true), ct);
+            }
+            else
+            {
+                var bytes = await Task.Run(() => Documents.DocxWriter.ToBytes(doc!), ct);
+                await File.WriteAllBytesAsync(target, bytes, ct);
+            }
+            return new { ok = true, cancelled = false, kind = "", message = "", path = target };
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Word 里正开着同名文件时写不进去
+            return new { ok = false, cancelled = false, kind = "io", message = ex.Message, path = target };
+        }
+    }
+
+    /// <summary>导出的默认文件名：「标题 2026-12-04.docx」，去掉文件名里不能用的字符。</summary>
+    public static string ExportFileName(string title, DateTimeOffset startedAt, string format)
+    {
+        var baseName = string.IsNullOrWhiteSpace(title) ? "会议纪要" : title.Trim();
+        var name = $"{baseName} {startedAt.ToLocalTime():yyyy-MM-dd}";
+        foreach (var ch in Path.GetInvalidFileNameChars())
+        {
+            name = name.Replace(ch, '_');
+        }
+        if (name.Length > 80)
+        {
+            name = name[..80];
+        }
+        return name + (format == "txt" ? ".txt" : ".docx");
+    }
+
     public IReadOnlyCollection<string> Methods { get; } = new[]
     {
         "meeting.status", "meeting.start", "meeting.pause", "meeting.resume", "meeting.stop", "meeting.sources",
         "meeting.notes", "meeting.list", "meeting.link", "meeting.get", "meeting.translate", "meeting.retemplate", "meeting.reminder",
-        "meeting.update", "meeting.attach", "meeting.detach", "meeting.import", "meeting.delete", "meeting.group",
+        "meeting.update", "meeting.attach", "meeting.detach", "meeting.import", "meeting.delete", "meeting.group", "meeting.export",
     };
+
+    /// <summary>导出时弹「另存为」（默认文件名, 过滤器）→ 选的路径，取消为 null。宿主（WPF）设置；没设置时不能导出</summary>
+    public Func<string, string, string?>? PickSaveFile { get; set; }
 
     /// <summary>手机录音纪要（宿主在服务端支持时设置）；null = 不领手机录的会</summary>
     public PhoneMeetingImporter? Phone { get; set; }
@@ -91,6 +171,18 @@ public sealed class MeetingFeature : IBridgeModule, IAsyncDisposable
             catch (MeetingException ex)
             {
                 return new { ok = false, kind = ex.Kind, message = ex.Message };
+            }
+        }
+        // 导出要弹另存为：在界面线程上直接弹，不排在录音控制后面
+        if (method == "meeting.export")
+        {
+            try
+            {
+                return await ExportAsync(args, ct);
+            }
+            catch (MeetingException ex)
+            {
+                return new { ok = false, cancelled = false, kind = ex.Kind, message = ex.Message, path = "" };
             }
         }
         await _gate.WaitAsync(ct);
@@ -315,14 +407,17 @@ public sealed class MeetingFeature : IBridgeModule, IAsyncDisposable
                 }
                 var notes = args.Raw.TryGetProperty("notes", out _) ? args.Str("notes") : null;
                 var summary = args.Raw.TryGetProperty("summary", out _) ? args.Str("summary") : null;
+                // AI 整理出来的纪要（手机录音到了自动开的纪要任务答完时由界面回填），员工改过的 summary 仍然优先
+                var aiSummary = args.Raw.TryGetProperty("aiSummary", out _) ? args.Str("aiSummary").Trim() : null;
                 var record = Change(args.Str("id"), r =>
                 {
                     r.Title = title ?? r.Title;
                     r.Notes = notes ?? r.Notes;
                     r.Summary = summary ?? r.Summary;
+                    r.AiSummary = aiSummary is { Length: > 0 } ? aiSummary : r.AiSummary;
                 });
                 // 手机录的：纪要、标题改了也回传手机（失败不影响保存，返回 published=false）
-                var published = (summary is not null || title is not null) && Phone is not null && await Phone.PublishAsync(record, ct);
+                var published = (summary is not null || title is not null || aiSummary is { Length: > 0 }) && Phone is not null && await Phone.PublishAsync(record, ct);
                 return new { ok = true, title = record.Title, notes = record.Notes, summary = record.Summary, published };
             }
             case "meeting.attach":

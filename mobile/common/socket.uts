@@ -9,6 +9,7 @@ import { request } from './api.uts'
 import { prefs } from './prefs.uts'
 import { autoCheckUpdate } from './update.uts'
 import { t, tf } from './i18n.uts'
+import { meetingsChanged } from './meeting.uts'
 
 let task : SocketTask | null = null
 let retryTimer = 0
@@ -50,6 +51,7 @@ export function connect() {
 		startApprovalPoll()
 		void syncTasks()
 		void syncApprovals()
+		syncMeetings()
 		autoCheckUpdate()
 	})
 	sock.onMessage((res) => {
@@ -67,15 +69,33 @@ export function connect() {
 		// 4401：令牌失效（被解绑、被吊销）；4403：管理员关了手机端或电脑被停用
 		const closeCode = (res as UTSJSONObject).getNumber('code') ?? 0
 		if (closeCode == 4401) {
-			wantOpen = false
-			clearAuth()
-			uni.reLaunch({ url: '/pages/pair/pair' })
+			confirmUnbound()
 			return
 		}
 		scheduleRetry()
 	})
 	sock.onError((_ev) => {
 		// onClose 会接着来，在那里重连
+	})
+}
+
+/**
+ * 连接被以「令牌失效」关掉：先问一次 /me 确认真的被解绑了，才清掉绑定回扫码页。
+ * 只要不是服务端明确回 401（网络断了、服务器在重启、刚重新扫码换了令牌），就当还绑着、接着重连：
+ * 不解绑就一直连着，电脑关机、升级、断网都不用重新扫码。
+ */
+function confirmUnbound() {
+	request('GET', '/api/v1/mobile/me', null).then((res) => {
+		if (res.status == 401) {
+			wantOpen = false
+			clearAuth()
+			uni.reLaunch({ url: '/pages/pair/pair' })
+			return
+		}
+		if (res.ok && res.data != null) {
+			applyMe(res.data as UTSJSONObject)
+		}
+		scheduleRetry()
 	})
 }
 
@@ -286,6 +306,14 @@ function handle(raw : string) {
 				saveConversations()
 			}
 		}
+		return
+	}
+	if (type == 'meeting.changed') {
+		const m = ev.getJSON('meeting')
+		if (m != null) {
+			meetingNotice(m, true)
+		}
+		meetingsChanged()
 		return
 	}
 	if (type == 'task.updated') {
@@ -542,6 +570,98 @@ export async function answerApproval(a : Approval, approve : boolean) : Promise<
 }
 
 // ---------- 系统通知 ----------
+
+// ---------- 录音纪要的提醒 ----------
+
+const MEETING_SEEN_KEY = 'fk.meetingSeen'
+
+/** 每场会已经提醒到哪一步（delivered / summary / failed），重启 App 也不重复提醒 */
+function meetingSeen() : UTSJSONObject | null {
+	const raw = uni.getStorageSync(MEETING_SEEN_KEY)
+	if (raw != null && raw instanceof UTSJSONObject) {
+		return raw as UTSJSONObject
+	}
+	if (raw == null || typeof raw != 'string' || (raw as string) == '') {
+		return null
+	}
+	try {
+		return JSON.parse(raw as string) as UTSJSONObject
+	} catch (_e) {
+		return null
+	}
+}
+
+function meetingStage(m : UTSJSONObject) : string {
+	const status = m.getString('status') ?? ''
+	if (status == 'failed') {
+		return 'failed'
+	}
+	if (status == 'delivered') {
+		return (m.getBoolean('has_summary') ?? false) ? 'summary' : 'delivered'
+	}
+	return ''
+}
+
+/**
+ * 一场会到了员工关心的那一步（电脑收到了、纪要好了、转写失败）就提醒一次：
+ * 在前台弹一句文字，在后台发系统通知。alert=false 只记下来不提醒（第一次装好时补记以前的会）。
+ */
+function meetingNotice(m : UTSJSONObject, alert : boolean) {
+	const id = (m.getNumber('id') ?? 0).toString()
+	const stage = meetingStage(m)
+	if (id == '0' || stage == '') {
+		return
+	}
+	const seen = meetingSeen() ?? ({} as UTSJSONObject)
+	if ((seen.getString(id) ?? '') == stage) {
+		return
+	}
+	seen[id] = stage
+	uni.setStorageSync(MEETING_SEEN_KEY, JSON.stringify(seen))
+	if (!alert) {
+		return
+	}
+	let title = m.getString('title') ?? ''
+	if (title == '') {
+		title = t('meeting.untitled')
+	}
+	const key = stage == 'summary' ? 'meeting.notifySummary' : (stage == 'failed' ? 'meeting.notifyFailed' : 'meeting.notifyDelivered')
+	const text = tf(key, title)
+	if (state.foreground) {
+		uni.showToast({ title: text, icon: 'none', duration: 3500 })
+	} else {
+		notifyLocal(t('meeting.notifyTitle'), text)
+	}
+}
+
+/** 连上时补一次：App 关着时整理好的纪要，打开后也提醒（只提醒最近的一场，别一下弹一串） */
+function syncMeetings() {
+	const first = meetingSeen() == null
+	request('GET', '/api/v1/mobile/meetings', null).then((res) => {
+		if (!res.ok || res.data == null) {
+			return
+		}
+		const list = res.data as Array<any>
+		let alerted = false
+		list.forEach((item : any) => {
+			const m = item as UTSJSONObject
+			const before = (meetingSeen() ?? ({} as UTSJSONObject)).getString((m.getNumber('id') ?? 0).toString()) ?? ''
+			const stage = meetingStage(m)
+			const alert = !first && !alerted && stage != '' && stage != before
+			meetingNotice(m, alert)
+			if (alert) {
+				alerted = true
+			}
+		})
+		if (first) {
+			// 第一次：以前的会只记下不提醒；存个空表也算「记过了」
+			if (meetingSeen() == null) {
+				uni.setStorageSync(MEETING_SEEN_KEY, '{}')
+			}
+		}
+		meetingsChanged()
+	})
+}
 
 export function notifyLocal(title : string, content : string) {
 	uni.createPushMessage({

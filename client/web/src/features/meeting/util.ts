@@ -57,3 +57,59 @@ function sectionAfter(lines: string[], i: number) {
   }
   return rest
 }
+
+/** 导出用的几段文字（界面按当前语言给） */
+export interface ExportLabels {
+  /** 「2026-12-04 09:00 · 45:12」这样的一行 */
+  meta: string
+  summary: string
+  notes: string
+  attachments: string
+}
+
+/**
+ * 导出 Word / TXT 的正文（Markdown）：标题、时间，AI 纪要（员工改过的优先，和面板上看到的一致），再接笔记和附件名。
+ * 纪要里自己的标题往下降一级，放在「会议纪要」这一节下面；笔记是纯文字，按原样逐行放。
+ */
+export function exportMarkdown(title: string, summary: string, notes: string, attachments: string[], labels: ExportLabels): string {
+  const parts = [`# ${title}`, labels.meta]
+  const body = summary.trim()
+  if (body) {
+    parts.push(`## ${labels.summary}`, body.replace(/^(#{1,5})(\s)/gm, '#$1$2'))
+  }
+  const note = notes.trim()
+  if (note) {
+    // 笔记不是 Markdown：每行单独成段，开头的 # - 1. 之类不要被当成标题、列表
+    parts.push(`## ${labels.notes}`, note.split(/\r?\n/).map((l) => l.replace(/^(\s*)([#>*+-])/, '$1\\$2').replace(/^(\s*\d+)([.)])/, '$1\\$2')).join('  \n'))
+  }
+  if (attachments.length) {
+    parts.push(`## ${labels.attachments}`, attachments.map((a) => `- ${a}`).join('\n'))
+  }
+  return parts.join('\n\n') + '\n'
+}
+
+/** Markdown → 记事本里好读的纯文字：去掉 # ** ` 之类的标记，列表留「•」，表格留「|」分隔 */
+export function markdownToPlain(text: string): string {
+  return text
+    .split(/\r?\n/)
+    .filter((l) => !/^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/.test(l)) // 表格的分隔行
+    .map((l) =>
+      l
+        .replace(/^(#{1,6})\s+(.*)$/, (_m, h: string, s: string) => (h.length <= 2 ? `【${s}】` : s))
+        .replace(/^(\s*)[-*+]\s+\[( |x|X)\]\s+/, (_m, sp: string, c: string) => `${sp}${c === ' ' ? '☐' : '☑'} `)
+        .replace(/^(\s*)[-*+]\s+/, '$1• ')
+        .replace(/^\s*>\s?/, '')
+        .replace(/\*\*(.+?)\*\*|__(.+?)__/g, '$1$2')
+        .replace(/(^|[^*])\*(?!\s)(.+?)\*(?!\*)/g, '$1$2')
+        .replace(/~~(.+?)~~/g, '$1')
+        .replace(/`([^`]+)`/g, '$1')
+        .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+        .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1（$2）')
+        .replace(/\\([\\`*_{}[\]()#+\-.!>|])/g, '$1')
+        .replace(/ {2}$/, ''),
+    )
+    .filter((l) => !/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(l))
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}

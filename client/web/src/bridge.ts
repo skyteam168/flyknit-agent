@@ -256,7 +256,10 @@ class Bridge {
     this.call<MeetingReply<{ text: string }>>('meeting.translate', { id, index, target }, undefined, 60_000)
   meetingRetemplate = (id: string, template: string) =>
     this.call<MeetingReply<{ transcriptPath: string; chars: number; title: string; templateName: string }>>('meeting.retemplate', { id, template })
-  meetingUpdate = (id: string, fields: { title?: string; notes?: string; summary?: string }) =>
+  /** 导出纪要：Word 传界面按 markdown 拆好的块，TXT 传文字；保存位置由员工在「另存为」里选 */
+  meetingExport = (id: string, format: 'docx' | 'txt', content: { doc?: DocModel; text?: string }) =>
+    this.call<{ ok: boolean; cancelled: boolean; kind?: string; message: string; path: string }>('meeting.export', { id, format, ...content }, undefined, 120_000)
+  meetingUpdate = (id: string, fields: { title?: string; notes?: string; summary?: string; aiSummary?: string }) =>
     this.call<MeetingReply<{ title: string; notes: string; summary: string }>>('meeting.update', { id, ...fields })
   meetingAttach = (id: string, paths: string[]) =>
     this.call<MeetingReply<{ added: string[]; errors: string[]; message: string; attachments: MeetingAttachment[] }>>('meeting.attach', { id, paths }, undefined, 120_000)

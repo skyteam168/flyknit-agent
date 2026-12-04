@@ -1592,6 +1592,33 @@ export async function withdrawPending(item: PendingInput): Promise<string | null
   return null
 }
 
+/**
+ * 在后台开一个新对话并发出第一句，不切换员工正在看的对话、不动输入框里的草稿和附件。
+ * 给功能模块用（手机录音到了自动整理纪要等）：员工在侧栏里能看到这个任务在跑，点开能接着问。
+ * 返回新对话的 id；失败返回 null（调用方自己决定怎么提示）。
+ */
+export async function startConversationInBackground(mode: Mode, text: string, attachments: AttachmentRef[] = []): Promise<string | null> {
+  try {
+    const c = await bridge.createConversation(mode, null, null, draftMode.permission)
+    state.conversations.unshift(c)
+    const s = convState(c.id)
+    s.loaded = true
+    const messageId = newMessageId()
+    s.messages.push({ id: messageId, role: 'user', content: text, attachments, createdAt: new Date().toISOString() })
+    beginRun(s)
+    try {
+      await bridge.send(c.id, text, attachments.map(forHost), messageId)
+    } catch (e) {
+      s.busy = false
+      s.draft = null
+      s.notice = { kind: 'error', text: errorText(e) }
+    }
+    return c.id
+  } catch {
+    return null
+  }
+}
+
 function beginRun(s: ConversationState) {
   s.busy = true
   s.stopping = false

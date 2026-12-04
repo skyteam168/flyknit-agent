@@ -114,6 +114,29 @@
      → 后台用 chat 场景整理纪要（AiSummary）→ PUT summary 回传 → 手机列表「纪要已好」，点开看
 ```
 
+**员工端提醒、自动整理、导出**
+
+- 领到一场：宿主推 `meeting.imported {id, title, summarized}`。后台整理成功（`summarized`）只提示一句；
+  历史里点「查看纪要」开一个空对话挂上这场（`meeting.link`），面板显示 `aiSummary`，转写稿放进输入框附件，不再调模型重写。
+  后台没整理成（模型出错、网关不通）时界面自动在**后台**开一个纪要任务（`startConversationInBackground`，不切换员工正在看的对话），
+  答完把回答用 `meeting.update {aiSummary}` 记回这场并回传手机（员工改过的 `summary` 仍然优先）。
+- 纪要任务的会议面板自动显示（`App.vue` 的 `showRight` 认 `meetingOf(currentId)`，员工关掉后不再自动弹）。
+- 导出：`meeting.export {id, format: docx|txt, doc|text}`。正文由界面拼（`util.ts` `exportMarkdown`：标题、时间时长、AI 纪要、笔记、附件名；
+  TXT 再经 `markdownToPlain` 去掉格式符号），Word 用 `markdownToDocModel` + `DocxWriter`；文件名宿主按「标题 日期」拼，
+  保存位置由员工在另存为里选（宿主注入 `MeetingFeature.PickSaveFile`），不接受页面给的路径；TXT 带 BOM、换行 CRLF。
+
+**手机端提醒与一直绑定**
+
+- 上传完 / 上传失败用文字 toast；服务端每次状态变化推 `meeting.changed` 给**绑这台电脑的所有手机**。
+  手机按「电脑已收到 / 纪要已好 / 转写失败」每场每一步只提醒一次（`fk.meetingSeen` 记在本地），前台 `showToast`、后台系统通知；
+  连上时拉一次列表补提醒（只提醒最近一场；第一次装好时以前的会只记不提醒），录音纪要页收到推送立即刷新。
+- 手机令牌不过期，只有解绑（手机上、电脑上、后台删）才作废。App 收到 4401 先问一次 `/me`，服务端明确回 401 才清掉绑定回扫码页，
+  其它情况（网络断、服务器重启、刚换了令牌）继续 2～30 秒退避重连；电脑在不在线随 25 秒一次的 pong 更新。
+- 重扫不丢：App 第一次运行生成安装编号 `install_id`（解绑也不清），配对时报给服务端；同一台电脑上同一个 `install_id` 沿用原来那行 `mobile_devices`，
+  只换令牌（旧令牌作废、旧连接断开），录音纪要、办事绑定都在。录音纪要按**绑定的电脑**（`device_id`）列出和鉴权，换一部手机绑同一台电脑也看得到。
+- 员工端重新注册后合并重复设备行（`device_identity._merge_into`）时，手机、手机录音、钉钉 / 手机通道绑定、绑定码都搬到保留的那行
+  （这些表对设备级联删除，以前合并一次手机就被「解绑」，要重新扫码，录的会也没了）。
+
 - 场景 `asr_file`（后台「模型路由」→「录音文件转写」），不设备用模型。请求体按模型分：
   paraformer / fun-asr 是 `input.file_urls`（数组），`language_hints` 只给 paraformer-v2 / fun-asr；
   千问 `*-filetrans` 是 `input.file_url`（单个）+ `enable_itn`，自己认语种。
@@ -143,6 +166,9 @@
   分段校验和隔离（坏文件、缺段、格式不一致、别的手机 / 电脑、手机令牌冒充电脑）、额度共用与重试、上游失败重试、清理丢下的上传、
   文件转写的上游请求格式（假的百炼 HTTP：上传、提交参数、轮询、`results[]` 结果、按句排序、发言人）。
 - 员工端 `PhoneMeetingTests`：领取存盘与转写稿、发言人、回报与回传、下载断了不留、已存的只回报、整理失败、太短不整理、面板列表与编辑回传、电脑录的不回传。
+- 服务端 `test_rescanning_keeps_the_phone_and_its_meetings`（重扫沿用、旧令牌作废、换手机看得到、别的电脑不沿用）、
+  `test_device_identity.py::test_merging_keeps_the_bound_phone_and_its_meetings`（合并设备后手机不掉、会还在、通道绑定跟过来）；
+  员工端 `FeatureExportsSummaryAndNotesAsTxtOrWord`、`FeatureStoresAiSummaryFromTheSummaryTaskWithoutOverridingEdits`。
 - **需要真机验证**：手机 App 没在 HBuilderX 编译、没上真机（录音器 `duration`、锁屏 / 切后台是否停录、`uni.setKeepScreenOn`、`uploadFile` 大文件）；
   百炼文件转写用假上游测的，配好 `asr_file` 后请实际录一场确认（尤其越南语要选支持的模型）。
 

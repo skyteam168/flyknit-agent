@@ -82,6 +82,11 @@ public sealed class WebBridge : IHostEvents, IConfirmationHandler, IBatchConfirm
         // 分享图片：截界面上的长图、保存到哪、复制到剪贴板
         _host.Shares.CapturePage = _window.CapturePageAsync;
         _host.Shares.PickSaveImage = name => _window.PickSaveFile(name, "PNG 图片 (*.png)|*.png");
+        // 录音纪要导出 Word / TXT：保存到哪
+        if (_host.Meetings is { } meetings)
+        {
+            meetings.PickSaveFile = _window.PickSaveFile;
+        }
         _host.Shares.CopyImage = _window.CopyPng;
         _host.Scheduler.Changed += () => Post(new { type = "schedules.changed" });
         _host.Library.Changed += () => Post(new { type = "library.changed" });

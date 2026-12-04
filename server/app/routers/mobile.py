@@ -74,6 +74,8 @@ async def require_mobile(
 class PairIn(BaseModel):
     code: str = Field(min_length=4, max_length=16)
     name: str = Field(default="", max_length=100)
+    #: App 自己的安装编号（见 MobileDevice.install_id）；老版本不报
+    install_id: str = Field(default="", max_length=64)
     platform: str = Field(default="android", max_length=20)
     app_version: str = Field(default="", max_length=50)
 
@@ -125,7 +127,8 @@ async def pair(data: PairIn, request: Request, session: AsyncSession = Depends(g
     if hub.pair_blocked(source):
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "配对码输错次数太多，请 10 分钟后再试")
     token = "fkm_" + new_token()[3:]
-    result = await hub.pair(session, data.code, data.name, data.platform, data.app_version, hash_token(token))
+    result = await hub.pair(session, data.code, data.name, data.platform, data.app_version, hash_token(token),
+                            install_id=data.install_id)
     if result is None:
         hub.pair_failed(source)
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "配对码不对或已过期，请在电脑上重新生成二维码")

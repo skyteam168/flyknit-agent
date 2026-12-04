@@ -309,7 +309,7 @@ function onKey(e: KeyboardEvent) {
           </span>
           <template v-if="!selecting">
             <button type="button" class="row-btn" @click="openMeetingSummary(m)">
-              <Sparkles :size="14" /> {{ m.conversationId ? t('ui.meeting.openSummary') : t('ui.meeting.makeSummary') }}
+              <Sparkles :size="14" /> {{ m.conversationId || m.summarized ? t('ui.meeting.openSummary') : t('ui.meeting.makeSummary') }}
             </button>
             <button v-if="m.transcriptPath" type="button" class="icon-btn" :title="t('ui.meeting.openTranscript')" @click="bridge.openPath(m.transcriptPath!).catch(() => {})">
               <FileText :size="16" />

@@ -225,6 +225,22 @@ export function applyMe(me : UTSJSONObject) {
 	saveAuth()
 }
 
+const INSTALL_KEY = 'fk.install'
+
+/**
+ * 这部手机上 App 的安装编号：第一次用时随机生成，解绑也不清。
+ * 重新扫同一台电脑时报给服务端，服务端沿用原来那部手机的记录（录过的会、办事绑定都在），不会多出一部「新手机」。
+ */
+export function installId() : string {
+	const raw = uni.getStorageSync(INSTALL_KEY)
+	if (raw != null && typeof raw == 'string' && (raw as string).length >= 8) {
+		return raw as string
+	}
+	const id = newId() + Math.floor(Math.random() * 1000000000).toString(36)
+	uni.setStorageSync(INSTALL_KEY, id)
+	return id
+}
+
 export function clearAuth() {
 	state.server = ''
 	state.token = ''

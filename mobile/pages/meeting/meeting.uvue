@@ -87,7 +87,7 @@
 	import { layout, sidePadding } from '../../common/layout.uts'
 	import { request } from '../../common/api.uts'
 	import { i18n, t as _t, tf as _tf } from '../../common/i18n.uts'
-	import { elapsedMs, discardMeeting, pauseMeeting, rec, resumeMeeting, retryMeeting, startMeeting, stopMeeting } from '../../common/meeting.uts'
+	import { elapsedMs, discardMeeting, offMeetingsChanged, onMeetingsChanged, pauseMeeting, rec, resumeMeeting, retryMeeting, startMeeting, stopMeeting } from '../../common/meeting.uts'
 
 	function t(key : string) : string {
 		return _t(key)
@@ -325,10 +325,15 @@
 		uni.navigateBack({})
 	}
 
+	// 服务端推来状态变化（转好了、电脑收到了、纪要好了）：马上刷，不等 15 秒
+	const onChanged = () => { loadList() }
+
 	onShow(() => {
 		syncStatusBar()
 		loadStatus()
 		loadList()
+		offMeetingsChanged(onChanged)
+		onMeetingsChanged(onChanged)
 		clearInterval(ticker)
 		ticker = setInterval(() => { now.value = Date.now() }, 500)
 		// 转写、电脑整理要几分钟：页面开着时每 15 秒刷一次列表
@@ -339,11 +344,13 @@
 	onHide(() => {
 		clearInterval(ticker)
 		clearInterval(refresher)
+		offMeetingsChanged(onChanged)
 	})
 
 	onUnload(() => {
 		clearInterval(ticker)
 		clearInterval(refresher)
+		offMeetingsChanged(onChanged)
 	})
 </script>
 
