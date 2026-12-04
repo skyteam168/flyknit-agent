@@ -263,7 +263,12 @@ public class TeamTests
         var scheduler = new TeamScheduler(fake.Run, id => experts.GetValueOrDefault(id)) { Parallel = 3 };
         var team = TeamOf("mes", "qc");
         var run = scheduler.RunAsync("tr1", "c", Plan(("mes", Array.Empty<string>()), ("qc", Array.Empty<string>())), team, Settings(team), new TeamBoard(), Ctx(), CancellationToken.None);
-        await Task.Delay(100);
+        // 等 qc 真的开工了再停：固定等 100 毫秒在慢的 CI 机器上有时还没开工，StopMember 就返回 false
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (!fake.Started.Contains("qc") && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(10);
+        }
         Assert.True(scheduler.StopMember("qc"));
         var results = (await run).ToDictionary(r => r.Item.ExpertId);
         Assert.Equal(TeamMemberStatus.Done, results["mes"].Status);
