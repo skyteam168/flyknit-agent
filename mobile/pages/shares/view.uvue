@@ -7,7 +7,7 @@
 			<text class="title" :style="{ color: c.ink }">{{ t('share.readonly') }}</text>
 			<view class="back"></view>
 		</view>
-		<scroll-view direction="vertical" class="body">
+		<scroll-view direction="vertical" class="body" :style="{ paddingLeft: bodyPad, paddingRight: bodyPad }">
 			<text v-if="loading" class="empty" :style="{ color: c.inkFaint }">{{ t('share.loading') }}</text>
 			<text v-else-if="error != ''" class="empty" :style="{ color: c.red }">{{ error }}</text>
 			<view v-else>
@@ -35,6 +35,7 @@
 	// 只读查看一条分享（服务端 /api/v1/mobile/shares/{id}）。图片附件可以在手机上看，别的文件请在电脑上下载
 	import { computed, ref } from 'vue'
 	import { Palette, syncStatusBar, theme } from '../../common/theme.uts'
+	import { layout, sidePadding } from '../../common/layout.uts'
 	import { request } from '../../common/api.uts'
 	import { state } from '../../common/store.uts'
 	import { prefs } from '../../common/prefs.uts'
@@ -48,6 +49,8 @@
 	type ShareFileRow = { id : string, name : string, size : string, image : boolean }
 
 	const c = computed<Palette>(() : Palette => theme.c)
+	/** 平板 / 横屏时内容最宽 760 居中，不被横向拉长 */
+	const bodyPad = computed<string>(() : string => sidePadding(layout.width, 16).toString() + 'px')
 	const topInset = uni.getWindowInfo().statusBarHeight.toString() + 'px'
 	const fontSize = computed(() : string => prefs.fontSize)
 	const shareId = ref('')

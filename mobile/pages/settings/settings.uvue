@@ -7,7 +7,7 @@
 			<text class="title" :style="{ color: c.ink }">{{ t('settings.title') }}</text>
 			<view class="back"></view>
 		</view>
-		<scroll-view direction="vertical" class="body">
+		<scroll-view direction="vertical" class="body" :style="{ paddingLeft: bodyPad, paddingRight: bodyPad }">
 			<text class="section" :style="{ color: c.inkFaint }">{{ t('settings.sectionDevice') }}</text>
 			<view class="card" :style="{ backgroundColor: c.cloth }">
 				<view class="row">
@@ -111,6 +111,7 @@
 <script setup lang="uts">
 	import { computed } from 'vue'
 	import { setThemeMode, Palette, syncStatusBar, theme } from '../../common/theme.uts'
+	import { layout, sidePadding } from '../../common/layout.uts'
 	import { clearAuth, state } from '../../common/store.uts'
 	import { request } from '../../common/api.uts'
 	import { disconnect, notifyLocal } from '../../common/socket.uts'
@@ -130,6 +131,8 @@
 	type ThemeItem = { id : string, label : string }
 
 	const c = computed<Palette>(() : Palette => theme.c)
+	/** 平板 / 横屏时内容最宽 760 居中，不被横向拉长 */
+	const bodyPad = computed<string>(() : string => sidePadding(layout.width, 16).toString() + 'px')
 	const topInset = uni.getWindowInfo().statusBarHeight.toString() + 'px'
 	const machineName = computed(() : string => state.machineName)
 	const userName = computed(() : string => state.userName)

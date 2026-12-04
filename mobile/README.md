@@ -56,8 +56,19 @@ mobile/
 
 接口在 `server/app/routers/mobile.py`：`POST /api/v1/mobile/pair`、`GET /api/v1/mobile/me`、`POST/GET /api/v1/mobile/tasks`、`GET/POST /api/v1/mobile/approvals`、`WS /api/v1/mobile/ws`。
 
+## 平板与横竖屏
+
+有的部门把 App 装在平板上用，所以界面跟着屏幕转（`pages.json` 里 `globalStyle.pageOrientation: "auto"`）。
+
+- 窗口尺寸放在 `common/layout.uts` 的 `layout` 里，`App.uvue` 启动时开始监听窗口变化（转屏、平板分屏），页面按它算宽度，不在启动时量一次写死。
+- 内容最宽 760px：屏幕更宽时两边留白、内容居中，不会被横向拉长；手机上和以前一样。
+- 窗口宽度 ≥ 900px（一般是平板横屏）时，聊天页的会话列表固定在左边；左上角菜单按钮改成收起 / 展开它，侧滑手势不用。
+- 聊天气泡最宽按当前内容区宽度算（82%），转屏后跟着变。
+- 扫码页、流程图全屏页本来就铺满屏幕，没改。
+
 ## 已验证 / 未验证
 
 - 服务端接口、WebSocket 协议（聊天流、办事进度、审批）有自动化测试（`server/tests/test_mobile.py`）。
 - `common/markdown.uts` 和二维码解析的逻辑，按 TypeScript 在 Node 里跑过用例。
+- 平板 / 横屏适配同样没上真机，要在手机和平板上各转一次屏确认（尤其 `uni.onWindowResize` 在 App 端是否触发）。
 - **App 本身还没有在 HBuilderX 里编译、也没有上真机**（开发环境里没有 HBuilderX）。首次编译如果报 UTS 类型错误，多半是个别 API 的参数类型写法，按提示改即可。

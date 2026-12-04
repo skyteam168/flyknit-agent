@@ -7,7 +7,7 @@
 			<text class="title" :style="{ color: c.ink }">{{ t('share.title') }}</text>
 			<view class="back"></view>
 		</view>
-		<scroll-view direction="vertical" class="body">
+		<scroll-view direction="vertical" class="body" :style="{ paddingLeft: bodyPad, paddingRight: bodyPad }">
 			<text class="hint" :style="{ color: c.inkFaint }">{{ t('share.hint') }}</text>
 			<text v-if="loading" class="empty" :style="{ color: c.inkFaint }">{{ t('share.loading') }}</text>
 			<text v-else-if="error != ''" class="empty" :style="{ color: c.red }">{{ error }}</text>
@@ -24,6 +24,7 @@
 	// 同事分享给我的对话（服务端 /api/v1/mobile/shares，docs/conversation-share.md）。手机上只能看，不能分享、不能管理
 	import { computed, ref } from 'vue'
 	import { Palette, syncStatusBar, theme } from '../../common/theme.uts'
+	import { layout, sidePadding } from '../../common/layout.uts'
 	import { request } from '../../common/api.uts'
 	import { t as _t, tf as _tf } from '../../common/i18n.uts'
 
@@ -35,6 +36,8 @@
 	type ShareRow = { id : string, title : string, meta : string }
 
 	const c = computed<Palette>(() : Palette => theme.c)
+	/** 平板 / 横屏时内容最宽 760 居中，不被横向拉长 */
+	const bodyPad = computed<string>(() : string => sidePadding(layout.width, 16).toString() + 'px')
 	const topInset = uni.getWindowInfo().statusBarHeight.toString() + 'px'
 	const items = ref<Array<ShareRow>>([])
 	const loading = ref(true)

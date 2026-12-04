@@ -32,7 +32,8 @@
 	"globalStyle": {
 		"navigationBarTextStyle": "black",
 		"navigationBarBackgroundColor": "#ffffff",
-		"backgroundColor": "#ffffff"
+		"backgroundColor": "#ffffff",
+		"pageOrientation": "auto"
 	},
 	"easycom": {
 		"autoscan": true,

@@ -3,6 +3,7 @@
 	import { applySystemTheme } from './common/theme.uts'
 	import { connect, disconnect, syncApprovals } from './common/socket.uts'
 	import { loadPrefs, refreshModels } from './common/prefs.uts'
+	import { measureLayout, startLayout } from './common/layout.uts'
 
 	export default {
 		onLaunch() {
@@ -10,6 +11,7 @@
 			loadConversations()
 			loadPrefs()
 			applySystemTheme()
+			startLayout()
 			if (state.token != '') {
 				connect()
 				void refreshModels()
@@ -18,6 +20,8 @@
 		onShow() {
 			// 回到前台：在后台被系统掐断的连接重新连上，错过的进度按任务列表补齐
 			state.foreground = true
+			// 在后台时转过屏的话，回来量一次
+			measureLayout()
 			if (state.token != '') {
 				connect()
 				// 连接看着还在、其实已经断了时 connect 什么都不做：确认请求直接按接口补齐
