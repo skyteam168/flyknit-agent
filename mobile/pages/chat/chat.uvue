@@ -33,7 +33,8 @@
 		</view>
 
 		<!-- 主区域：打开会话列表时整体右移 -->
-		<view class="main" :style="{ backgroundColor: c.loom, paddingTop: px(statusBar), transform: 'translateX(' + px(openX) + ')', transitionDuration: dragging ? '0ms' : '220ms' }">
+		<!-- 平板横屏（够宽）时会话列表固定在左边，主区域让出它的宽度，不再整体右移 -->
+		<view class="main" :style="{ backgroundColor: c.loom, paddingTop: px(statusBar), marginLeft: docked ? px(drawerWidth) : '0px', transform: 'translateX(' + px(docked ? 0 : openX) + ')', transitionDuration: dragging ? '0ms' : '220ms' }">
 			<view class="topbar">
 				<view class="top-row">
 					<!-- touchend 不要加 .stop，否则 H5 合成 click 会被掐掉 -->
@@ -52,13 +53,13 @@
 			</view>
 
 			<!-- 模式切换：有消息后隐藏但不销毁，避免蒸汽模式首条发送时拆掉顶栏结构导致列表卡死 -->
-			<view v-if="canSwitchMode" class="seg" :style="{ backgroundColor: c.chip }">
+			<view v-if="canSwitchMode" class="seg" :style="{ backgroundColor: c.chip, marginLeft: px(sidePad), marginRight: px(sidePad) }">
 				<view v-for="m in MODES" :key="m.id" class="seg-item" :style="m.id == mode ? { backgroundColor: c.cloth } : {}" @click="setMode(m.id)">
 					<text class="seg-text" :style="{ color: m.id == mode ? c.ink : c.inkSoft, fontWeight: m.id == mode ? 'bold' : 'normal' }">{{ m.label }}</text>
 				</view>
 			</view>
 			<scroll-view v-if="mode == 'translate'" direction="horizontal" class="langs">
-				<view class="langs-row">
+				<view class="langs-row" :style="{ paddingLeft: px(sidePad), paddingRight: px(sidePad) }">
 					<text class="langs-label" :style="{ color: c.inkFaint }">{{ t('chat.translateTo') }}</text>
 					<view v-for="l in LANGS" :key="l.id" class="lang" :style="{ backgroundColor: l.id == target ? c.indigoWash : c.chip }" @click="setTarget(l.id)">
 						<text class="lang-text" :style="{ color: l.id == target ? c.indigo : c.inkSoft }">{{ l.label }}</text>
@@ -66,7 +67,7 @@
 				</view>
 			</scroll-view>
 
-			<scroll-view ref="listRef" direction="vertical" class="list" :show-scrollbar="false">
+			<scroll-view ref="listRef" direction="vertical" class="list" :show-scrollbar="false" :style="{ paddingLeft: px(sidePad), paddingRight: px(sidePad) }">
 				<!-- 空状态：与消息列表互斥，避免蒸汽模式同屏两套结构抢更新 -->
 				<view v-if="messages.length == 0" class="empty">
 					<image class="empty-logo" src="/static/logo.png" mode="aspectFit"></image>
@@ -87,7 +88,7 @@
 					<!-- 员工 -->
 					<view v-if="m.role == 'user'" class="row-user">
 						<text v-if="m.tag != null && m.tag != ''" class="user-tag" :style="{ color: c.indigo }">{{ m.tag }}</text>
-						<view v-if="(m.images ?? []).length > 0" class="user-imgs">
+						<view v-if="(m.images ?? []).length > 0" class="user-imgs" :style="{ maxWidth: px(bubbleMax) }">
 							<image
 								v-for="(src, ii) in (m.images ?? [])"
 								:key="ii"
@@ -97,7 +98,7 @@
 								@click="previewMsgImage(m, ii)"
 							></image>
 						</view>
-						<view v-if="m.content != ''" class="bubble" :style="{ backgroundColor: c.chip }" @longpress="copyText(m.content)">
+						<view v-if="m.content != ''" class="bubble" :style="{ backgroundColor: c.chip, maxWidth: px(bubbleMax) }" @longpress="copyText(m.content)">
 							<text class="bubble-text" :style="{ color: c.ink, fontSize: chatFont, lineHeight: chatLine }" :selectable="true">{{ m.content }}</text>
 						</view>
 					</view>
@@ -194,7 +195,7 @@
 			</scroll-view>
 
 			<!-- 输入框 -->
-			<view class="composer" :style="{ paddingBottom: composerPadBottom }">
+			<view class="composer" :style="{ paddingBottom: composerPadBottom, paddingLeft: px(sidePad - 4), paddingRight: px(sidePad - 4) }">
 				<!-- 回答还没完又发的话：排着，回答完按顺序发；发出去之前能撤回、拿回输入框改 -->
 				<view v-for="q in queuedHere" :key="q.id" class="queued" :style="{ backgroundColor: c.sunk, borderColor: c.lineStrong }">
 					<text class="queued-tag" :style="{ color: c.inkSoft }">{{ t('chat.queue') }}</text>
@@ -266,7 +267,7 @@
 				</view>
 			</view>
 			<!-- 半透明遮罩：点按或左滑关闭 -->
-			<view v-if="openX > 0" class="mask" :style="{ backgroundColor: c.mask, opacity: openX / drawerWidth * 0.45 }" @click="closeDrawer"></view>
+			<view v-if="openX > 0 && !docked" class="mask" :style="{ backgroundColor: c.mask, opacity: openX / drawerWidth * 0.45 }" @click="closeDrawer"></view>
 		</view>
 
 		<!-- 电脑上执行到需要确认的操作。key 绑 approvalMountKey：蒸汽模式必须整层重建，computed 对象不够 -->
@@ -301,6 +302,7 @@
 	import { ModelInfo, bodyFontPx, bodyLinePx, modelLabel, prefs, refreshModels, setDeepThinking, setModelId, setWebSearch } from '../../common/prefs.uts'
 	import { PickedImage, pickFromAlbum, takePhoto, transcribeFile, voiceUnsupported } from '../../common/media.uts'
 	import { i18n, t as _t, tf as _tf } from '../../common/i18n.uts'
+	import { layout, sidePadding } from '../../common/layout.uts'
 	import FkIcon from '../../components/fk-icon/fk-icon.uvue'
 
 	// 模板里不能直接调用 import 的函数（UTS→Kotlin 报 invoke），用本地包装
@@ -334,7 +336,18 @@
 	const win = uni.getWindowInfo()
 	const statusBar = win.statusBarHeight
 	const bottomInset = win.safeAreaInsets.bottom
-	const drawerWidth = Math.min(win.windowWidth * 0.82, 320)
+	/** 会话列表宽度：跟着窗口算（转屏后会变），最宽 320 */
+	const drawerWidth = computed<number>(() : number => Math.min(layout.width * 0.82, 320))
+	/** 员工在平板横屏时点菜单按钮收起了左侧会话列表 */
+	const sideCollapsed = ref(false)
+	/** 会话列表固定在左边（平板横屏、够宽） */
+	const docked = computed<boolean>(() : boolean => layout.wide && !sideCollapsed.value)
+	/** 主区域宽度 */
+	const mainWidth = computed<number>(() : number => layout.width - (docked.value ? drawerWidth.value : 0))
+	/** 消息、输入框左右留白：手机上 16，宽屏时内容最宽 760 居中 */
+	const sidePad = computed<number>(() : number => sidePadding(mainWidth.value, 16))
+	/** 气泡最宽：内容区的 82%（App 端 max-width 不支持百分比，按像素算） */
+	const bubbleMax = computed<number>(() : number => (mainWidth.value - sidePad.value * 2) * 0.82)
 	/** App 键盘高度：配合 adjust-position=false，只垫输入区、不整页上推 */
 	const keyboardHeight = ref(0)
 	const composerPadBottom = computed(() : string => {
@@ -1291,8 +1304,14 @@
 		uni.hideKeyboard()
 		dragging.value = false
 		gesture = 'none'
-		const wasClosed = openX.value < drawerWidth
-		openX.value = drawerWidth
+		// 宽屏：菜单按钮用来收起 / 展开固定在左边的会话列表
+		if (layout.wide) {
+			sideCollapsed.value = !sideCollapsed.value
+			openX.value = 0
+			return
+		}
+		const wasClosed = openX.value < drawerWidth.value
+		openX.value = drawerWidth.value
 		if (wasClosed) {
 			hapticOpen()
 		}
@@ -1353,7 +1372,9 @@
 	}
 
 	function onTouchStart(e : UniTouchEvent) {
-		if (approvalVisible.value || e.touches.length == 0) {
+		// 会话列表固定在左边时不用滑动手势
+		if (approvalVisible.value || e.touches.length == 0 || docked.value) {
+			gesture = 'none'
 			return
 		}
 		const t = e.touches[0]
@@ -1387,10 +1408,10 @@
 			dragging.value = true
 			uni.hideKeyboard()
 		}
-		const next = Math.max(0, Math.min(drawerWidth, startOpen + dx))
+		const next = Math.max(0, Math.min(drawerWidth.value, startOpen + dx))
 		openX.value = next
 		// 拖过一半时轻震一下，接近 DeepSeek 打开反馈
-		if (!didHaptic && next > drawerWidth * 0.55) {
+		if (!didHaptic && next > drawerWidth.value * 0.55) {
 			didHaptic = true
 			hapticOpen()
 		}
@@ -1398,9 +1419,9 @@
 
 	function onTouchEnd(_ev : UniTouchEvent) {
 		if (gesture == 'drag') {
-			if (openX.value > drawerWidth / 2) {
+			if (openX.value > drawerWidth.value / 2) {
 				dragging.value = false
-				openX.value = drawerWidth
+				openX.value = drawerWidth.value
 				if (!didHaptic) {
 					hapticOpen()
 				}
@@ -1618,8 +1639,7 @@
 		flex-direction: row;
 		flex-wrap: wrap;
 		justify-content: flex-end;
-		/* App 端 max-width 不支持 %，用 rpx（750rpx=屏宽）≈ 82% */
-		max-width: 615rpx;
+		/* 最宽在模板里按窗口宽度算（bubbleMax），转屏后跟着变 */
 		margin-bottom: 6px;
 	}
 	.user-img {
@@ -1630,7 +1650,6 @@
 		margin-bottom: 6px;
 	}
 	.bubble {
-		max-width: 615rpx;
 		border-radius: 18px;
 		padding: 9px 14px;
 	}

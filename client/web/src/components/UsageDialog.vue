@@ -23,6 +23,16 @@ import {
   Trash2,
   Wrench,
   X,
+  Archive,
+  AudioLines,
+  Code2,
+  Eye,
+  Heading,
+  Image as ImageIcon,
+  ImagePlus,
+  Mic,
+  Search,
+  Volume2,
 } from '@lucide/vue'
 import { bridge } from '../bridge'
 import { errorText, fail, mcpToolLabel, state, toast } from '../store'
@@ -49,6 +59,16 @@ const sceneIcons: Record<string, unknown> = {
   schedule: CalendarClock,
   channel: Smartphone,
   instruction: Megaphone,
+  code: Code2,
+  background: Archive,
+  embedding: Search,
+  title: Heading,
+  vision: Eye,
+  asr: Mic,
+  asr_realtime: AudioLines,
+  tts: Volume2,
+  image: ImageIcon,
+  image_edit: ImagePlus,
 }
 const decisionIcons: Record<SecurityDecision, unknown> = {
   blocked: ShieldAlert,
@@ -205,7 +225,7 @@ const close = () => (state.usageOpen = false)
             <ul v-else class="scenes">
               <li v-for="s in usage.byScene" :key="s.scene">
                 <span class="ico"><component :is="sceneIcons[s.scene] ?? MessageSquare" :size="15" /></span>
-                <span class="name">{{ sceneName(s.scene) }}</span>
+                <span class="name" :title="sceneName(s.scene)">{{ sceneName(s.scene) }}</span>
                 <span class="bar"><i :style="{ width: `${Math.round((s.total / Math.max(1, usage.todayTokens)) * 100)}%` }" /></span>
                 <span class="num">{{ fmt.format(s.total) }}</span>
                 <span class="sub">{{ t('ui.usagePanel.requests', { n: s.requests }) }}</span>
@@ -488,8 +508,12 @@ h3 {
   color: var(--ink-faint);
 }
 .scenes .name {
+  /* 名称列定宽，长的省略（悬停看全名），进度条从同一条线开始，不会被文字压住 */
   flex: none;
-  width: 56px;
+  width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: var(--t-sm);
 }
 .scenes .bar {

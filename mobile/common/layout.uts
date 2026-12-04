@@ -1,0 +1,67 @@
+// 横竖屏 / 平板适配：当前窗口尺寸放在一个响应式对象里，转屏（或平板分屏改宽度）时自动更新，
+// 页面按它算宽度，不再在启动时量一次就写死。
+// 规则：
+// - 内容（消息、表单）最宽 CONTENT_MAX，屏幕更宽时两边留白居中，不会被横向拉长；
+// - 窗口宽度 ≥ DOCK_WIDTH（平板横屏）时，聊天页的会话列表固定在左边，不用再滑出来。
+
+import { reactive } from 'vue'
+
+export type ScreenLayout = {
+	width : number
+	height : number
+	landscape : boolean
+	/** 短边 ≥ 600：平板 */
+	tablet : boolean
+	/** 宽度够放左侧固定会话列表 */
+	wide : boolean
+}
+
+/** 消息、表单这些内容区的最大宽度 */
+export const CONTENT_MAX = 760
+/** 聊天页会话列表固定在左边的最小窗口宽度 */
+export const DOCK_WIDTH = 900
+
+export const layout = reactive({
+	width: 360,
+	height: 640,
+	landscape: false,
+	tablet: false,
+	wide: false
+} as ScreenLayout)
+
+function update(w : number, h : number) {
+	if (w <= 0 || h <= 0) {
+		return
+	}
+	layout.width = w
+	layout.height = h
+	layout.landscape = w > h
+	layout.tablet = Math.min(w, h) >= 600
+	layout.wide = w >= DOCK_WIDTH
+}
+
+/** 重新量一次窗口（转屏回调里、页面 onShow 时调用） */
+export function measureLayout() {
+	const info = uni.getWindowInfo()
+	update(info.windowWidth, info.windowHeight)
+}
+
+let listening = false
+
+/** App 启动时调用一次：先量一次，再监听窗口尺寸变化 */
+export function startLayout() {
+	measureLayout()
+	if (listening) {
+		return
+	}
+	listening = true
+	uni.onWindowResize((_res) => {
+		measureLayout()
+	})
+}
+
+/** 宽度为 total 的区域里，内容居中最宽 CONTENT_MAX 时每边该留多少（至少 min） */
+export function sidePadding(total : number, min : number) : number {
+	const extra = (total - CONTENT_MAX) / 2
+	return extra > min ? extra : min
+}

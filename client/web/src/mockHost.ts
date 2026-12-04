@@ -1965,6 +1965,9 @@ const mockMigrationHistory: Record<string, unknown>[] = []
             { scene: 'agent', prompt: 52100, completion: 6800, total: 58900, requests: 14 },
             { scene: 'chat', prompt: 14200, completion: 3900, total: 18100, requests: 9 },
             { scene: 'translate', prompt: 7600, completion: 1820, total: 9420, requests: 21 },
+            { scene: 'background', prompt: 13200, completion: 1761, total: 14961, requests: 2 },
+            { scene: 'embedding', prompt: 62906, completion: 0, total: 62906, requests: 60 },
+            { scene: 'asr_realtime', prompt: 4100, completion: 0, total: 4100, requests: 1 },
           ],
           byDay: [
             { day: '2026-09-29', tokens: 42000 }, { day: '2026-09-30', tokens: 128000 },
