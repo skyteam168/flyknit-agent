@@ -275,6 +275,9 @@ h1 {
 }
 .modes {
   display: inline-flex;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
   gap: 4px;
   padding: 4px;
   border-radius: 999px;
@@ -289,6 +292,9 @@ h1 {
   border-radius: 999px;
   color: var(--ink-soft);
   font-weight: 500;
+  /* 窄窗口（对话浮窗 420px）里文字不能被挤成一字一行 */
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .modes button:hover {
   color: var(--ink);
@@ -423,6 +429,17 @@ h1 {
   }
   .modes button {
     padding: 0 14px 0 6px;
+  }
+}
+/* 对话浮窗这么窄时去掉图标圆点，五个模式一行放得下 */
+@media (max-width: 520px) {
+  .modes button {
+    gap: 0;
+    height: 36px;
+    padding: 0 12px;
+  }
+  .modes .dot {
+    display: none;
   }
 }
 </style>

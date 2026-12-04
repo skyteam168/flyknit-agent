@@ -2522,7 +2522,8 @@ const mockMigrationHistory: Record<string, unknown>[] = []
       // 朗读：?tts=1 时模拟服务端配了朗读模型（返回静音音频）
       // 语音对话（features/voice）：模拟听到一句话（有 ?voiceoff 时当没开）
       case 'voice.status':
-        return { enabled: !new URLSearchParams(location.search).has('voiceoff'), configured: true, leftSeconds: 3600, mic: true, prefs: voicePrefsView() }
+        // ?voicenomic：没找到麦克风（浮层打开后显示原因）
+        return { enabled: !new URLSearchParams(location.search).has('voiceoff'), configured: true, leftSeconds: 3600, mic: !new URLSearchParams(location.search).has('voicenomic'), prefs: voicePrefsView() }
       case 'voice.prefs':
         voicePrefs.wake = !!p.wake
         voicePrefs.bargeIn = !!p.bargeIn
