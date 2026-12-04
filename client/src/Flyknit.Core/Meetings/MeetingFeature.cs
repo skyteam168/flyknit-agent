@@ -11,6 +11,7 @@ public sealed record MeetingServerStatus(bool Enabled, bool Configured, int Dail
 /// - meeting.status：服务端开没开、配没配、今天还剩多少分钟；这台电脑有没有麦克风、能不能录系统声音；正在录的状态
 /// - meeting.start / pause / resume / stop / sources / notes：录音控制
 /// - meeting.list / meeting.link：历史记录；结束后界面自动开的纪要任务记回这条记录
+/// - meeting.delete / meeting.group：历史里删掉几场、归到员工自己起的分组
 /// - meeting.update / attach / detach：会议面板编辑模式改标题、笔记、纪要，加删附件（附件复制到这场的文件夹）
 ///
 /// 推给界面的事件：meeting.state（整体状态）、meeting.segment（一句定稿）、meeting.partial（这句还在说）、
@@ -54,7 +55,7 @@ public sealed class MeetingFeature : IBridgeModule, IAsyncDisposable
     {
         "meeting.status", "meeting.start", "meeting.pause", "meeting.resume", "meeting.stop", "meeting.sources",
         "meeting.notes", "meeting.list", "meeting.link", "meeting.get", "meeting.translate", "meeting.retemplate", "meeting.reminder",
-        "meeting.update", "meeting.attach", "meeting.detach", "meeting.import",
+        "meeting.update", "meeting.attach", "meeting.detach", "meeting.import", "meeting.delete", "meeting.group",
     };
 
     /// <summary>手机录音纪要（宿主在服务端支持时设置）；null = 不领手机录的会</summary>
@@ -189,7 +190,8 @@ public sealed class MeetingFeature : IBridgeModule, IAsyncDisposable
                 };
             }
             case "meeting.list":
-                return _store.List().Select(r => new
+                // 全部列出（界面按时间 / 分组折叠、搜索）；一场一个小 JSON，几百场也很快
+                return _store.List(MaxHistory).Select(r => new
                 {
                     id = r.Id,
                     title = r.Title,
@@ -201,7 +203,54 @@ public sealed class MeetingFeature : IBridgeModule, IAsyncDisposable
                     transcriptPath = File.Exists(_store.TranscriptPath(r.Id)) ? _store.TranscriptPath(r.Id) : null,
                     phone = r.PhoneId is null ? null : r.PhoneName,
                     summarized = r.Summary.Length > 0 || r.AiSummary.Length > 0,
+                    group = r.Group,
+                    template = r.Template,
                 }).ToList();
+            case "meeting.delete":
+            {
+                // 员工在历史里删：录音、转写稿、笔记附件一起删；正在录的那场不能删。纪要任务（对话）不动，员工可以在任务列表里另删
+                var ids = args.StrList("ids").Distinct().ToList();
+                if (ids.Count == 0)
+                {
+                    throw new MeetingException("没有选要删的录音纪要", "bad_request");
+                }
+                if (ids.Any(IsLive))
+                {
+                    throw new MeetingException("这场还在录，结束后再删", "busy");
+                }
+                var deleted = 0;
+                foreach (var id in ids)
+                {
+                    if (_store.Load(id) is null)
+                    {
+                        continue;
+                    }
+                    _store.Delete(id);
+                    deleted++;
+                }
+                return new { ok = true, deleted };
+            }
+            case "meeting.group":
+            {
+                // 归到一个分组（空 = 移出分组）。分组只是记录上的一个名字，没有单独的分组表：没人用的分组自然消失
+                var ids = args.StrList("ids").Distinct().ToList();
+                var group = string.Join(' ', args.Str("group").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+                if (group.Length > MaxGroup)
+                {
+                    group = group[..MaxGroup];
+                }
+                var changed = 0;
+                foreach (var id in ids)
+                {
+                    if (Find(id) is null)
+                    {
+                        continue;
+                    }
+                    Change(id, r => r.Group = group);
+                    changed++;
+                }
+                return new { ok = true, changed, group };
+            }
             case "meeting.link":
             {
                 var record = _store.Load(args.Str("id")) ?? throw new MeetingException("找不到这条录音纪要", "not_found");
@@ -330,6 +379,8 @@ public sealed class MeetingFeature : IBridgeModule, IAsyncDisposable
     }
 
     private const int MaxTitle = 100;
+    private const int MaxGroup = 30;
+    private const int MaxHistory = 2000;
 
     /// <summary>改一场的记录：正在录的改会话里的（会话负责存盘），其余读盘、改完存回去</summary>
     private MeetingRecord Change(string id, Action<MeetingRecord> change)

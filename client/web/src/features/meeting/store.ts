@@ -19,14 +19,14 @@ export const TEMPLATES = ['general', 'production', 'quality', 'customer', 'train
 /** 实时翻译能选的语言（和 Core/Agent/Languages.TranslateTargets 的代码一致） */
 export const TRANSLATE_TARGETS = ['zh-CN', 'vi', 'en', 'ja', 'ko', 'th', 'id', 'km'] as const
 
-function readPref(key: string, fallback: string) {
+export function readPref(key: string, fallback: string) {
   try {
     return localStorage.getItem(key) ?? fallback
   } catch {
     return fallback
   }
 }
-function writePref(key: string, value: string) {
+export function writePref(key: string, value: string) {
   try {
     localStorage.setItem(key, value)
   } catch {
@@ -98,6 +98,45 @@ export async function loadMeetingStatus() {
 
 export async function loadMeetingHistory() {
   meeting.history = await bridge.meetingList().catch(() => [])
+}
+
+/** 历史里删掉几场（录音、转写稿、附件一起删；纪要任务不动） */
+export async function deleteMeetings(ids: string[]) {
+  if (!ids.length) return false
+  const r = await bridge.meetingDelete(ids).catch((e) => ({ ok: false as const, kind: 'error', message: String(e) }))
+  if (!r.ok) {
+    fail(r)
+    return false
+  }
+  if (meeting.detail && ids.includes(meeting.detail.id)) meeting.detail = null
+  meeting.history = meeting.history.filter((m) => !ids.includes(m.id))
+  toast(i18n.global.t('ui.meeting.deleted', { n: r.deleted }))
+  return true
+}
+
+/** 归到一个分组（空 = 移出分组） */
+export async function groupMeetings(ids: string[], group: string) {
+  if (!ids.length) return false
+  const r = await bridge.meetingGroup(ids, group).catch((e) => ({ ok: false as const, kind: 'error', message: String(e) }))
+  if (!r.ok) {
+    fail(r)
+    return false
+  }
+  for (const m of meeting.history) if (ids.includes(m.id)) m.group = r.group
+  return true
+}
+
+/** 改标题（历史里的「重命名」） */
+export async function renameMeeting(id: string, title: string) {
+  const r = await bridge.meetingUpdate(id, { title }).catch((e) => ({ ok: false as const, kind: 'error', message: String(e) }))
+  if (!r.ok) {
+    fail(r)
+    return false
+  }
+  const m = meeting.history.find((x) => x.id === id)
+  if (m) m.title = r.title
+  if (meeting.detail?.id === id) meeting.detail.title = r.title
+  return true
 }
 
 export function openMeeting() {

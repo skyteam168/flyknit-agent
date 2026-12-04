@@ -314,6 +314,49 @@ public sealed class MeetingTests : IDisposable
         Assert.False(status.GetProperty("supported").GetBoolean());
     }
 
+    [Fact]
+    public async Task FeatureGroupsAndDeletesHistoryButNotTheLiveMeeting()
+    {
+        var store = new MeetingStore(_dir);
+        var a = store.Create(DateTimeOffset.Now.AddHours(-2), "zh-CN", true, false);
+        var b = store.Create(DateTimeOffset.Now.AddHours(-1), "zh-CN", true, false);
+        File.WriteAllText(store.TranscriptPath(a.Id), "转写");
+        var feature = new MeetingFeature(store, () => new FakeSource(), () => null, () => new FakeAsr(),
+            _ => Task.FromResult<MeetingServerStatus?>(new MeetingServerStatus(true, true, 240, 14400)), _ => { });
+
+        // 分组：多余空白收成一个、太长截断；空 = 移出分组
+        var g = Json(await feature.HandleAsync("meeting.group", Args(new { ids = new[] { a.Id, b.Id, "20200101-000000-abcdef" }, group = "  生产   例会 " }), CancellationToken.None));
+        Assert.Equal(2, g.GetProperty("changed").GetInt32());
+        Assert.Equal("生产 例会", store.Load(a.Id)!.Group);
+        await feature.HandleAsync("meeting.group", Args(new { ids = new[] { b.Id }, group = new string('组', 50) }), CancellationToken.None);
+        Assert.Equal(30, store.Load(b.Id)!.Group.Length);
+        await feature.HandleAsync("meeting.group", Args(new { ids = new[] { b.Id }, group = "" }), CancellationToken.None);
+        Assert.Equal("", store.Load(b.Id)!.Group);
+        var list = Json(await feature.HandleAsync("meeting.list", Args(new { }), CancellationToken.None));
+        Assert.Equal("生产 例会", list.EnumerateArray().Single(x => x.GetProperty("id").GetString() == a.Id).GetProperty("group").GetString());
+        Assert.Equal("general", list[0].GetProperty("template").GetString());
+
+        // 正在录的那场不能删，也不会顺带删掉别的
+        var start = Json(await feature.HandleAsync("meeting.start", Args(new { language = "zh-CN", mic = true, system = false }), CancellationToken.None));
+        Assert.True(start.GetProperty("ok").GetBoolean(), start.ToString());
+        var liveId = start.GetProperty("state").GetProperty("id").GetString()!;
+        var busy = Json(await feature.HandleAsync("meeting.delete", Args(new { ids = new[] { a.Id, liveId } }), CancellationToken.None));
+        Assert.Equal("busy", busy.GetProperty("kind").GetString());
+        Assert.NotNull(store.Load(a.Id));
+        // 正在录的也能归组（记在会话里）
+        var live = Json(await feature.HandleAsync("meeting.group", Args(new { ids = new[] { liveId }, group = "周会" }), CancellationToken.None));
+        Assert.Equal(1, live.GetProperty("changed").GetInt32());
+        await feature.HandleAsync("meeting.stop", Args(new { notes = "" }), CancellationToken.None);
+
+        var del = Json(await feature.HandleAsync("meeting.delete", Args(new { ids = new[] { a.Id, a.Id, "20200101-000000-abcdef" } }), CancellationToken.None));
+        Assert.Equal(1, del.GetProperty("deleted").GetInt32());
+        Assert.Null(store.Load(a.Id));
+        Assert.False(Directory.Exists(store.DirOf(a.Id)));
+        Assert.NotNull(store.Load(b.Id));
+        var none = Json(await feature.HandleAsync("meeting.delete", Args(new { ids = Array.Empty<string>() }), CancellationToken.None));
+        Assert.Equal("bad_request", none.GetProperty("kind").GetString());
+    }
+
     // ---------- 第二期：说话人、模板、翻译、开会提醒 ----------
 
     [Fact]

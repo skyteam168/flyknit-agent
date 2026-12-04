@@ -56,6 +56,9 @@ export interface MeetingSummary {
   phone?: string | null
   /** 已经有纪要（员工改过的，或手机录音领回来后后台整理的） */
   summarized?: boolean
+  /** 员工自己起的分组名；空 = 未分组 */
+  group?: string
+  template?: string
 }
 
 /** 一场录音纪要的全部内容（右侧「会议」面板用） */

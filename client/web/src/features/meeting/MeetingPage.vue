@@ -16,13 +16,10 @@ import {
   Check,
   Clock3,
   GraduationCap,
-  History,
   Info,
   ShieldCheck,
   UserRound,
   UsersRound,
-  FileText,
-  FolderOpen,
   Languages,
   Loader2,
   Mic,
@@ -30,13 +27,11 @@ import {
   Pause,
   Play,
   Settings2,
-  Smartphone,
-  Sparkles,
   Square,
   TriangleAlert,
 } from '@lucide/vue'
-import { bridge } from '../../bridge'
 import { state } from '../../store'
+import MeetingHistory from './MeetingHistory.vue'
 import { speakerClass, speakerKey } from './util'
 import type { MeetingSegment } from './types'
 import {
@@ -46,7 +41,6 @@ import {
   loadMeetingHistory,
   loadMeetingStatus,
   meeting,
-  openMeetingSummary,
   pauseMeeting,
   resumeMeeting,
   saveNotes,
@@ -126,11 +120,6 @@ function clock(ms: number) {
   const sec = s % 60
   const pad = (n: number) => String(n).padStart(2, '0')
   return h ? `${h}:${pad(m)}:${pad(sec)}` : `${pad(m)}:${pad(sec)}`
-}
-
-function when(iso: string) {
-  const d = new Date(iso)
-  return d.toLocaleString(String(locale.value), { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 }
 
 /** 音量条：5 根，按音量高低起伏（0 时是静止的短条） */
@@ -403,29 +392,7 @@ onMounted(() => {
         </div>
       </section>
 
-      <section class="history">
-        <h3><History :size="16" /> {{ t('ui.meeting.history') }}</h3>
-        <p v-if="!meeting.history.length" class="empty-line">{{ t('ui.meeting.historyEmpty') }}</p>
-        <article v-for="m in meeting.history" :key="m.id" class="row">
-          <span class="row-ico"><AudioLines :size="17" /></span>
-          <span class="row-text">
-            <strong>{{ m.title || when(m.startedAt) }}</strong>
-            <small>
-              <span v-if="m.phone != null" class="phone-tag" :title="m.phone || ''"><Smartphone :size="12" /> {{ t('ui.meeting.fromPhone') }}</span>
-              {{ when(m.startedAt) }} · {{ clock(m.durationMs) }} · {{ t('ui.meeting.chars', { n: m.chars }) }}
-            </small>
-          </span>
-          <button type="button" class="row-btn" @click="openMeetingSummary(m)">
-            <Sparkles :size="14" /> {{ m.conversationId ? t('ui.meeting.openSummary') : t('ui.meeting.makeSummary') }}
-          </button>
-          <button v-if="m.transcriptPath" type="button" class="icon-btn" :title="t('ui.meeting.openTranscript')" @click="bridge.openPath(m.transcriptPath!).catch(() => {})">
-            <FileText :size="16" />
-          </button>
-          <button v-if="m.audioPath" type="button" class="icon-btn" :title="t('ui.meeting.openAudio')" @click="bridge.openPath(m.audioPath!).catch(() => {})">
-            <FolderOpen :size="16" />
-          </button>
-        </article>
-      </section>
+      <MeetingHistory />
     </div>
   </div>
 </template>
@@ -653,8 +620,8 @@ onMounted(() => {
   font-weight: 550;
 }
 .ctl.primary {
-  background: var(--indigo);
-  color: #fff;
+  background: var(--action);
+  color: var(--action-ink);
 }
 .ctl.icon {
   width: 34px;
@@ -788,7 +755,7 @@ onMounted(() => {
   font-size: var(--t-sm);
 }
 
-/* 大卡片：自带一套配色，浅色是淡紫蓝玻璃，深色是参照图的深夜蓝 */
+/* 大卡片：自带一套配色。浅色是淡紫蓝玻璃；深色跟客户端暗色主题走（中性灰底、选中用浅色胶囊、开关用 --indigo），不用鲜艳的紫色 */
 .hero {
   --hero-a1: #4f5df5;
   --hero-a2: #8b5cf6;
@@ -807,6 +774,15 @@ onMounted(() => {
   --hero-metal-2: #e4e7f5;
   --hero-mesh: rgb(255 255 255 / 0.45);
   --hero-shadow: 0 24px 60px -30px rgb(79 93 245 / 0.45);
+  /* 选中的胶囊、勾、标题前的小竖条、徽标 */
+  --hero-fill: var(--hero-grad);
+  --hero-fill-ink: #fff;
+  --hero-fill-glow: 0 8px 20px -10px var(--hero-a1);
+  --hero-switch: var(--hero-grad);
+  --hero-start: linear-gradient(100deg, #7c5cf6, #4f6df5 55%, #3b9cf6);
+  --hero-start-ink: #fff;
+  --hero-start-shadow: 0 14px 30px -12px rgb(79 93 245 / 0.75);
+  --hero-start-shadow-hover: 0 18px 36px -12px rgb(79 93 245 / 0.85);
   container-type: inline-size;
   position: relative;
   overflow: hidden;
@@ -817,23 +793,30 @@ onMounted(() => {
   color: var(--hero-ink);
 }
 :root[data-theme='dark'] .hero {
-  --hero-a1: #5b6cff;
-  --hero-a2: #9d7bff;
-  --hero-grad: linear-gradient(110deg, #4f5df5, #7c5cf6 60%, #a35cf6);
-  --hero-bg: radial-gradient(110% 90% at 0% 100%, rgb(91 108 255 / 0.22), transparent 55%),
-    radial-gradient(70% 60% at 100% 0%, rgb(157 123 255 / 0.12), transparent 60%), linear-gradient(160deg, #1b1e36, #15172b 60%, #1a1634);
-  --hero-panel: rgb(255 255 255 / 0.035);
-  --hero-panel-hover: rgb(255 255 255 / 0.07);
-  --hero-line: rgb(255 255 255 / 0.09);
-  --hero-line-strong: rgb(255 255 255 / 0.18);
-  --hero-ink: #eceefa;
-  --hero-soft: #b7bbd6;
-  --hero-faint: #8a8fae;
-  --hero-tile: rgb(255 255 255 / 0.06);
-  --hero-metal-1: #4a5175;
-  --hero-metal-2: #8f97c4;
-  --hero-mesh: rgb(10 12 30 / 0.55);
-  --hero-shadow: 0 30px 70px -30px rgb(0 0 0 / 0.7);
+  --hero-a1: #c9cad2;
+  --hero-a2: #8e8f9a;
+  --hero-grad: linear-gradient(110deg, #ececef, #d2d2d8);
+  --hero-bg: radial-gradient(110% 90% at 0% 100%, rgb(255 255 255 / 0.035), transparent 55%), linear-gradient(160deg, #1e1e23, var(--cloth) 60%);
+  --hero-panel: rgb(255 255 255 / 0.03);
+  --hero-panel-hover: rgb(255 255 255 / 0.06);
+  --hero-line: var(--line);
+  --hero-line-strong: var(--line-strong);
+  --hero-ink: var(--ink);
+  --hero-soft: var(--ink-soft);
+  --hero-faint: var(--ink-faint);
+  --hero-tile: rgb(255 255 255 / 0.05);
+  --hero-metal-1: #45454d;
+  --hero-metal-2: #8a8a94;
+  --hero-mesh: rgb(0 0 0 / 0.35);
+  --hero-shadow: var(--shadow-card);
+  --hero-fill: var(--action);
+  --hero-fill-ink: var(--action-ink);
+  --hero-fill-glow: none;
+  --hero-switch: var(--indigo);
+  --hero-start: var(--action);
+  --hero-start-ink: var(--action-ink);
+  --hero-start-shadow: 0 8px 22px -12px rgb(0 0 0 / 0.8);
+  --hero-start-shadow-hover: 0 12px 26px -12px rgb(0 0 0 / 0.9);
 }
 .hero-head {
   display: flex;
@@ -849,9 +832,9 @@ onMounted(() => {
   width: 54px;
   height: 54px;
   border-radius: 16px;
-  background: var(--hero-grad);
-  color: #fff;
-  box-shadow: 0 10px 24px -10px var(--hero-a1);
+  background: var(--hero-fill);
+  color: var(--hero-fill-ink);
+  box-shadow: var(--hero-fill-glow);
 }
 .hero-head h2 {
   margin: 0;
@@ -915,7 +898,7 @@ onMounted(() => {
   width: 3px;
   height: 15px;
   border-radius: 2px;
-  background: var(--hero-grad);
+  background: var(--hero-fill);
 }
 .pills {
   display: flex;
@@ -951,11 +934,9 @@ onMounted(() => {
 }
 .pill.on {
   border-color: transparent;
-  background: var(--hero-grad);
-  color: #fff;
-  box-shadow:
-    0 8px 20px -10px var(--hero-a1),
-    inset 0 1px 0 rgb(255 255 255 / 0.25);
+  background: var(--hero-fill);
+  color: var(--hero-fill-ink);
+  box-shadow: var(--hero-fill-glow);
 }
 .modes {
   display: grid;
@@ -988,6 +969,11 @@ onMounted(() => {
   box-shadow:
     0 0 0 1px var(--hero-a1),
     0 12px 30px -18px var(--hero-a1);
+}
+/* 暗色：选中只提亮边框和底，不要外发光（和客户端其它选中卡片一致） */
+:root[data-theme='dark'] .mode.on {
+  border-color: var(--ink-faint);
+  box-shadow: none;
 }
 .mode:disabled {
   opacity: 0.5;
@@ -1032,11 +1018,11 @@ onMounted(() => {
   height: 22px;
   border: 1.5px solid var(--hero-line-strong);
   border-radius: 50%;
-  color: #fff;
+  color: var(--hero-fill-ink);
 }
 .mode.on .mode-tick {
   border-color: transparent;
-  background: var(--hero-grad);
+  background: var(--hero-fill);
 }
 .consent {
   display: flex;
@@ -1108,7 +1094,7 @@ onMounted(() => {
   box-shadow: 0 1px 3px rgb(0 0 0 / 0.25);
 }
 .tgl.big.on {
-  background: var(--hero-grad);
+  background: var(--hero-switch);
 }
 .tgl.big.on::after {
   transform: translateX(20px);
@@ -1154,14 +1140,12 @@ onMounted(() => {
   height: 54px;
   padding: 0 34px;
   border-radius: 999px;
-  background: linear-gradient(100deg, #7c5cf6, #4f6df5 55%, #3b9cf6);
-  color: #fff;
+  background: var(--hero-start);
+  color: var(--hero-start-ink);
   font-size: calc(17px * var(--font-scale, 1));
   font-weight: 650;
   letter-spacing: 0.04em;
-  box-shadow:
-    0 14px 30px -12px rgb(79 93 245 / 0.75),
-    inset 0 1px 0 rgb(255 255 255 / 0.25);
+  box-shadow: var(--hero-start-shadow);
   transition:
     transform 160ms,
     box-shadow 160ms,
@@ -1170,9 +1154,7 @@ onMounted(() => {
 .start-btn:hover:not(:disabled) {
   transform: translateY(-1px);
   filter: brightness(1.06);
-  box-shadow:
-    0 18px 36px -12px rgb(79 93 245 / 0.85),
-    inset 0 1px 0 rgb(255 255 255 / 0.25);
+  box-shadow: var(--hero-start-shadow-hover);
 }
 .start-btn:disabled {
   opacity: 0.45;
@@ -1193,89 +1175,6 @@ onMounted(() => {
   }
 }
 
-.history {
-  margin-top: 26px;
-}
-.history h3 {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  margin: 0 0 10px;
-  font-size: var(--t-md);
-  font-weight: 650;
-  color: var(--ink);
-}
-.history h3 svg {
-  color: var(--indigo);
-}
-.row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 14px;
-  margin-bottom: 8px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--cloth);
-  transition:
-    border-color 150ms,
-    box-shadow 150ms;
-}
-.row:hover {
-  border-color: color-mix(in srgb, var(--indigo) 35%, var(--line));
-  box-shadow: 0 8px 22px -16px color-mix(in srgb, var(--indigo) 60%, transparent);
-}
-.row-ico {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 38px;
-  height: 38px;
-  border-radius: 11px;
-  background: linear-gradient(135deg, color-mix(in srgb, #4f5df5 16%, transparent), color-mix(in srgb, #8b5cf6 16%, transparent));
-  color: var(--indigo);
-}
-.row-text {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-.row-text strong {
-  font-size: var(--t-sm);
-  font-weight: 600;
-}
-.row-text small {
-  font-size: var(--t-xs);
-  color: var(--ink-faint);
-}
-.phone-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  margin-right: 6px;
-  padding: 0 6px;
-  border-radius: 999px;
-  background: var(--indigo-wash, rgba(79, 70, 229, 0.1));
-  color: var(--indigo, #4f46e5);
-  font-weight: 600;
-}
-.row-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 30px;
-  padding: 0 12px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--indigo) 10%, transparent);
-  color: var(--indigo);
-  font-size: var(--t-xs);
-  font-weight: 600;
-}
-.row-btn:hover {
-  background: color-mix(in srgb, var(--indigo) 18%, transparent);
-}
 .spin {
   animation: spin 900ms linear infinite;
 }
