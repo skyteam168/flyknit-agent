@@ -172,8 +172,14 @@ async def test_post_tool_and_stop_are_notifications(client, device_headers, fake
     events = {b["event"]: b for b in fake.bodies("/log")}
     assert events["post_tool"]["result"] == {"ok": True, "summary": "已写入"}
     assert events["stop"]["stop"] == {"status": "succeeded", "summary": "整理完了"}
-    async with get_sessionmaker()() as s:
-        rows = (await s.scalars(select(HookCall))).all()
-        assert {r.event for r in rows} == {"post_tool", "stop"} and {r.decision for r in rows} == {"sent"}
+    # 记录是发完钩子后才写的：上游收到请求时这一行可能还没提交（PostgreSQL 上偶发），再等它落库
+    rows: list[HookCall] = []
+    for _ in range(100):
+        async with get_sessionmaker()() as s:
+            rows = list((await s.scalars(select(HookCall))).all())
+        if len(rows) >= 2:
+            break
+        await asyncio.sleep(0.02)
+    assert {r.event for r in rows} == {"post_tool", "stop"} and {r.decision for r in rows} == {"sent"}
     # pre_tool 的钩子不收 post_tool
     assert (await _check(client, device_headers))["decision"] == "allow"
