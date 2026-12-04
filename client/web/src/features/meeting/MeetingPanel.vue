@@ -1113,13 +1113,13 @@ function openAttachment(path: string | null) {
     transform: rotate(360deg);
   }
 }
-:global(:root[data-theme='dark']) .who.remote {
+:root[data-theme='dark'] .who.remote {
   color: #34d399;
 }
-:global(:root[data-theme='dark']) .who.n1 {
+:root[data-theme='dark'] .who.n1 {
   color: #fb923c;
 }
-:global(:root[data-theme='dark']) .who.n2 {
+:root[data-theme='dark'] .who.n2 {
   color: #a78bfa;
 }
 </style>
