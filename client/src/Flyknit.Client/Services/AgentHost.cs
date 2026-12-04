@@ -70,6 +70,11 @@ public sealed partial class AgentHost : IDisposable
 
     public bool MeetingReminderOn => _settings.MeetingReminder;
 
+    /// <summary>喊了唤醒词：App 把主窗口叫出来（界面收到 voice.wake 后打开语音对话）。可能在任意线程上触发。</summary>
+    public event Action? VoiceWakeRequested;
+
+    private Timer? _voiceWakeTimer;
+
     /// <summary>录音纪要的一句转写翻成 target：和划词翻译同一条路（翻译场景，服务端照常做数据保护）</summary>
     /// <summary>
     /// 手机录的会领回来后在后台出纪要：转写稿（开头就是整理要求）整段交给对话场景，和员工在电脑上点「整理纪要」同一句话。
@@ -300,6 +305,18 @@ public sealed partial class AgentHost : IDisposable
 
     public string UiLanguage => _settings.ResolveUiLanguage();
 
+    private async Task ReconcileVoiceWakeAsync()
+    {
+        try
+        {
+            await Voice.ReconcileWakeAsync();
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("唤醒词状态核对失败", ex);
+        }
+    }
+
     /// <summary>界面（WebBridge）准备好之后调用一次。</summary>
     public void AttachUi(IHostEvents events, IConfirmationHandler confirm)
     {
@@ -469,7 +486,33 @@ public sealed partial class AgentHost : IDisposable
             () => new Flyknit.Core.Meetings.ServerRealtimeTranscriber(ct => Server.ConnectRealtimeSpeechAsync(ct, "voice")),
             ct => Server.GetVoiceStatusAsync(ct),
             evt => Events?.Post(evt),
-            () => Meetings?.Recording == true ? "正在录音纪要，麦克风被占用" : null);
+            () => Meetings?.Recording == true ? "正在录音纪要，麦克风被占用" : null,
+            extras: new Flyknit.Core.Voice.VoiceExtras
+            {
+                // 第二期：说话打断要录扬声器的声音来分辨回声；唤醒词用 Windows 自带的离线识别（声音不出这台电脑）
+                Loopback = Audio.LoopbackAudioSource.TryCreate,
+                WakeSpotter = () => new Audio.WindowsWakeWordSpotter(),
+                WakeAllowed = () => Security.On(Flyknit.Core.Security.SecuritySettings.VoiceChat, fallback: false)
+                    && Security.On(Flyknit.Core.Security.SecuritySettings.VoiceWakeWord, fallback: false),
+                ConfirmAllowed = () => Security.On(Flyknit.Core.Security.SecuritySettings.VoiceConfirm, fallback: false),
+                // 语音确认：找界面上那张确认卡片对应的请求；回答和点按钮一样交回给等着的那一步
+                // 经 ResolveConfirm 交回：和系统通知上点按钮一样，界面上的卡片跟着更新
+                FindConfirm = id => Confirm is Bridge.WebBridge web && web.FindConfirm(id) is { Request: { } request } pending
+                    ? new Flyknit.Core.Voice.VoiceConfirmTarget(pending.ConversationId, request, choice => web.ResolveConfirm(id, choice))
+                    : null,
+                Audit = entry => _auditSink.Record(entry),
+                Prefs = () => new Flyknit.Core.Voice.VoicePrefs(_settings.VoiceWake, _settings.VoiceBargeIn),
+                SavePrefs = prefs =>
+                {
+                    _settings.VoiceWake = prefs.Wake;
+                    _settings.VoiceBargeIn = prefs.BargeIn;
+                    _settings.Save();
+                },
+                Language = () => UiLanguage,
+                OnWake = () => VoiceWakeRequested?.Invoke(),
+            });
+        // 唤醒词跟着安全中心开关、录音纪要状态走：隔几秒核对一次（没开时什么都不做）
+        _voiceWakeTimer = new Timer(_ => _ = ReconcileVoiceWakeAsync(), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(3));
         // 功能模块（docs/extension-architecture.md）：底座只认扩展点，团队、派遣专家、子代理都从这里接进来。
         // 注册顺序就是出场顺序；互斥由各扩展自己声明（团队出场时派遣专家、子代理不出场）
         Teams = new Flyknit.Core.Teams.TeamFeature(Security, Server, id => Experts.Get(id), () => Dispatcher, message => Log.Warn(message),
@@ -2013,9 +2056,10 @@ public sealed partial class AgentHost : IDisposable
         catch (Exception)
         {
         }
-        // 语音对话正在听：关掉麦克风和转写连接
+        // 语音对话正在听：关掉麦克风和转写连接、唤醒词
         try
         {
+            _voiceWakeTimer?.Dispose();
             Voice.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(3));
         }
         catch (Exception)

@@ -11,7 +11,7 @@ using Xunit;
 namespace Flyknit.Core.Tests;
 
 /// <summary>语音对话第一期（docs/voice-chat.md）：断句、开关、一句话的完整流程、运行扩展。</summary>
-public class VoiceTests
+public partial class VoiceTests
 {
     // ---------- 断句 ----------
 
@@ -133,10 +133,10 @@ public class VoiceTests
         public string? Busy;
         public readonly VoiceFeature Feature;
 
-        public Rig()
+        public Rig(VoiceExtras? extras = null)
         {
             Feature = new VoiceFeature(() => Mic, () => Asr, _ => Task.FromResult(Status),
-                e => { lock (Events) Events.Add(e); }, () => Busy, clock: () => Interlocked.Read(ref Now));
+                e => { lock (Events) Events.Add(e); }, () => Busy, clock: () => Interlocked.Read(ref Now), extras: extras);
         }
 
         public async Task<JsonElement> Call(string method, object? args = null)

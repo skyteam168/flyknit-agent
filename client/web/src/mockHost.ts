@@ -106,9 +106,45 @@ const mockMyCommands: { name: string; title: string; description: string; templa
 
 export function createMockHost(): HostTransport {
   let handler: (data: unknown) => void = () => {}
-  const emit = (event: HostEvent) => handler({ kind: 'event', event })
+  /** 语音确认（?voiceconfirm）要按 requestId 找到确认卡片，所以记下发出去的确认 */
+  const confirmCards = new Map<string, { conversationId: string; callId: string }>()
+  const emit = (event: HostEvent) => {
+    if (event.type === 'tool.confirm') confirmCards.set(event.requestId, { conversationId: event.conversationId, callId: event.callId })
+    handler({ kind: 'event', event })
+  }
   let voiceTurn = 0
   let voiceTimer = 0
+  let bargeTimer = 0
+  let bargedOnce = false
+  /** 模拟员工说了一句：音量起伏、边说边出字、停一下算说完 */
+  const hearVoice = (turn: number, said: string) => {
+    clearInterval(voiceTimer)
+    let i = 0
+    voiceTimer = window.setInterval(() => {
+      if (turn !== voiceTurn) return clearInterval(voiceTimer)
+      i++
+      emit({ type: 'voice.level', turn, level: i < 18 ? 0.2 + 0.5 * Math.abs(Math.sin(i / 2)) : 0.02 } as HostEvent)
+      if (i % 3 === 0 && i <= 18) emit({ type: 'voice.partial', turn, text: said.slice(0, Math.ceil((said.length * i) / 18)) } as HostEvent)
+      if (i === 26) {
+        clearInterval(voiceTimer)
+        emit({ type: 'voice.utterance', turn, text: said } as HostEvent)
+      }
+    }, 120)
+  }
+  /** 下一句模拟员工说的话（语音确认时说「确认」） */
+  let voiceNext = ''
+  const voicePrefs = { wake: false, bargeIn: true }
+  const voicePrefsView = () => {
+    const q = new URLSearchParams(location.search)
+    return {
+      ...voicePrefs,
+      wakeAllowed: q.has('voicewake'),
+      wakePhrase: '你好小飞',
+      wakeProblem: voicePrefs.wake && q.has('wakeproblem') ? '这台电脑没有装中文或英文的语音识别（Windows 设置 › 时间和语言 › 语音），唤醒词用不了' : '',
+      bargeInSupported: true,
+      confirmAllowed: q.has('voiceconfirm'),
+    }
+  }
 
   // ---------- MCP 连接器（模拟管理员上架的几家） ----------
   const mcpVendor = (id: string, name: string, description: string, extra: Partial<McpVendor> = {}): McpVendor => ({
@@ -2486,23 +2522,45 @@ const mockMigrationHistory: Record<string, unknown>[] = []
       // 朗读：?tts=1 时模拟服务端配了朗读模型（返回静音音频）
       // 语音对话（features/voice）：模拟听到一句话（有 ?voiceoff 时当没开）
       case 'voice.status':
-        return { enabled: !new URLSearchParams(location.search).has('voiceoff'), configured: true, leftSeconds: 3600, mic: true }
+        return { enabled: !new URLSearchParams(location.search).has('voiceoff'), configured: true, leftSeconds: 3600, mic: true, prefs: voicePrefsView() }
+      case 'voice.prefs':
+        voicePrefs.wake = !!p.wake
+        voicePrefs.bargeIn = !!p.bargeIn
+        return voicePrefsView()
+      case 'voice.confirmable': {
+        const ok = new URLSearchParams(location.search).has('voiceconfirm') && confirmCards.has(p.requestId)
+        if (ok) voiceNext = '确认'
+        return { voice: ok, reason: ok ? '' : 'disabled' }
+      }
+      case 'voice.confirm': {
+        const card = confirmCards.get(p.requestId)
+        if (!card || !confirmWaiters.has(p.requestId)) return { ok: false, answer: '', reason: 'gone' }
+        const text = String(p.text ?? '').replace(/[。.!！,，\s]/g, '')
+        const answer = /^(确认|确定|好的?|可以|yes|ok)$/i.test(text) ? 'yes' : /^(取消|不要?|算了|no|cancel)$/i.test(text) ? 'no' : 'none'
+        if (answer === 'none') return { ok: true, answer, reason: '' }
+        confirmWaiters.get(p.requestId)?.(answer === 'yes' ? 'allowOnce' : 'reject')
+        confirmWaiters.delete(p.requestId)
+        emit({ type: 'tool.confirmResolved', conversationId: card.conversationId, callId: card.callId, choice: answer === 'yes' ? 'allow' : 'reject' })
+        return { ok: true, answer, reason: '' }
+      }
+      case 'voice.monitor':
+        // ?bargein：AI 念了一会儿，模拟员工开口打断
+        clearTimeout(bargeTimer)
+        if (p.on && new URLSearchParams(location.search).has('bargein') && !bargedOnce) {
+          bargeTimer = window.setTimeout(() => {
+            bargedOnce = true
+            const turn = ++voiceTurn
+            emit({ type: 'voice.bargein', turn } as HostEvent)
+            hearVoice(turn, '等一下，先只整理九月的')
+          }, 500)
+        }
+        return { ok: true }
       case 'voice.listen': {
         const turn = ++voiceTurn
-        const lines = ['今天车间三号线的产量是多少', '帮我把这个结果发给班长', '谢谢，没有了']
-        const said = lines[(turn - 1) % lines.length]
-        clearInterval(voiceTimer)
-        let i = 0
-        voiceTimer = window.setInterval(() => {
-          if (turn !== voiceTurn) return clearInterval(voiceTimer)
-          i++
-          emit({ type: 'voice.level', turn, level: i < 18 ? 0.2 + 0.5 * Math.abs(Math.sin(i / 2)) : 0.02 } as HostEvent)
-          if (i % 3 === 0 && i <= 18) emit({ type: 'voice.partial', turn, text: said.slice(0, Math.ceil((said.length * i) / 18)) } as HostEvent)
-          if (i === 26) {
-            clearInterval(voiceTimer)
-            emit({ type: 'voice.utterance', turn, text: said } as HostEvent)
-          }
-        }, 120)
+        const lines = ['帮我把这些日报按月份整理好', '今天车间三号线的产量是多少', '谢谢，没有了']
+        const said = voiceNext || lines[(turn - 1) % lines.length]
+        voiceNext = ''
+        hearVoice(turn, said)
         return { ok: true, turn, kind: '', message: '' }
       }
       case 'voice.commit':
@@ -2867,6 +2925,13 @@ const mockMigrationHistory: Record<string, unknown>[] = []
         if (p.mode === 'interrupt') {
           list.unshift(item)
           stopped.add(p.conversationId)
+          // 和宿主停止任务一样：正在等的确认当拒绝
+          for (const [rid, card] of confirmCards) {
+            if (card.conversationId !== p.conversationId || !confirmWaiters.has(rid)) continue
+            confirmWaiters.get(rid)?.('reject')
+            confirmWaiters.delete(rid)
+            emit({ type: 'tool.confirmResolved', conversationId: card.conversationId, callId: card.callId, choice: 'reject' })
+          }
         } else list.push(item)
         inbox.set(p.conversationId, list)
         emitInbox(p.conversationId)

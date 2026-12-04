@@ -3,11 +3,12 @@
  * 语音对话浮层（docs/voice-chat.md）：中间是「星尘」——五百多颗光点组成的球，
  * 听的时候随员工的声音起伏，思考时转快、变紫，念回答时随朗读起伏。下面是字幕：员工说的、AI 念的、正在做的那一步。
  * 要员工点确认时收成右下角的小球，让出对话里的确认卡片。
+ * 第二期：能用嘴确认的那一步不收起，显示要做的事和「确认 / 取消」按钮；右上角齿轮里开关唤醒词、说话打断。
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { X, Minimize2 } from '@lucide/vue'
-import { closeVoice, currentStep, tapOrb, voice, type VoicePhase } from './store'
+import { X, Minimize2, Settings2 } from '@lucide/vue'
+import { closeVoice, confirmByButton, currentStep, setVoicePrefs, tapOrb, voice, type VoicePhase } from './store'
 
 const { t } = useI18n()
 
@@ -131,6 +132,12 @@ onBeforeUnmount(() => {
 
 function onKey(e: KeyboardEvent) {
   if (!voice.open || voice.collapsed) return
+  if (e.key === 'Escape' && settingsOpen.value) {
+    e.preventDefault()
+    e.stopPropagation()
+    settingsOpen.value = false
+    return
+  }
   if (e.key === 'Escape') {
     e.preventDefault()
     e.stopPropagation()
@@ -142,8 +149,21 @@ function onKey(e: KeyboardEvent) {
   }
 }
 
-const label = computed(() => t(`ui.voice.phase.${voice.phase}`))
+const label = computed(() => t(`ui.voice.phase.${voice.confirm ? 'confirm' : voice.phase}`))
+const settingsOpen = ref(false)
+const prefs = computed(() => voice.prefs)
+/** 齿轮里有东西可开才显示齿轮 */
+const hasSettings = computed(() => !!prefs.value && (prefs.value.wakeAllowed || prefs.value.bargeInSupported))
+function toggleWake() {
+  const p = prefs.value
+  if (p) void setVoicePrefs(!p.wake, p.bargeIn)
+}
+function toggleBargeIn() {
+  const p = prefs.value
+  if (p) void setVoicePrefs(p.wake, !p.bargeIn)
+}
 const hint = computed(() => {
+  if (voice.confirm) return t('ui.voice.hint.confirm')
   switch (voice.phase) {
     case 'listening':
       return t('ui.voice.hint.listening')
@@ -172,6 +192,28 @@ onMounted(() => nextTick(() => orbButton.value?.focus()))
     <div class="top">
       <span class="status" :class="voice.phase"><i />{{ label }}</span>
       <span class="sp" />
+      <div v-if="hasSettings" class="set-wrap">
+        <button type="button" class="icon" :class="{ on: settingsOpen }" :title="t('ui.voice.settings')" :aria-expanded="settingsOpen" @click="settingsOpen = !settingsOpen">
+          <Settings2 :size="18" />
+        </button>
+        <div v-if="settingsOpen && prefs" class="settings" role="group" :aria-label="t('ui.voice.settings')">
+          <label v-if="prefs.wakeAllowed" class="row">
+            <input type="checkbox" :checked="prefs.wake" @change="toggleWake()" />
+            <span>
+              <b>{{ t('ui.voice.wake') }}</b>
+              <small>{{ t('ui.voice.wakeHint', { phrase: prefs.wakePhrase }) }}</small>
+              <small v-if="prefs.wake && prefs.wakeProblem" class="warn">{{ prefs.wakeProblem }}</small>
+            </span>
+          </label>
+          <label v-if="prefs.bargeInSupported" class="row">
+            <input type="checkbox" :checked="prefs.bargeIn" @change="toggleBargeIn()" />
+            <span>
+              <b>{{ t('ui.voice.bargeIn') }}</b>
+              <small>{{ t('ui.voice.bargeInHint') }}</small>
+            </span>
+          </label>
+        </div>
+      </div>
       <button type="button" class="icon" :title="t('ui.voice.collapse')" @click="voice.collapsed = true"><Minimize2 :size="18" /></button>
       <button type="button" class="icon" :title="t('ui.voice.close')" @click="closeVoice()"><X :size="20" /></button>
     </div>
@@ -181,6 +223,14 @@ onMounted(() => nextTick(() => orbButton.value?.focus()))
     <div class="cap" aria-live="polite">
       <div class="u">{{ userLine }}</div>
       <div v-if="voice.error" class="err">{{ voice.error }}</div>
+      <div v-else-if="voice.confirm" class="ask">
+        <div class="what">{{ voice.confirm.summary }}</div>
+        <div class="say">{{ t('ui.voice.confirmSay') }}</div>
+        <div class="btns">
+          <button type="button" class="ok" @click="confirmByButton(true)">{{ t('ui.voice.confirmYes') }}</button>
+          <button type="button" class="no" @click="confirmByButton(false)">{{ t('ui.voice.confirmNo') }}</button>
+        </div>
+      </div>
       <div v-else class="a">{{ replyLine }}</div>
       <div v-if="currentStep && voice.phase === 'thinking'" class="step">{{ currentStep }}</div>
     </div>
@@ -231,9 +281,99 @@ onMounted(() => nextTick(() => orbButton.value?.focus()))
   color: #9fb0d6;
   cursor: pointer;
 }
-.icon:hover {
+.icon:hover,
+.icon.on {
   background: rgba(255, 255, 255, 0.08);
   color: #fff;
+}
+.set-wrap {
+  position: relative;
+}
+.settings {
+  position: absolute;
+  top: 40px;
+  right: 0;
+  z-index: 1;
+  width: min(300px, calc(100vw - 32px));
+  padding: 6px;
+  border: 1px solid #2a3654;
+  border-radius: 12px;
+  background: #0f1830;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+.settings .row {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 8px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.settings .row:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+.settings input {
+  margin-top: 3px;
+  accent-color: #38bdf8;
+}
+.settings span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.settings b {
+  font-weight: 600;
+  font-size: calc(13px * var(--font-scale, 1));
+}
+.settings small {
+  color: #8ea0c8;
+  font-size: calc(12px * var(--font-scale, 1));
+  line-height: 1.45;
+}
+.settings small.warn {
+  color: #fbbf24;
+}
+.cap .ask {
+  margin-top: 8px;
+}
+.cap .what {
+  display: inline-block;
+  max-width: 100%;
+  padding: 8px 14px;
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  border-radius: 10px;
+  color: #fde68a;
+  font-size: calc(16px * var(--font-scale, 1));
+  overflow-wrap: anywhere;
+}
+.cap .say {
+  margin-top: 8px;
+  color: #8ea0c8;
+  font-size: calc(13px * var(--font-scale, 1));
+}
+.cap .btns {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+.cap .btns button {
+  min-width: 96px;
+  padding: 8px 18px;
+  border: 1px solid #2a3654;
+  border-radius: 999px;
+  background: transparent;
+  color: #e6ecff;
+  font-size: calc(14px * var(--font-scale, 1));
+  cursor: pointer;
+}
+.cap .btns .ok {
+  border-color: transparent;
+  background: #f59e0b;
+  color: #1f1300;
+}
+.cap .btns button:hover {
+  filter: brightness(1.1);
 }
 .status {
   display: inline-flex;

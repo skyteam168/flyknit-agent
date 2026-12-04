@@ -114,6 +114,12 @@ public sealed class AppSettings
     /// <summary>开会提醒：发现腾讯会议、钉钉、Teams 等在用麦克风时，托盘提示要不要录音纪要。默认关。</summary>
     public bool MeetingReminder { get; set; }
 
+    /// <summary>语音对话：喊「你好小飞」唤醒（还要 IT 打开 voice_wake_word）。员工自己打开，默认关。</summary>
+    public bool VoiceWake { get; set; }
+
+    /// <summary>语音对话：AI 说话时开口就能打断。默认开。</summary>
+    public bool VoiceBargeIn { get; set; } = true;
+
     /// <summary>对话深度思考（翻译模式服务端会忽略）。默认关，避免空等很久。</summary>
     public bool DeepThinking { get; set; }
 

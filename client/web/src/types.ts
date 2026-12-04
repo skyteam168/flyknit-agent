@@ -1064,7 +1064,9 @@ export type HostEvent =
   | { type: 'voice.listening'; turn: number }
   | { type: 'voice.level'; turn: number; level: number }
   | { type: 'voice.partial'; turn: number; text: string }
-  | { type: 'voice.utterance'; turn: number; text: string }
+  | { type: 'voice.utterance'; turn: number; text: string; answer?: '' | 'yes' | 'no' | 'end' }
+  | { type: 'voice.wake'; phrase: string }
+  | { type: 'voice.bargein'; turn: number }
   | { type: 'voice.timeout'; turn: number }
   | { type: 'voice.error'; turn: number; kind: string; message: string }
   // 录音纪要（features/meeting）
