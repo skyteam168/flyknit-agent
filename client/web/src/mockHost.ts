@@ -2556,12 +2556,25 @@ const mockMigrationHistory: Record<string, unknown>[] = []
       case 'voice.monitor':
         // ?bargein：AI 念了一会儿，模拟员工开口打断
         clearTimeout(bargeTimer)
+        // ?bargefalse：像有人开口，其实是回声：先暂停，2 秒后宿主判定误打断，接着念
+        if (p.on && new URLSearchParams(location.search).has('bargefalse') && !bargedOnce) {
+          bargeTimer = window.setTimeout(() => {
+            bargedOnce = true
+            const turn = ++voiceTurn
+            emit({ type: 'voice.bargein', turn, candidate: true } as HostEvent)
+            window.setTimeout(() => emit({ type: 'voice.bargein.false', turn } as HostEvent), 2000)
+          }, 500)
+        }
         if (p.on && new URLSearchParams(location.search).has('bargein') && !bargedOnce) {
           bargeTimer = window.setTimeout(() => {
             bargedOnce = true
             const turn = ++voiceTurn
-            emit({ type: 'voice.bargein', turn } as HostEvent)
-            hearVoice(turn, '等一下，先只整理九月的')
+            // 先是疑似打断（AI 暂停），识别出员工的话才确认
+            emit({ type: 'voice.bargein', turn, candidate: true } as HostEvent)
+            window.setTimeout(() => {
+              emit({ type: 'voice.bargein.confirm', turn } as HostEvent)
+              hearVoice(turn, '等一下，先只整理九月的')
+            }, 400)
           }, 500)
         }
         return { ok: true }
@@ -2581,6 +2594,7 @@ const mockMigrationHistory: Record<string, unknown>[] = []
         }
         return { ok: true }
       case 'voice.session':
+      case 'voice.speech':
         return { ok: true }
       case 'meeting.status':
         return { supported: true, enabled: true, configured: true, dailyMinutes: 240, leftSeconds: 13200, mic: true, system: true, state: meetingLive, reminder: meetingReminder, templates: ['general', 'production', 'quality', 'customer', 'training', 'interview'] }

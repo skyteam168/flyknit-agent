@@ -482,7 +482,8 @@ public sealed partial class AgentHost : IDisposable
         Runtimes.LoadInstalled();
         // 语音对话：每句开一个麦克风、一条转写连接（purpose=voice，服务端按 voice_chat 开关放行）；正在录会时不开始
         Voice = new Flyknit.Core.Voice.VoiceFeature(
-            Audio.MicAudioSource.TryCreate,
+            // 语音对话的麦克风先用 Windows 自带的回声消除（减掉扬声器里 AI 念的声音），用不了再用普通麦克风
+            () => (Flyknit.Core.Meetings.IAudioSource?)Audio.AecMicAudioSource.TryCreate() ?? Audio.MicAudioSource.TryCreate(),
             () => new Flyknit.Core.Meetings.ServerRealtimeTranscriber(ct => Server.ConnectRealtimeSpeechAsync(ct, "voice")),
             ct => Server.GetVoiceStatusAsync(ct),
             evt => Events?.Post(evt),

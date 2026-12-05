@@ -249,6 +249,8 @@ class Bridge {
   voiceConfirm = (requestId: string, text: string) =>
     this.call<{ ok: boolean; answer: '' | 'yes' | 'no' | 'none'; reason: string }>('voice.confirm', { requestId, text })
   voiceMonitor = (on: boolean, language = '') => this.call<{ ok: boolean }>('voice.monitor', { on, language }, undefined, 20_000)
+  /** 告诉宿主念到哪了（语音控制层用来认回声、念的时候不收声）：say = 开始念这一句；quiet = 念完了、停了 */
+  voiceSpeech = (state: 'say' | 'quiet', text = '') => this.call<{ ok: boolean }>('voice.speech', { state, text })
   /** 录音纪要（features/meeting） */
   meetingStatus = () => this.call<MeetingStatus>('meeting.status', {}, undefined, 20_000)
   meetingStart = (language: string, mic: boolean, system: boolean, template = 'general') =>

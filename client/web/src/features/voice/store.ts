@@ -124,8 +124,7 @@ export async function openVoice() {
   }
   askedByVoice.clear()
   awaitingRun = false
-  bargeInOff = false
-  fromBargeIn = false
+  hold.on = false
   voice.conversationId = state.currentId
   // 先告诉宿主浮层开着（还没有对话也要说）：开着的时候唤醒词不听
   await bridge.voiceSession(voice.conversationId ?? '', true).catch(() => null)
@@ -228,16 +227,6 @@ function errorText(kind: string, message: string) {
 async function submit(text: string, answer = '') {
   const body = text.trim()
   if (voice.confirm) return void answerByVoice(body)
-  // 「打断」听到的其实是 AI 自己刚念的话（外放的回声）：不发出去，这次语音对话也不再用说话打断（点光球照样能打断）
-  if (fromBargeIn && isEcho(body, bargedReply)) {
-    fromBargeIn = false
-    bargeInOff = true
-    voice.partial = ''
-    voice.phase = 'thinking'
-    if (voice.conversationId && convState(voice.conversationId).busy) return
-    return void listen()
-  }
-  fromBargeIn = false
   if (answer === 'end') return void closeVoice()
   if (!body) return void listen()
   voice.heard = body
@@ -382,10 +371,15 @@ function enqueue(text: string) {
   if (voice.phase === 'thinking') voice.phase = 'speaking'
   const g = generation
   pending++
+  // 先告诉宿主要念什么：宿主拿它认回声，念的时候麦克风的声音不送去识别
+  void bridge.voiceSpeech('say', text).catch(() => null)
   void speaker.say(text, detectLang(text, lang())).then(() => {
     if (g !== generation) return
     pending--
-    if (pending === 0) flushDrained()
+    if (pending === 0) {
+      void bridge.voiceSpeech('quiet').catch(() => null)
+      flushDrained()
+    }
     maybeListenAgain()
   })
 }
@@ -398,8 +392,17 @@ function stopSpeaking() {
   generation++
   pending = 0
   speaking = false
+  hold.on = false
   speaker.stop()
+  void bridge.voiceSpeech('quiet').catch(() => null)
   flushDrained()
+}
+
+/** 不在念队列里的一句（「要你点确认」、确认的问话）：也告诉宿主，念完说一声 */
+async function sayLine(text: string) {
+  void bridge.voiceSpeech('say', text).catch(() => null)
+  await speaker.say(text, lang())
+  if (pending === 0) void bridge.voiceSpeech('quiet').catch(() => null)
 }
 
 /** 打断发出去以后，等新的一轮开始（旧的一轮先结束）；等不来（宿主已经接着发完了之类）就照常往下走 */
@@ -550,7 +553,7 @@ async function reachConfirm(c: ConfirmTarget | null) {
     voice.phase = 'confirm'
     // 说一句再收起，别一声不响就缩走
     const g = generation
-    await speaker.say(t('ui.voice.confirmOnScreen'), lang())
+    await sayLine(t('ui.voice.confirmOnScreen'))
     if (g === generation && voice.open && run.value?.waiting && !voice.confirm) voice.collapsed = true
   } finally {
     reaching = false
@@ -579,7 +582,7 @@ async function askConfirm(question: string) {
   voice.phase = 'confirm'
   voice.reply = question
   const g = generation
-  await speaker.say(question, lang())
+  await sayLine(question)
   if (g !== generation || voice.confirm?.requestId !== c.requestId || !voice.open) return
   await listen()
 }
@@ -634,28 +637,13 @@ function cancelListening() {
 // ---------- 说话打断：念的时候听员工有没有开口 ----------
 
 let monitoring = false
-/** 这一句是说话打断开始听的；打断时 AI 正在念的字（用来认出回声） */
-let fromBargeIn = false
-let bargedReply = ''
-/** 这次语音对话里认出过一次回声：不再用说话打断（关掉浮层重开就恢复） */
-let bargeInOff = false
-
-/** 听到的这句大部分字都在 AI 刚念的话里：是扬声器的回声，不是员工在说话 */
-export function isEcho(heard: string, spoken: string): boolean {
-  const norm = (x: string) => x.toLowerCase().replace(/[\s\p{P}\p{S}]/gu, '')
-  const h = norm(heard)
-  const s = norm(spoken)
-  if (h.length < 2 || !s) return false
-  if (s.includes(h)) return true
-  // 识别会有错字：按相邻两个字比，七成以上对得上就算
-  const pairs = new Set<string>()
-  for (let i = 0; i + 1 < s.length; i++) pairs.add(s.slice(i, i + 2))
-  let hit = 0
-  for (let i = 0; i + 1 < h.length; i++) if (pairs.has(h.slice(i, i + 2))) hit++
-  return hit / Math.max(1, h.length - 1) >= 0.7
-}
+/**
+ * 疑似打断：宿主听到像有人开口，AI 先停在这里（暂停，不扔掉）；宿主识别出员工真在说话（voice.bargein.confirm）才算打断，
+ * 识别出来是 AI 自己的回声、咳嗽（voice.bargein.false）就接着念（参照 LiveKit 的 resume_false_interruption）。
+ */
+const hold = reactive({ on: false })
 watch(
-  () => voice.open && voice.phase === 'speaking' && !voice.confirm && !bargeInOff && !!voice.prefs?.bargeIn && !!voice.prefs?.bargeInSupported,
+  () => voice.open && voice.phase === 'speaking' && !voice.confirm && !hold.on && !!voice.prefs?.bargeIn && !!voice.prefs?.bargeInSupported,
   (on) => {
     if (on === monitoring) return
     monitoring = on
@@ -663,16 +651,27 @@ watch(
   },
 )
 
-/** 宿主听到员工开口了：已经接着在听这一句（刚才那一下的声音也算进去） */
-function bargedIn(turn: number) {
+/** 宿主听到像有人开口：先暂停，等宿主判断 */
+function maybeBargedIn(turn: number) {
   monitoring = false // 宿主那边已经把监听换成了这一句
-  fromBargeIn = true
-  bargedReply = voice.reply
-  stopSpeaking()
+  hold.on = true
+  speaker.pause()
   voice.turn = turn
+}
+
+/** 宿主确认员工真在说话：别念了，听这一句 */
+function bargedIn() {
+  hold.on = false
+  stopSpeaking()
   voice.phase = 'listening'
   voice.partial = ''
   voice.error = ''
+}
+
+/** 误打断（回声、咳嗽）：从停下的地方接着念，接着听有没有人开口 */
+function resumeSpeaking() {
+  hold.on = false
+  speaker.resume()
 }
 
 // 念的时候给星尘一点起伏（播放器拿不到真实音量）
@@ -717,12 +716,28 @@ registerFeature({
       return
     }
     if (ev.type === 'voice.bargein') {
-      if (voice.open && voice.phase === 'speaking') bargedIn(Number(ev.turn ?? 0))
+      if (voice.open && voice.phase === 'speaking') maybeBargedIn(Number(ev.turn ?? 0))
       else void bridge.voiceCancel().catch(() => null)
       return
     }
     if (!voice.open || ev.turn !== voice.turn) return
     switch (ev.type) {
+      case 'voice.bargein.confirm':
+        if (hold.on) bargedIn()
+        break
+      case 'voice.bargein.false':
+        if (hold.on) resumeSpeaking()
+        break
+      case 'voice.echo':
+        // 听到的是 AI 自己刚念的话：宿主已经丢掉了，接着听
+        voice.partial = ''
+        if (voice.confirm) return void listen()
+        if (voice.conversationId && convState(voice.conversationId).busy) {
+          voice.phase = 'thinking'
+          break
+        }
+        void listen()
+        break
       case 'voice.level':
         if (voice.phase === 'listening') voice.level = Number(ev.level ?? 0)
         break
