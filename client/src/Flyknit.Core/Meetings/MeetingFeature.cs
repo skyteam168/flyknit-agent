@@ -569,8 +569,11 @@ public sealed class MeetingFeature : IBridgeModule, IAsyncDisposable
         return new { ok = true, text };
     }
 
-    /// <summary>正在录一场会（麦克风被录音纪要占着；语音对话这时不开始）。</summary>
-    public bool Recording => _session is not null;
+    /// <summary>
+    /// 正在录一场会（录着或暂停着，麦克风归录音纪要；语音对话这时不开始）。
+    /// 录完的那场 _session 还留着（面板要看结果），所以不能用「有没有 _session」判断，否则录过一次以后语音对话一直说麦克风被占用。
+    /// </summary>
+    public bool Recording => Active;
 
     public async ValueTask DisposeAsync()
     {

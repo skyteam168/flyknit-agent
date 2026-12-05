@@ -2438,6 +2438,14 @@ const zh = {
       },
     },
     voice: {
+      greet: {
+        morning: '早上好！',
+        noon: '中午好！',
+        afternoon: '下午好！',
+        evening: '晚上好！',
+        intro: '我是你的 AI 助手 FlyknitBuddy，你也可以叫我小飞。我可以陪你聊天、回答问题，也能帮你在电脑上办事，比如整理文件、写报告、查资料。要做重要操作前我会先问你。有什么需要，直接跟我说吧。',
+        again: '我是小飞，有什么可以帮你的？',
+      },
       ttsLocal: {
         notConfigured: '现在用的是电脑自带的声音：后台还没给「朗读」配语音模型，请联系 IT',
         noVoice: '现在用的是电脑自带的声音：后台的语音模型没有{lang}的音色，请联系 IT',
@@ -5332,6 +5340,14 @@ const vi: Messages = {
       },
     },
     voice: {
+      greet: {
+        morning: 'Chào buổi sáng! ',
+        noon: 'Chào buổi trưa! ',
+        afternoon: 'Chào buổi chiều! ',
+        evening: 'Chào buổi tối! ',
+        intro: 'Mình là FlyknitBuddy, trợ lý AI của bạn. Mình có thể trò chuyện, trả lời câu hỏi và giúp bạn làm việc trên máy tính, như sắp xếp tệp, viết báo cáo, tra cứu thông tin. Trước khi làm việc quan trọng mình sẽ hỏi bạn. Bạn cần gì cứ nói với mình nhé.',
+        again: 'Mình là FlyknitBuddy, mình có thể giúp gì cho bạn?',
+      },
       ttsLocal: {
         notConfigured: 'Đang dùng giọng có sẵn của máy tính: quản trị chưa cấu hình mô hình giọng nói cho "Đọc to", hãy liên hệ IT',
         noVoice: 'Đang dùng giọng có sẵn của máy tính: mô hình giọng nói chưa có giọng {lang}, hãy liên hệ IT',
@@ -8224,6 +8240,14 @@ const en: Messages = {
       },
     },
     voice: {
+      greet: {
+        morning: 'Good morning! ',
+        noon: 'Hi there! ',
+        afternoon: 'Good afternoon! ',
+        evening: 'Good evening! ',
+        intro: "I'm FlyknitBuddy, your AI assistant. I can chat, answer questions, and get things done on your computer, like organizing files, writing reports, or looking things up. I'll check with you before anything important. Just tell me what you need.",
+        again: "It's FlyknitBuddy. How can I help?",
+      },
       ttsLocal: {
         notConfigured: "Using this computer's built-in voice: no speech model is set up for Read aloud yet. Please contact IT",
         noVoice: "Using this computer's built-in voice: the speech model has no {lang} voice. Please contact IT",

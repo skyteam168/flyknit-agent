@@ -143,7 +143,30 @@ export async function openVoice() {
     overflowSaid = false
     return
   }
+  // 先打个招呼、说清自己能干什么，再开始听（念的时候麦克风不收声；员工直接开口也能打断）
+  await greet()
+  // 念的时候被员工打断了（已经在听），或者浮层关了：不再重新开始听
+  if (!voice.open || (voice.phase as VoicePhase) !== 'speaking') return
   await listen()
+}
+
+const GREETED_KEY = 'flyknit.voice.greeted'
+
+/** 开场白：这台电脑第一次用语音对话时完整自我介绍，以后只简单问个好（每次都长篇介绍会烦） */
+async function greet() {
+  let first = true
+  try {
+    first = localStorage.getItem(GREETED_KEY) !== '1'
+    localStorage.setItem(GREETED_KEY, '1')
+  } catch {
+    // 本机存储不可用：每次都当第一次
+  }
+  const h = new Date().getHours()
+  const hello = t(h < 11 ? 'ui.voice.greet.morning' : h < 13 ? 'ui.voice.greet.noon' : h < 18 ? 'ui.voice.greet.afternoon' : 'ui.voice.greet.evening')
+  const line = `${hello}${t(first ? 'ui.voice.greet.intro' : 'ui.voice.greet.again')}`
+  voice.phase = 'speaking'
+  voice.reply = line
+  await sayLine(line)
 }
 
 export async function closeVoice() {

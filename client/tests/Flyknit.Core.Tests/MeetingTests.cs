@@ -339,6 +339,7 @@ public sealed class MeetingTests : IDisposable
         // 正在录的那场不能删，也不会顺带删掉别的
         var start = Json(await feature.HandleAsync("meeting.start", Args(new { language = "zh-CN", mic = true, system = false }), CancellationToken.None));
         Assert.True(start.GetProperty("ok").GetBoolean(), start.ToString());
+        Assert.True(feature.Recording);   // 麦克风归录音纪要：语音对话不开始
         var liveId = start.GetProperty("state").GetProperty("id").GetString()!;
         var busy = Json(await feature.HandleAsync("meeting.delete", Args(new { ids = new[] { a.Id, liveId } }), CancellationToken.None));
         Assert.Equal("busy", busy.GetProperty("kind").GetString());
@@ -347,6 +348,9 @@ public sealed class MeetingTests : IDisposable
         var live = Json(await feature.HandleAsync("meeting.group", Args(new { ids = new[] { liveId }, group = "周会" }), CancellationToken.None));
         Assert.Equal(1, live.GetProperty("changed").GetInt32());
         await feature.HandleAsync("meeting.stop", Args(new { notes = "" }), CancellationToken.None);
+        // 录完了麦克风就放出来：语音对话不能再说「正在录音纪要，麦克风被占用」
+        Assert.False(feature.Recording);
+        Assert.False(feature.Active);
 
         var del = Json(await feature.HandleAsync("meeting.delete", Args(new { ids = new[] { a.Id, a.Id, "20200101-000000-abcdef" } }), CancellationToken.None));
         Assert.Equal(1, del.GetProperty("deleted").GetInt32());
