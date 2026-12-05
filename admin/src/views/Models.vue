@@ -129,6 +129,17 @@ async function testModel(m: ModelConfig) {
   testing.value = m.id
   try {
     const r = await api.testModel(m.id)
+    if (r.kind === 'tts') {
+      // 朗读模型：服务端按员工端的路子真的念了一句，放出来听听是不是想要的声音
+      if (r.ok) {
+        const langs = (r.languages ?? []).map((l) => ({ zh: '中文', en: '英文', vi: '越南语' } as Record<string, string>)[l] ?? l).join('、')
+        ElMessage.success({ message: `「${m.name}」能朗读，耗时 ${r.elapsed_ms} ms；有音色的语言：${langs}（其他语言员工端用电脑自带的声音）`, duration: 6000 })
+        if (r.audio) void new Audio(`data:${r.mime};base64,${r.audio}`).play().catch(() => null)
+      } else {
+        ElMessage.error({ message: `「${m.name}」不能朗读，员工端会用电脑自带的声音：${r.error}`, duration: 10000 })
+      }
+      return
+    }
     if (r.ok) ElMessage.success(`「${m.name}」连通正常，耗时 ${r.elapsed_ms} ms`)
     else ElMessage.error({ message: `「${m.name}」不通：${r.error ?? `HTTP ${r.status}`}`, duration: 6000 })
   } finally {

@@ -1,3 +1,4 @@
+import base64
 import logging
 """管理后台接口。所有请求需带 Authorization: Bearer <FLYKNIT_ADMIN_TOKEN>。"""
 
@@ -64,7 +65,7 @@ from ..schemas import (
     SmbOut,
     SyncResult,
 )
-from ..services import config_events, skill_market, department_store, device_identity, device_security, expert_registry, legal_store, security_settings, settings_store, skill_author, skill_library, usage_store
+from ..services import config_events, skill_market, department_store, device_identity, device_security, expert_registry, legal_store, security_settings, settings_store, skill_author, skill_library, tts, usage_store
 from ..services.model_router import NON_CHAT_MODEL, Target, build_body, headers_for
 
 log = logging.getLogger("flyknit.admin")
@@ -253,6 +254,8 @@ async def test_model(model_id: int, request: Request, session: AsyncSession = De
         thinking_param=m.thinking_param or "enable_thinking",
         reasoning_echo=m.reasoning_echo or "auto",
     )
+    if await _is_tts_model(session, m):
+        return await _test_tts(request, target)
     body = build_body({"messages": [{"role": "user", "content": "ping"}], "max_tokens": 8}, target)
     started = time.perf_counter()
     try:
@@ -263,6 +266,49 @@ async def test_model(model_id: int, request: Request, session: AsyncSession = De
     if resp.status_code >= 400:
         return {"ok": False, "status": resp.status_code, "error": resp.text[:500], "elapsed_ms": elapsed}
     return {"ok": True, "status": resp.status_code, "elapsed_ms": elapsed}
+
+
+_TTS_NAME = re.compile(r"tts|cosyvoice|sambert", re.IGNORECASE)
+
+
+async def _is_tts_model(session: AsyncSession, m: ModelConfig) -> bool:
+    """语音合成模型不能拿对话请求测（一定报错，或者通了也不代表能念）：配在「朗读」场景上的、名字像 TTS 的按朗读测。"""
+    r = await session.get(RouteRule, "tts")
+    if r is not None and m.id in (r.model_id, r.fallback_model_id):
+        return True
+    return bool(_TTS_NAME.search(m.model or ""))
+
+
+async def _test_tts(request: Request, target: Target) -> dict:
+    """真的合成一句话：和员工端朗读走同一段代码（音色、协议、额外参数都一样），能念才算通。"""
+    from .speech import tts_target_from
+
+    t = tts_target_from(target)
+    langs = [lang for lang in ("zh", "en", "vi") if t.voice_for(lang)]
+    if not langs:
+        return {
+            "ok": False,
+            "kind": "tts",
+            "error": '这个语音模型没有配音色，员工端会一直用电脑自带的声音。请在模型的「额外参数」里写 tts_voices，例如 {"tts_voices": {"zh": "音色名"}}',
+        }
+    lang = langs[0]
+    sample = {"zh": "你好，我是 FlyknitBuddy，这是朗读测试。", "en": "Hello, this is a FlyknitBuddy read-aloud test.", "vi": "Xin chào, đây là thử nghiệm đọc to."}[lang]
+    started = time.perf_counter()
+    try:
+        audio = await tts.synthesize(request.app.state.http, t, sample, lang)
+    except tts.TtsError as exc:
+        return {"ok": False, "kind": "tts", "error": exc.args[0], "languages": langs}
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "kind": "tts", "error": str(exc)[:300], "languages": langs}
+    elapsed = round((time.perf_counter() - started) * 1000)
+    return {
+        "ok": True,
+        "kind": "tts",
+        "elapsed_ms": elapsed,
+        "languages": langs,
+        "mime": audio.mime,
+        "audio": base64.b64encode(audio.data).decode(),
+    }
 
 
 # ---------- 场景路由 ----------

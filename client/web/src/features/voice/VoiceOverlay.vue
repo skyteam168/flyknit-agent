@@ -175,6 +175,14 @@ const hint = computed(() => {
       return t('ui.voice.hint.thinking')
   }
 })
+/** 念回答没用后台配的语音模型时说明原因（电脑自带的声音生硬，员工能拿这句去问 IT） */
+const ttsNote = computed(() => {
+  const src = voice.ttsLocal
+  if (!src) return ''
+  if (src.reason === 'notConfigured') return t('ui.voice.ttsLocal.notConfigured')
+  if (src.reason === 'noVoice') return t('ui.voice.ttsLocal.noVoice', { lang: t(`ui.readAloud.lang.${src.lang}`) })
+  return t('ui.voice.ttsLocal.failed', { message: src.message || '-' })
+})
 const userLine = computed(() => (voice.phase === 'listening' ? voice.partial : voice.heard))
 /** 字幕只留最后一段，太长了看不住 */
 const replyLine = computed(() => (voice.reply.length > 160 ? '…' + voice.reply.slice(-160) : voice.reply))
@@ -236,6 +244,7 @@ onMounted(() => nextTick(() => orbButton.value?.focus()))
       <div v-else class="a">{{ replyLine }}</div>
       <div v-if="currentStep && voice.phase === 'thinking'" class="step">{{ currentStep }}…</div>
     </div>
+    <div v-if="ttsNote" class="tts-note" :title="ttsNote">{{ ttsNote }}</div>
     <div class="foot">{{ hint }} · {{ t('ui.voice.escHint') }}</div>
   </div>
   <button v-else type="button" class="voice-mini" :class="voice.phase" :title="t(voice.phase === 'confirm' ? 'ui.voice.confirmHint' : 'ui.voice.expand')" @click="voice.collapsed = false">
@@ -290,6 +299,17 @@ onMounted(() => nextTick(() => orbButton.value?.focus()))
 }
 .set-wrap {
   position: relative;
+}
+.tts-note {
+  max-width: min(560px, 90vw);
+  margin: 0 auto;
+  padding: 0 16px;
+  font-size: calc(12px * var(--font-scale, 1));
+  color: #94a3b8;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .settings {
   position: absolute;

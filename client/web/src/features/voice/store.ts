@@ -17,7 +17,7 @@ import { bridge } from '../../bridge'
 import { i18n } from '../../i18n'
 import { answerConfirm, convState, draftMode, ensureConversation, interject, mcpToolLabel, regenerate, registerFeature, send, state } from '../../store'
 import type { HostEvent } from '../../types'
-import { createSpeaker, stopReading } from '../readaloud/store'
+import { createSpeaker, stopReading, type SpeakerSource } from '../readaloud/store'
 import { detectLang, toSpeakable, type SpeechLang } from '../readaloud/text'
 import { lastBoundary } from './sentences'
 import type { VoicePrefs } from './types'
@@ -53,6 +53,8 @@ export const voice = reactive({
   checking: false,
   /** 正在用嘴确认的那一步 */
   confirm: null as { requestId: string; callId: string; label: string; summary: string; tries: number } | null,
+  /** 念回答用的是电脑自带的声音（没配朗读模型、这种语言没音色、语音服务出错）：浮层底下说明原因 */
+  ttsLocal: null as SpeakerSource | null,
 })
 
 /** 问一次开没开（启动时、安全中心开关变了时）；老宿主、离线都当没开 */
@@ -68,7 +70,9 @@ export async function setVoicePrefs(wake: boolean, bargeIn: boolean) {
   if (prefs) voice.prefs = prefs
 }
 
-const speaker = createSpeaker()
+const speaker = createSpeaker((src) => {
+  voice.ttsLocal = src.local ? src : null
+})
 
 function lang(): SpeechLang {
   const l = String(i18n.global.locale.value)
@@ -87,6 +91,7 @@ export async function openVoice() {
   // 浮层先出来：问宿主、服务端可能要几秒，期间不能像没反应一样；用不了的原因也显示在浮层上（toast 一闪就没了）
   stopReading()
   speaker.reset()
+  voice.ttsLocal = null
   voice.open = true
   voice.collapsed = false
   voice.phase = 'idle'

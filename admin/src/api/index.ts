@@ -105,7 +105,7 @@ export const api = {
   updateModel: (id: number, body: Partial<Omit<ModelConfig, 'id'>>) => patch<ModelConfig>(`/models/${id}`, body),
   deleteModel: (id: number) => del(`/models/${id}`),
   testModel: (id: number) =>
-    post<{ ok: boolean; status?: number; error?: string; elapsed_ms?: number }>(`/models/${id}/test`),
+    post<{ ok: boolean; status?: number; error?: string; elapsed_ms?: number; kind?: string; languages?: string[]; mime?: string; audio?: string }>(`/models/${id}/test`),
   routes: () => get<RouteRule[]>('/routes'),
   setRoute: (scene: string, model_id: number | null, fallback_model_id: number | null) =>
     put<RouteRule>(`/routes/${scene}`, { model_id, fallback_model_id }),

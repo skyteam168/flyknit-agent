@@ -121,7 +121,11 @@ async def transcribe(
 
 async def build_tts_target(session: AsyncSession) -> tts.TtsTarget:
     """「朗读」场景（tts）配的模型。音色、language_type、语速等写在模型配置的 extra_body 里。"""
-    t = (await model_router.resolve(session, "tts"))[0]
+    return tts_target_from((await model_router.resolve(session, "tts"))[0])
+
+
+def tts_target_from(t) -> tts.TtsTarget:
+    """网关的模型目标 → 朗读目标（后台「测试」朗读模型也用这个，和员工端走的完全一样）。"""
     extra = t.extra_body or {}
 
     def table(key: str) -> dict[str, str]:
