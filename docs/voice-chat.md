@@ -32,11 +32,12 @@ AI 自己的声音怎么不被当成员工的话，见「回声与打断」。
 - `Flyknit.Core/Voice/VoiceFeature`：桥接模块 + 运行扩展。
   - 方法：`voice.status`、`voice.listen {language}`、`voice.commit`、`voice.cancel`、`voice.session {conversationId, active}`；
   - 事件（都带 `turn`）：`voice.listening`、`voice.level`、`voice.partial`、`voice.utterance`、`voice.timeout`、`voice.error`；
-  - 正在录音纪要时不开始（麦克风被占）；
+  - 正在录音纪要（录着或暂停着，`MeetingFeature.Recording` = `Active`）时不开始（麦克风被占）；录完的那场还留在面板上，不算占着；
   - 运行扩展 `voice`：只给浮层开着的那个对话、员工在场的那一轮加「口语、简短、不用表格代码」的提示词；**不加工具、不改权限、不改确认**。
     它在「对话」模式也出场（`IRunExtension.InChat`）：对话模式的一轮只收扩展的提示词和本轮参考资料，工具、模型、权限、上限都不要（不变量 4）。
 - 宿主：`Ctrl+Alt+V` 全局热键（`voice.toggle`，可在设置里改）→ `voice.hotkey`。
 - web `features/voice/`：
+  - **开场白**：浮层打开、能用以后先念一句再开始听（`greet()`，按时间说早上好 / 下午好……）：这台电脑第一次用（`localStorage` 的 `flyknit.voice.greeted`）完整自我介绍（能聊天、能办事、重要操作前会先问），以后只说「我是小飞，有什么可以帮你的？」。本地念，不发给 AI、不写进对话、不花额度；念的时候照样能开口打断；打开时对话正在跑就不念；
   - **默认对话模式**：语音浮层开出来的新任务是「对话」（没有工具，聊天时不会有确认打断）；已经在办的任务、
     选了专家 / 团队 / 长任务 / 计划 / 沙箱的、翻译，照原样。对话模式的提示词多一条：员工要动手做事时整个回答只写 `[[TASK]]`。
     界面看到这个记号不念、聊天里也不显示，这一轮结束后把**同一个对话**转成办事（`conversation.setMode`），说一句「好，我来动手办」，
