@@ -31,6 +31,12 @@ public sealed class BrowserWindow : Window, IBrowserDriver
     private static readonly TimeSpan NavigationTimeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan SettleDelay = TimeSpan.FromMilliseconds(600);
 
+    /// <summary>
+    /// 页面结构出来了（DOMContentLoaded）以后最多再等这么久整页加载完。内网系统常引用连不上的外网资源（字体、统计脚本），
+    /// 整页的 load 事件要等它们超时；页面其实早就能看能点了。
+    /// </summary>
+    private static readonly TimeSpan LoadGrace = TimeSpan.FromSeconds(3);
+
     private readonly WebView2 _web = new();
     private readonly TextBlock _action = new() { FontSize = 12.5, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBox _address = new()
@@ -56,6 +62,12 @@ public sealed class BrowserWindow : Window, IBrowserDriver
     };
     private readonly Border _status = new() { Padding = new Thickness(12, 6, 12, 6) };
     private TaskCompletionSource<bool>? _navigation;
+
+    /// <summary>当前这次跳转的页面结构出来了（DOMContentLoaded）</summary>
+    private TaskCompletionSource<bool>? _domReady;
+
+    /// <summary>上面两个等的是哪一次跳转（WebView2 的 NavigationId；重定向沿用同一个）。null = 还没开始</summary>
+    private ulong? _navigationId;
     private bool _quitting;
 
     /// <summary>读到新页面（地址、标题、截图）或开始做一步时：界面右侧「浏览器」标签跟着变。</summary>
@@ -158,9 +170,9 @@ public sealed class BrowserWindow : Window, IBrowserDriver
     {
         await EnsureAsync();
         SetAction(NativeStrings.T("browser.opening") + " " + url);
-        var nav = BeginNavigation();
+        var (nav, dom) = BeginNavigation();
         _web.CoreWebView2.Navigate(url);
-        await WaitAsync(nav, NavigationTimeout, ct);
+        await WaitForPageAsync(nav, dom, ct);
         await Task.Delay(SettleDelay, ct);
         return await SnapshotAsync(NativeStrings.T("browser.opened"));
     });
@@ -177,13 +189,15 @@ public sealed class BrowserWindow : Window, IBrowserDriver
         SetAction(action);
         StateChanged?.Invoke(LastPage, action, null);
         _navigation = null;
+        _domReady = null;
+        _navigationId = null;
         var raw = await _web.CoreWebView2.ExecuteScriptAsync(script);
         var result = Decode(raw);
         // 点了链接、提交了表单会跳页：等新页面加载完；没跳就稍等一下让页面上的脚本跑完
         await Task.Delay(250, ct);
         if (_navigation is { } nav)
         {
-            await WaitAsync(nav, NavigationTimeout, ct);
+            await WaitForPageAsync(nav, _domReady, ct);
         }
         await Task.Delay(SettleDelay, ct);
         return (result, await SnapshotAsync(action));
@@ -205,16 +219,37 @@ public sealed class BrowserWindow : Window, IBrowserDriver
         var core = _web.CoreWebView2!;
         // 每个新页面都带上遮罩脚本；开不开由 ApplyGuard 决定
         await core.AddScriptToExecuteOnDocumentCreatedAsync(BrowserScripts.Guard);
-        core.NavigationStarting += (_, _) => _navigation = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        core.NavigationStarting += (_, e) =>
+        {
+            // OpenAsync 已经为这次跳转建好了等待（还没完成）就沿用：以前这里总是换一个新的，
+            // OpenAsync 手里那个永远等不到完成，每次打开网页都白等满 30 秒才读页面、更新界面。
+            // 还没完成时又开始一次跳转（页面脚本跳到登录页之类）：改等新的这次
+            if (_navigation is not { Task.IsCompleted: false })
+            {
+                BeginNavigation();
+            }
+            _navigationId = e.NavigationId;
+        };
         core.NavigationCompleted += (_, e) =>
         {
-            _navigation?.TrySetResult(e.IsSuccess);
+            // 被打断的上一次跳转也会报完成（失败）：只认正在等的这一次
+            if (e.NavigationId == _navigationId)
+            {
+                _navigation?.TrySetResult(e.IsSuccess);
+            }
             ShowAddress(core.Source);
             UpdateNavButtons();
             _ = ApplyGuardAsync();
         };
         core.SourceChanged += (_, _) => ShowAddress(core.Source);
-        core.DOMContentLoaded += (_, _) => _ = ApplyGuardAsync();
+        core.DOMContentLoaded += (_, e) =>
+        {
+            if (e.NavigationId == _navigationId)
+            {
+                _domReady?.TrySetResult(true);
+            }
+            _ = ApplyGuardAsync();
+        };
         core.HistoryChanged += (_, _) => UpdateNavButtons();
         core.WebMessageReceived += (_, e) =>
         {
@@ -233,23 +268,29 @@ public sealed class BrowserWindow : Window, IBrowserDriver
         core.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
     }
 
-    private TaskCompletionSource<bool> BeginNavigation()
+    private (TaskCompletionSource<bool> Nav, TaskCompletionSource<bool> Dom) BeginNavigation()
     {
-        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        _navigation = tcs;
-        return tcs;
+        var nav = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var dom = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _navigation = nav;
+        _domReady = dom;
+        _navigationId = null;
+        return (nav, dom);
     }
 
-    private static async Task WaitAsync(TaskCompletionSource<bool> tcs, TimeSpan timeout, CancellationToken ct)
+    /// <summary>
+    /// 等页面能读：整页加载完；或者页面结构出来以后再等 <see cref="LoadGrace"/>（有资源迟迟加载不完时不干等）；
+    /// 最多 <see cref="NavigationTimeout"/>（很慢的页面按已经加载出来的部分读）。
+    /// </summary>
+    private static async Task WaitForPageAsync(TaskCompletionSource<bool> nav, TaskCompletionSource<bool>? dom, CancellationToken ct)
     {
-        try
+        var timeout = Task.Delay(NavigationTimeout, ct);
+        var first = await Task.WhenAny(nav.Task, dom?.Task ?? nav.Task, timeout);
+        if (dom is not null && first == dom.Task && !nav.Task.IsCompleted)
         {
-            await tcs.Task.WaitAsync(timeout, ct);
+            await Task.WhenAny(nav.Task, Task.Delay(LoadGrace, ct), timeout);
         }
-        catch (TimeoutException)
-        {
-            // 慢页面：不干等，按已经加载出来的部分读
-        }
+        ct.ThrowIfCancellationRequested();
     }
 
     private async Task<BrowserPage> SnapshotAsync(string action)
