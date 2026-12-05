@@ -156,6 +156,15 @@ public sealed class AgentLoop
         如果有步骤已经完成，用 update_plan 把它标成 completed、把下一步标成 in_progress，员工在界面上靠它看进度；如果确实还在同一步，忽略这条提醒继续。
         """;
 
+    /// <summary>连着失败两次时附在最后一个工具结果后面：先找原因，不要换个写法硬试。</summary>
+    public static string FailureStreakText(int max) => $"""
+
+
+        【系统提醒】已经连着失败 2 次（连续 {max} 次会暂停任务）。先停下来仔细读上面的报错原文，找到真正的原因
+        （命令或语法写法、名字拼错、表 / 文件 / 字段不存在、权限、连接、程序没装），针对原因改，不要只换个写法再试一次。
+        如果还是同一个原因，或者缺只有用户知道的信息（地址、账号、库名），就用 ask_user 问用户，或者停下来说明情况。
+        """;
+
     public const string ReplanText = """
 
 
@@ -236,6 +245,7 @@ public sealed class AgentLoop
             : null;
         var tools = ToolsNow();
         var failures = 0;
+        var failureHinted = false;
         string? modelName = null;
         TokenUsage? usage = null;
         Context.CompactionInfo? compaction = null;
@@ -609,6 +619,17 @@ public sealed class AgentLoop
                         replanNudged = true;
                     }
                 }
+                if (failures == 2 && failures < _options.MaxConsecutiveFailures && !failureHinted && !replanHintedThisStreak && newMessages.LastOrDefault(m => m.Role == ChatRole.Tool) is { } failedTool)
+                {
+                    // 连着失败两次（没有计划也算）：模型常常只换个写法接着试，同一个原因一直失败到被暂停。
+                    // 提醒先读报错找原因；同一个原因再失败就停下问用户。每次连续失败只提醒一次，不影响计数
+                    failedTool.Content += FailureStreakText(_options.MaxConsecutiveFailures);
+                    failureHinted = true;
+                }
+                else if (failures == 0)
+                {
+                    failureHinted = false;
+                }
 
                 if (ct.IsCancellationRequested)
                 {
@@ -616,6 +637,14 @@ public sealed class AgentLoop
                 }
                 if (failures >= _options.MaxConsecutiveFailures)
                 {
+                    // 以前直接停：员工只看到「连续多次失败，已暂停」和一排红色的失败，不知道卡在哪、该做什么
+                    await WrapUpAsync($"""
+
+
+                        【系统提醒】已经连续 {failures} 次操作失败，任务暂停。不要再调用工具。
+                        请用一两段话告诉用户：想做什么、报错原文里最关键的一句、你判断的原因，
+                        以及需要用户提供什么信息或做什么（比如确认连接信息、安装工具、换一种方式）。不要编造没拿到的结果。
+                        """);
                     return Result(AgentStopReason.TooManyFailures);
                 }
                 if (verdict == LoopVerdict.Stop)

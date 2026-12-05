@@ -592,6 +592,30 @@ public class AgentLoopTests : IDisposable
     }
 
     [Fact]
+    public async Task RepeatedFailuresGetAHintThenAnExplanationNotJustAStop()
+    {
+        // 截图里的情况：连着几条命令都失败，以前直接停，员工只看到「连续多次失败，已暂停」
+        var missing = Path.Combine(_dir, "missing.txt");
+        var turns = Enumerable.Range(0, 3).Select(_ => Call("read_file", $"{{\"path\":{Json(missing)}}}"))
+            .Append(new ChatTurn { Content = "读不到 missing.txt：文件不存在。请确认文件放在哪个文件夹。" })
+            .ToArray();
+        var result = await new AgentLoop(new ScriptedGateway(turns), ToolRegistry.CreateDefault(), new FixedConfirm(ConfirmChoice.Reject), options: new AgentOptions { MaxConsecutiveFailures = 3 })
+            .RunAsync(new List<ChatMessage> { ChatMessage.User("x") }, Scenes.Agent, Context(), new Observer(), true, CancellationToken.None);
+        Assert.Equal(AgentStopReason.TooManyFailures, result.StopReason);
+        var tools = result.NewMessages.Where(m => m.Role == ChatRole.Tool).ToList();
+        Assert.Equal(3, tools.Count);
+        // 第二次失败后提醒先读报错找原因（只提醒一次）
+        Assert.DoesNotContain("已经连着失败 2 次", tools[0].Content);
+        Assert.Contains("已经连着失败 2 次", tools[1].Content);
+        Assert.DoesNotContain("已经连着失败 2 次", tools[2].Content);
+        // 停下来之前让模型（不带工具）说明卡在哪、需要员工做什么
+        Assert.Contains("任务暂停。不要再调用工具", tools[2].Content);
+        var last = result.NewMessages[^1];
+        Assert.Equal(ChatRole.Assistant, last.Role);
+        Assert.Contains("请确认文件放在哪个文件夹", last.Content);
+    }
+
+    [Fact]
     public async Task StopsAfterRepeatedFailures()
     {
         var missing = Path.Combine(_dir, "missing.txt");
