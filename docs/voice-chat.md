@@ -4,6 +4,7 @@
 说完一句停一下就自动发出去，AI 边生成边一句句念出来，念完接着听。对话内容和打字一样写进当前对话。
 
 第一期是**半双工**：AI 念的时候麦克风关着（不会把自己的声音听进去），点光球可以打断；要确认的操作照旧点卡片。
+AI 自己的声音怎么不被当成员工的话，见「回声与打断」。
 第二期加了唤醒词、说话打断、语音确认非高危操作，见文末「第二期」。
 
 ## 整体
@@ -51,7 +52,7 @@
 
 - 语音只是另一种输入：每句话转成文字后和打字发送走同一条路（`passBeforeSend` 敏感保护、命令闸门、确认、审计）。
 - 高危操作仍然必须点；能用嘴确认的只有第二期列出的轻操作，而且只算「允许这一次」，每次记审计，判断在宿主做（界面说了不算）。
-- 麦克风只在浮层开着时打开：「正在听」时转发给服务端识别；AI 念的时候（说话打断）只在本机算音量；唤醒词用本机离线识别。音频都不落盘。
+- 麦克风只在浮层开着时打开：「正在听」时转发给服务端识别；AI 念的时候（说话打断）只在本机算音量，判断成疑似开口后才把这一句送去识别；回声消除在本机做；唤醒词用本机离线识别。音频都不落盘。
 
 ## 第二期
 
@@ -75,14 +76,47 @@
   `BargeInDetector` 做双讲检测：拿最近 600ms 扬声器最响的一下乘回声耦合系数当「预计回声」（窗口要盖住两句之间房间里的余音），
   麦克风明显更响（3 倍）、且最近 600ms 里有 400ms 像人声才算开口；耦合系数从 1 开始，快降慢升。
   刚开始念的 400ms 不判断；**一直没录到扬声器的声音**（AI 的声音从录不到的设备放出来）就不打断，分不出回声时宁可不打断。
-- 兜底：打断后听到的这句如果大部分字都在 AI 刚念的话里（`isEcho`，相邻两字七成对得上），当成回声丢掉，
-  这次语音对话不再用说话打断（点光球照样能打断）。
 - 念的时候代码块、表格直接跳过（不说「这里有一段代码」）；浮层上正在做的那一步只显示工具的通俗名字（「执行命令」），
   不显示命令原文；要确认时等这句念完，能用嘴答的念「接下来要执行命令，确认吗」，不能的说一句「这一步需要你在屏幕上点一下确认」再收起。
-- 开口了：宿主推 `voice.bargein {turn}`，**直接用开着的麦克风开始新的一句**，并把最近 800ms 的声音先送去识别（开头那个字不丢），
-  这时才开始经服务端转写。界面停止朗读、进入「正在听」；这句说完时 AI 还在答，就用 `interject(…, 'interrupt')` 发出去
-  （停掉这一轮、优先处理这句），旧的一轮结束时不当成「答完了」。
-- 不做完整的回声消除：只判断「有没有人开口」，开口之后 AI 已经停了念，识别的是干净的人声。
+- 疑似开口：宿主推 `voice.bargein {turn, candidate:true}`，**直接用开着的麦克风开始新的一句**，并把最近 800ms 的声音先送去识别（开头那个字不丢），
+  这时才开始经服务端转写。界面**先暂停**朗读（不清掉没念的句子），等宿主判断（见下面「回声与打断」）：
+  - `voice.bargein.confirm`：真有人说话，停止朗读、进入「正在听」；这句说完时 AI 还在答，就用 `interject(…, 'interrupt')` 发出去
+    （停掉这一轮、优先处理这句），旧的一轮结束时不当成「答完了」；
+  - `voice.bargein.false`：误打断（回声、咳嗽、关门），接着念，重新开始监听。
+
+### 回声与打断（语音控制层）
+
+外放时 AI 自己的声音会被麦克风录进去。以前只靠音量判断开口，回声够响就会把 AI 打断，再把 AI 自己的话识别出来当成新的一句发出去，
+于是 AI 反复「思考」自己说过的话。现在在麦克风和识别之间加了一层（`Flyknit.Core/Voice/VoiceGate.cs`），
+**AI 念的时候麦克风的声音不直接送去识别、更不直接发给 AI**。参照的做法：
+
+- LiveKit Agents：`min_interruption_words`（够几个词才算打断）、`false_interruption_timeout` + `resume_false_interruption`
+  （疑似打断先暂停，约 2 秒没识别出话就接着念）；
+- Pipecat：用户静音策略（机器人说话时不处理用户输入）、按词数确认打断；
+- 浏览器 / WebRTC 的回声消除（`echoCancellation`）、Windows 语音采集 DSP 的回声消除。
+
+具体：
+
+1. **回声消除（能用就用）**：语音对话的麦克风先用 Windows 自带的语音采集 DSP（`Services/Audio/AecMicAudioSource`，
+   Voice Capture DSP 的 source mode：DSP 自己采麦克风和默认扬声器，减掉扬声器里的声音），16kHz 单声道。
+   第一次用时试一下，打不开（驱动不支持、属性不认）就记下来，以后直接用普通麦克风（`MicAudioSource`），不影响别的功能。
+   扬声器以外的设备（蓝牙耳机等）放出来的声音这一层减不掉，靠下面几层。
+2. **AI 念的时候不收声**：界面每交给播放器一句就调 `voice.speech {state:'say', text}`，全部念完 / 被停掉调 `voice.speech {state:'quiet'}`。
+   宿主记下 AI 念过的字（最多 1200 字）。AI 在念、以及念完后 400ms（`TailMuteMs`，声卡延迟和房间余音）里，
+   普通的一句（`voice.listen`）的麦克风声音**直接丢掉**，不送去识别。只有说话打断那条路会在 AI 念的时候送声音。
+3. **回声的尾巴**：念完 5 秒内（`EchoWindowMs`）听完的一句，如果几乎所有字都能在 AI 刚念的话里找到出处
+   （`EchoText.NovelChars`：一个字和前一个或后一个字组成的两字片段在原文里出现过就有出处，允许识别错一两个同音字；
+   「找不到出处」的字不超过五分之一），推 `voice.echo`，**不发给 AI、不显示**，界面接着听。少于 4 个字的不判（「好的」「对」照常发）。
+4. **疑似打断要确认**：打断那一句的识别结果，除去能在 AI 刚念的话里找到出处的字，还剩**中文 2 个字 / 越南语、英语 4 个字母**以上才算真打断
+   （`JudgeInterruption` → `voice.bargein.confirm`，之后才显示识别中的字）；
+   2 秒（`FalseInterruptionMs`）还不够、或者这句已经说完了还不够，就是误打断（`voice.bargein.false`），界面接着念。
+5. 新开一次语音对话（浮层从关到开）清掉记的字；关掉浮层算念完。
+
+界面（`features/readaloud/store.ts` 的 `pause` / `resume`）：HTMLAudio 和本机朗读都能暂停 / 继续，暂停时后面的句子等着不播。
+
+开发预览：`?bargein`（疑似 → 400ms 后确认 → 说「等一下……」）、`?bargefalse`（疑似 → 2 秒后误打断，接着念）。
+
+没验证过的：Windows 上真机的回声消除效果、不同声卡和蓝牙耳机；参数（400ms / 5 秒 / 2 秒 / 2 个字）按 LiveKit 默认值和测试定的，真机用下来再调。
 
 ### 语音确认（`voice_confirm`）
 
@@ -103,5 +137,6 @@
 
 - 方法：`voice.prefs {wake, bargeIn}`、`voice.confirmable {requestId}`、`voice.confirm {requestId, text}`、`voice.monitor {on, language}`；
   `voice.status` 多了 `prefs`（`wake`、`bargeIn`、`wakeAllowed`、`wakePhrase`、`wakeProblem`、`bargeInSupported`、`confirmAllowed`）。
-- 事件：`voice.wake {phrase}`、`voice.bargein {turn}`；`voice.utterance` 多了 `answer`（`yes` / `no` / `end` / 空）。
-- 开发预览：`?voicewake`、`?voiceconfirm`、`?bargein`、`?wakeproblem`。
+- 方法：`voice.speech {state: 'say'|'quiet', text}`（界面告诉宿主 AI 在念什么、念完了没有）。
+- 事件：`voice.wake {phrase}`、`voice.bargein {turn, candidate}`、`voice.bargein.confirm {turn}`、`voice.bargein.false {turn}`、`voice.echo {turn}`；`voice.utterance` 多了 `answer`（`yes` / `no` / `end` / 空）。
+- 开发预览：`?voicewake`、`?voiceconfirm`、`?bargein`、`?bargefalse`、`?wakeproblem`。

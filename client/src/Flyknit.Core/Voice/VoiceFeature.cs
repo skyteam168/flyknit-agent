@@ -97,11 +97,14 @@ public sealed class VoiceFeature : IBridgeModule, IRunExtension<RunScope>, IAsyn
     public IReadOnlyCollection<string> Methods { get; } = new[]
     {
         "voice.status", "voice.listen", "voice.commit", "voice.cancel", "voice.session",
-        "voice.prefs", "voice.confirmable", "voice.confirm", "voice.monitor",
+        "voice.prefs", "voice.confirmable", "voice.confirm", "voice.monitor", "voice.speech",
     };
 
     /// <summary>打断判断的参数（测试里调小）。</summary>
     public BargeInTiming BargeIn { get; init; } = new();
+
+    /// <summary>语音控制层：AI 念的话、念完的时间；哪些声音能送去识别、哪些识别结果算员工说的（docs/voice-chat.md「回声与打断」）。</summary>
+    public VoiceGate Gate { get; init; } = new();
 
     /// <summary>界面打开着语音对话浮层的那个对话；没开时为 null。</summary>
     public string? ActiveConversation => _conversationId;
@@ -117,6 +120,17 @@ public sealed class VoiceFeature : IBridgeModule, IRunExtension<RunScope>, IAsyn
             case "voice.commit":
                 await FinishCurrentAsync(Finish.End);
                 return new { ok = true };
+            case "voice.speech":
+                // 界面念到哪了：say = 开始念这一句（记下内容，用来认回声）；quiet = 念完了、被停掉了
+                if (args.OptStr("state") == "quiet")
+                {
+                    Gate.Quiet(_clock());
+                }
+                else
+                {
+                    Gate.Spoken(args.OptStr("text") ?? "");
+                }
+                return new { ok = true };
             case "voice.cancel":
                 await FinishCurrentAsync(Finish.Cancel);
                 return new { ok = true };
@@ -124,6 +138,11 @@ public sealed class VoiceFeature : IBridgeModule, IRunExtension<RunScope>, IAsyn
                 var id = args.OptStr("conversationId");
                 if (args.Bool("active"))
                 {
+                    if (!_overlayOpen)
+                    {
+                        // 新开一次语音对话：上次念过的话不再拿来比
+                        Gate.Reset();
+                    }
                     _overlayOpen = true;
                     if (id is not null)
                     {
@@ -134,6 +153,7 @@ public sealed class VoiceFeature : IBridgeModule, IRunExtension<RunScope>, IAsyn
                 {
                     _overlayOpen = false;
                     _conversationId = null;
+                    Gate.Quiet(_clock());
                     await StopMonitorAsync();
                     await FinishCurrentAsync(Finish.Cancel);
                 }
@@ -581,8 +601,9 @@ public sealed class VoiceFeature : IBridgeModule, IRunExtension<RunScope>, IAsyn
         {
             _gate.Release();
         }
-        // 先告诉界面：别念了，现在是这一句
-        _post(new { type = "voice.bargein", turn = turn.Id });
+        // 先告诉界面：疑似打断，先停下来（暂停，不扔掉）；识别出员工真在说话才算打断（voice.bargein.confirm），
+        // 不是就接着念（voice.bargein.false）。参照 LiveKit 的 min_interruption_words + resume_false_interruption
+        _post(new { type = "voice.bargein", turn = turn.Id, candidate = true });
         try
         {
             await turn.StartAsync(CancellationToken.None);
@@ -703,6 +724,9 @@ public sealed class VoiceFeature : IBridgeModule, IRunExtension<RunScope>, IAsyn
         Timeout,
         Cancel,
         Error,
+
+        /// <summary>疑似打断等了一会儿也没识别出员工的话：误打断，界面接着念。</summary>
+        FalseInterruption,
     }
 
     /// <summary>一句话：一个麦克风 + 一条转写连接，说完（或超时、取消、出错）就全部关掉。</summary>
@@ -727,11 +751,17 @@ public sealed class VoiceFeature : IBridgeModule, IRunExtension<RunScope>, IAsyn
 
         private readonly IReadOnlyList<byte[]>? _prefill;
 
-        /// <param name="prefill">说话打断时，员工开口那一下已经录到的声音：先送去转写，不丢开头的字。</param>
+        /// <summary>说话打断开的这一句：还没确认是员工在说话（可能是回声、咳嗽）。确认前不往界面推识别出的字。</summary>
+        private bool _candidate;
+        private readonly long _startedAt;
+
+        /// <param name="prefill">说话打断时，员工开口那一下已经录到的声音：先送去转写，不丢开头的字。有它就是疑似打断。</param>
         public Turn(VoiceFeature owner, int id, IAudioSource mic, IRealtimeTranscriber asr, string language, IReadOnlyList<byte[]>? prefill)
         {
             _owner = owner;
             _prefill = prefill;
+            _candidate = prefill is not null;
+            _startedAt = owner._clock();
             Id = id;
             _mic = mic;
             _asr = asr;
@@ -793,6 +823,11 @@ public sealed class VoiceFeature : IBridgeModule, IRunExtension<RunScope>, IAsyn
             {
                 return;
             }
+            // 普通的一句：AI 在念、刚念完余音还在时，麦克风的声音不送去识别（打断那一句的声音由打断判断管）
+            if (_prefill is null && !_owner.Gate.MicOpen(_owner._clock()))
+            {
+                return;
+            }
             var bytes = new byte[samples.Length * 2];
             Buffer.BlockCopy(samples, 0, bytes, 0, bytes.Length);
             var level = LevelMeter.Measure(bytes);
@@ -837,10 +872,26 @@ public sealed class VoiceFeature : IBridgeModule, IRunExtension<RunScope>, IAsyn
             {
                 _detector?.OnText(text, _owner._clock());
             }
-            if (Volatile.Read(ref _ended) == 0)
+            if (Volatile.Read(ref _ended) != 0)
             {
-                _owner._post(new { type = "voice.partial", turn = Id, text });
+                return;
             }
+            if (Volatile.Read(ref _candidate))
+            {
+                // 疑似打断：识别出够多不是 AI 自己念过的字，才算员工真在说话
+                if (_owner.Gate.JudgeInterruption(text, _owner._clock() - _startedAt, finished: false) != InterruptVerdict.Confirmed)
+                {
+                    return;
+                }
+                Volatile.Write(ref _candidate, false);
+                _owner._post(new { type = "voice.bargein.confirm", turn = Id });
+            }
+            else if (_owner.Gate.IsEcho(text, _owner._clock()))
+            {
+                // AI 自己的声音（回声的尾巴）：不显示
+                return;
+            }
+            _owner._post(new { type = "voice.partial", turn = Id, text });
         }
 
         private async Task PumpAsync()
@@ -865,6 +916,12 @@ public sealed class VoiceFeature : IBridgeModule, IRunExtension<RunScope>, IAsyn
                 while (!_cts.IsCancellationRequested)
                 {
                     await Task.Delay(100, _cts.Token);
+                    if (Volatile.Read(ref _candidate)
+                        && _owner.Gate.JudgeInterruption(Text(), _owner._clock() - _startedAt, finished: false) == InterruptVerdict.False)
+                    {
+                        _ = EndAsync(Finish.FalseInterruption);
+                        return;
+                    }
                     UtteranceDecision decision;
                     lock (_lock)
                     {
@@ -885,6 +942,19 @@ public sealed class VoiceFeature : IBridgeModule, IRunExtension<RunScope>, IAsyn
             catch (OperationCanceledException)
             {
             }
+        }
+
+        private void PostUtterance(string text)
+        {
+            // answer：这句是不是「确认 / 取消 / 结束」这类短句（界面用来做语音确认、说「结束」关掉浮层）
+            var answer = VoiceIntent.Parse(text) switch
+            {
+                VoiceAnswer.Yes => "yes",
+                VoiceAnswer.No => "no",
+                VoiceAnswer.End => "end",
+                _ => "",
+            };
+            _owner._post(new { type = "voice.utterance", turn = Id, text, answer });
         }
 
         public async Task EndAsync(Finish how)
@@ -916,19 +986,31 @@ public sealed class VoiceFeature : IBridgeModule, IRunExtension<RunScope>, IAsyn
                 _cts.Cancel();
                 switch (how)
                 {
+                    case Finish.End when Volatile.Read(ref _candidate):
+                        // 疑似打断收尾了：最后定稿的字里有员工的话就算打断，没有就是误打断
+                        if (_owner.Gate.JudgeInterruption(Text(), _owner._clock() - _startedAt, finished: true) == InterruptVerdict.Confirmed)
+                        {
+                            Volatile.Write(ref _candidate, false);
+                            _owner._post(new { type = "voice.bargein.confirm", turn = Id });
+                            PostUtterance(Text());
+                        }
+                        else
+                        {
+                            _owner._post(new { type = "voice.bargein.false", turn = Id });
+                        }
+                        break;
+                    case Finish.FalseInterruption:
+                        _owner._post(new { type = "voice.bargein.false", turn = Id });
+                        break;
+                    case Finish.End when _owner.Gate.IsEcho(Text(), _owner._clock()):
+                        // 听到的是 AI 自己刚念的话（回声）：不发出去，界面接着听
+                        _owner._post(new { type = "voice.echo", turn = Id });
+                        break;
                     case Finish.End:
                         var text = Text();
                         if (text.Length > 0)
                         {
-                            // answer：这句是不是「确认 / 取消 / 结束」这类短句（界面用来做语音确认、说「结束」关掉浮层）
-                            var answer = VoiceIntent.Parse(text) switch
-                            {
-                                VoiceAnswer.Yes => "yes",
-                                VoiceAnswer.No => "no",
-                                VoiceAnswer.End => "end",
-                                _ => "",
-                            };
-                            _owner._post(new { type = "voice.utterance", turn = Id, text, answer });
+                            PostUtterance(text);
                         }
                         else
                         {

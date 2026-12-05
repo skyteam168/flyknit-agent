@@ -1066,7 +1066,12 @@ export type HostEvent =
   | { type: 'voice.partial'; turn: number; text: string }
   | { type: 'voice.utterance'; turn: number; text: string; answer?: '' | 'yes' | 'no' | 'end' }
   | { type: 'voice.wake'; phrase: string }
-  | { type: 'voice.bargein'; turn: number }
+  | { type: 'voice.bargein'; turn: number; candidate?: boolean }
+  /** 疑似打断确认是员工在说话 / 不是（回声、咳嗽）：接着念 */
+  | { type: 'voice.bargein.confirm'; turn: number }
+  | { type: 'voice.bargein.false'; turn: number }
+  /** 听到的是 AI 自己刚念的话：丢掉，接着听 */
+  | { type: 'voice.echo'; turn: number }
   | { type: 'voice.timeout'; turn: number }
   | { type: 'voice.error'; turn: number; kind: string; message: string }
   // 录音纪要（features/meeting）

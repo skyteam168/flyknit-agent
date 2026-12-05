@@ -187,10 +187,16 @@ export function createSpeaker() {
   let el: HTMLAudioElement | null = null
   let online: boolean | null = null
   let tail: Promise<void> = Promise.resolve()
+  /** 暂停着（语音对话里疑似被打断，等判断）：下一句也先别开始 */
+  let paused = false
+  let resumed: (() => void)[] = []
 
   const stopped = (n: number) => n !== mine
+  const whilePaused = () => (paused ? new Promise<void>((r) => resumed.push(r)) : Promise.resolve())
 
   async function play(mime: string, data: string, n: number) {
+    if (stopped(n)) return
+    await whilePaused()
     if (stopped(n)) return
     await new Promise<void>((resolve) => {
       const a = new Audio(`data:${mime};base64,${data}`)
@@ -207,6 +213,8 @@ export function createSpeaker() {
     const voice = pickVoice(lang)
     if (!voice || stopped(n)) return
     for (const piece of splitSentences(text, LOCAL_MAX)) {
+      if (stopped(n)) return
+      await whilePaused()
       if (stopped(n)) return
       await new Promise<void>((resolve) => {
         const u = new SpeechSynthesisUtterance(piece)
@@ -246,10 +254,30 @@ export function createSpeaker() {
       tail = tail.then(() => (stopped(n) ? undefined : one(text, lang, n))).catch(() => undefined)
       return tail
     },
+    /** 先停在这里（不扔掉）：resume 从停下的地方接着念 */
+    pause() {
+      if (paused) return
+      paused = true
+      el?.pause()
+      if (localSupported) window.speechSynthesis.pause()
+    },
+    resume() {
+      if (!paused) return
+      paused = false
+      if (el && !el.ended) void el.play().catch(() => null)
+      if (localSupported) window.speechSynthesis.resume()
+      const list = resumed
+      resumed = []
+      for (const f of list) f()
+    },
     /** 停掉正在念的和排着的 */
     stop() {
       mine++
       tail = Promise.resolve()
+      paused = false
+      const waiting = resumed
+      resumed = []
+      for (const f of waiting) f()
       if (localSupported) window.speechSynthesis.cancel()
       if (el) {
         el.pause()
