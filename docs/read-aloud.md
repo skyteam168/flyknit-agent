@@ -37,6 +37,11 @@ AI 回答下面的「朗读」按钮。两种声音来源，员工端自动选�
 - `Flyknit.Core/Speech/ReadAloudFeature.cs`：界面桥模块 `readAloud.status`（缓存两分钟）/ `readAloud.synthesize`（base64 音频）。
 - `client/web/src/features/readaloud/store.ts`：按句子切段（线上每段 ≤ 280 字），**播一段、取下一段**；某段失败按 `kind` 决定这一段
   改用本机语音还是后面全部改用本机语音；首段准备时按钮显示转圈。切换对话、AI 开始新一轮时停。
+- 语音对话的播放器（`createSpeaker(onSource)`）改用本机语音时回调原因（`notConfigured` / `noVoice` / `failed` + 服务端原话），浮层底下显示「现在用的是电脑自带的声音：……」，员工能拿这句去找 IT。
+
+## 后台测试
+
+`POST /admin/models/{id}/test`：模型配在 `tts` 场景上（主或备用），或模型名像语音合成（`tts` / `cosyvoice` / `sambert`）时，不发对话请求，而是用和员工端一样的代码（`speech.tts_target_from` + `tts.synthesize`）真的念一句，返回 `kind: tts`、有音色的语言、音频（base64）；没配音色、上游报错时 `ok: false` 带原因。后台收到音频直接播放。
 
 ## 测试
 

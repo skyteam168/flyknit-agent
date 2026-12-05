@@ -182,7 +182,9 @@ export async function toggleReading(id: string, markdown: string) {
  * 给语音对话（features/voice）用的播放器：一句一句排队念，用和朗读一样的线上语音 / 本机语音。
  * 和上面「朗读」各管各的：朗读在 AI 开始新一轮时会停，这个不受影响。
  */
-export function createSpeaker() {
+export type SpeakerSource = { local: boolean; reason: 'notConfigured' | 'noVoice' | 'failed' | ''; message: string; lang: string }
+
+export function createSpeaker(onSource?: (s: SpeakerSource) => void) {
   let mine = 0
   let el: HTMLAudioElement | null = null
   let online: boolean | null = null
@@ -231,6 +233,8 @@ export function createSpeaker() {
     if (online === null) {
       const status = await bridge.readAloudStatus().catch(() => ({ enabled: false, languages: [] as string[] }))
       online = status.enabled && status.languages.includes(lang.slice(0, 2))
+      // 告诉语音对话这次用的是哪种声音、为什么（电脑自带的声音很生硬，员工得知道原因去找 IT）
+      onSource?.({ local: !online, reason: online ? '' : status.enabled ? 'noVoice' : 'notConfigured', message: '', lang })
     }
     for (const chunk of splitSentences(text, ONLINE_MAX)) {
       if (stopped(n)) return
@@ -241,7 +245,15 @@ export function createSpeaker() {
           await play(got.mime, got.data, n)
           continue
         }
-        if (!FALL_BACK.has(got.kind)) online = false
+        if (!FALL_BACK.has(got.kind)) {
+          online = false
+          onSource?.({
+            local: true,
+            reason: got.kind === 'not_configured' ? 'notConfigured' : got.kind === 'unsupported_language' ? 'noVoice' : 'failed',
+            message: got.message ?? '',
+            lang,
+          })
+        }
       }
       await local(chunk, lang, n)
     }

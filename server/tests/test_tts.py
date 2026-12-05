@@ -136,3 +136,36 @@ async def test_usage_is_counted(client, device_headers):
     async with db.get_sessionmaker()() as s:
         device_id = (await s.execute(__import__("sqlalchemy").text("select id from devices limit 1"))).scalar()
         assert await usage_store.requests_today(s, device_id, "tts") == 1
+
+
+async def _model_id(client):
+    return (await client.get("/api/v1/admin/models", headers=ADMIN)).json()[-1]["id"]
+
+
+@respx.mock
+async def test_admin_test_button_really_synthesizes(client):
+    """后台「测试」朗读模型：按员工端的路子真的念一句，不发对话请求（对话请求测 TTS 模型没有意义）。"""
+    await _setup(client)
+    chat = respx.post(f"{DS}/compatible-mode/v1/chat/completions").mock(return_value=httpx.Response(200, json={}))
+    route = respx.post(f"{DS}/api/v1/services/aigc/multimodal-generation/generation").mock(return_value=httpx.Response(200, json={
+        "output": {"audio": {"url": "https://oss.example/a.wav"}}}))
+    respx.get("https://oss.example/a.wav").mock(return_value=httpx.Response(200, content=WAV))
+    r = (await client.post(f"/api/v1/admin/models/{await _model_id(client)}/test", headers=ADMIN)).json()
+    assert r["ok"] and r["kind"] == "tts" and r["languages"] == ["zh", "en"]
+    assert r["mime"] == "audio/wav" and r["audio"]
+    assert route.called and not chat.called
+
+
+@respx.mock
+async def test_admin_test_explains_why_employees_get_the_computer_voice(client):
+    # cosyvoice 没有默认音色：员工端一直用电脑自带的声音，测试要直接说出来
+    await _setup(client, model="cosyvoice-v2")
+    r = (await client.post(f"/api/v1/admin/models/{await _model_id(client)}/test", headers=ADMIN)).json()
+    assert not r["ok"] and "tts_voices" in r["error"]
+
+    # 上游报错（比如没开通）：原话交给 IT
+    await _setup(client, extra={"tts_voices": {"zh": "Cherry"}})
+    respx.post(f"{DS}/api/v1/services/aigc/multimodal-generation/generation").mock(return_value=httpx.Response(403, json={
+        "code": "Model.AccessDenied", "message": "denied"}))
+    r = (await client.post(f"/api/v1/admin/models/{await _model_id(client)}/test", headers=ADMIN)).json()
+    assert not r["ok"] and "没有开通" in r["error"]

@@ -2438,6 +2438,11 @@ const zh = {
       },
     },
     voice: {
+      ttsLocal: {
+        notConfigured: '现在用的是电脑自带的声音：后台还没给「朗读」配语音模型，请联系 IT',
+        noVoice: '现在用的是电脑自带的声音：后台的语音模型没有{lang}的音色，请联系 IT',
+        failed: '现在用的是电脑自带的声音：语音服务出错了（{message}），请联系 IT',
+      },
       title: '语音对话',
       open: '语音对话',
       close: '结束语音对话',
@@ -5327,6 +5332,11 @@ const vi: Messages = {
       },
     },
     voice: {
+      ttsLocal: {
+        notConfigured: 'Đang dùng giọng có sẵn của máy tính: quản trị chưa cấu hình mô hình giọng nói cho "Đọc to", hãy liên hệ IT',
+        noVoice: 'Đang dùng giọng có sẵn của máy tính: mô hình giọng nói chưa có giọng {lang}, hãy liên hệ IT',
+        failed: 'Đang dùng giọng có sẵn của máy tính: dịch vụ giọng nói bị lỗi ({message}), hãy liên hệ IT',
+      },
       title: 'Trò chuyện bằng giọng nói',
       open: 'Trò chuyện bằng giọng nói',
       close: 'Kết thúc trò chuyện giọng nói',
@@ -8214,6 +8224,11 @@ const en: Messages = {
       },
     },
     voice: {
+      ttsLocal: {
+        notConfigured: "Using this computer's built-in voice: no speech model is set up for Read aloud yet. Please contact IT",
+        noVoice: "Using this computer's built-in voice: the speech model has no {lang} voice. Please contact IT",
+        failed: "Using this computer's built-in voice: the speech service failed ({message}). Please contact IT",
+      },
       title: 'Voice chat',
       open: 'Voice chat',
       close: 'End voice chat',
