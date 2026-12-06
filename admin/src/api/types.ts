@@ -1305,3 +1305,38 @@ export interface ObservabilityIn {
   include_identity: boolean
   timeout_ms: number
 }
+
+// ---------- 首页场景卡片（docs/home-scenes.md） ----------
+export interface HomeSceneText {
+  title: string
+  description: string
+  prompt: string
+  needs: string
+}
+export interface HomeSceneIn extends HomeSceneText {
+  category: string
+  kind: string
+  icon: string
+  tone: string
+  i18n: Partial<Record<'vi' | 'en', HomeSceneText>>
+  quick: boolean
+  enabled: boolean
+  sort_order: number
+  scope_departments: string[]
+  scope_devices: number[]
+}
+export interface HomeScene extends HomeSceneIn {
+  id: string
+  template: string
+  author: string
+  uses_30d: number
+  created_at: string
+  updated_at: string
+}
+export interface HomeSceneMeta {
+  categories: { value: string; label: string }[]
+  kinds: { value: string; label: string }[]
+  icons: string[]
+  tones: string[]
+  templates: { id: string; category: string; title: string }[]
+}

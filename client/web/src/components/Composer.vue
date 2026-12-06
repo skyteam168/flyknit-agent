@@ -482,6 +482,15 @@ function onKey(e: KeyboardEvent) {
     menuOpen.value = false
     return
   }
+  // 有 [占位] 时 Tab 选中下一个（Shift+Tab 照常离开输入框）
+  if (e.key === 'Tab' && !e.shiftKey && !e.isComposing && hasPlaceholder.value && box.value) {
+    const at = nextPlaceholder(text.value, box.value.selectionEnd)
+    if (at) {
+      e.preventDefault()
+      box.value.setSelectionRange(at[0], at[1])
+      return
+    }
+  }
   // 录音时键盘先归录音条：回车结束并识别，Esc 放弃
   if (speech.value.phase !== 'idle') {
     if (e.key === 'Escape') {
@@ -624,15 +633,43 @@ function insert(said: string) {
   })
 }
 
-/** 由首页快捷入口或外部调用填入文字 */
+/** 由首页快捷入口或外部调用填入文字。里面有【方括号占位】（如 [文件名]）时选中第一个，直接打字就替换掉 */
 function fill(value: string) {
   previewText.value = ''
   text.value = value
   void nextTick(() => {
     resize()
     box.value?.focus()
-    box.value?.setSelectionRange(value.length, value.length)
+    const first = nextPlaceholder(value, 0)
+    if (first) box.value?.setSelectionRange(first[0], first[1])
+    else box.value?.setSelectionRange(value.length, value.length)
   })
+}
+
+// ---------- 提示词里的 [占位]：底下高亮，Tab 跳到下一个 ----------
+const PLACEHOLDER = /\[[^\[\]\n]{1,40}\]/g
+/** from 之后的下一个占位的 [开始, 结束)；后面没有了返回 null（Tab 就照常离开输入框，不困住键盘） */
+function nextPlaceholder(value: string, from: number): [number, number] | null {
+  const all = [...value.matchAll(PLACEHOLDER)].map((m) => [m.index!, m.index! + m[0].length] as [number, number])
+  return all.find(([a]) => a >= from) ?? null
+}
+const hasPlaceholder = computed(() => /\[[^[\]\n]{1,40}\]/.test(text.value))
+/** 底层高亮：和输入框同字体同宽度，文字透明，只给占位涂底色 */
+const highlightParts = computed(() => {
+  if (!hasPlaceholder.value) return []
+  const parts: { text: string; mark: boolean }[] = []
+  let last = 0
+  for (const m of text.value.matchAll(PLACEHOLDER)) {
+    if (m.index! > last) parts.push({ text: text.value.slice(last, m.index), mark: false })
+    parts.push({ text: m[0], mark: true })
+    last = m.index! + m[0].length
+  }
+  parts.push({ text: text.value.slice(last) + '\n', mark: false })
+  return parts
+})
+const backdrop = ref<HTMLDivElement>()
+function syncBackdrop() {
+  if (backdrop.value && box.value) backdrop.value.scrollTop = box.value.scrollTop
 }
 function focusInput() {
   box.value?.focus()
@@ -857,16 +894,22 @@ function openFromMore(which: 'skills' | 'mcp', close: () => void) {
           <span v-if="c.arg === undefined" class="slash-src" :class="c.source">{{ t(`ui.slash.source.${c.source}`) }}</span>
         </button>
       </div>
-      <textarea
-        ref="box"
-        v-model="text"
-        :rows="props.home ? 3 : 1"
-        :placeholder="placeholder"
-        :class="{ previewing: !!previewText && !text }"
-        @input="resize"
-        @keydown="onKey"
-        @paste="onPaste"
-      />
+      <div class="ta-wrap">
+        <div v-if="highlightParts.length" ref="backdrop" class="ta-backdrop" aria-hidden="true">
+          <template v-for="(p, i) in highlightParts" :key="i"><mark v-if="p.mark">{{ p.text }}</mark><template v-else>{{ p.text }}</template></template>
+        </div>
+        <textarea
+          ref="box"
+          v-model="text"
+          :rows="props.home ? 3 : 1"
+          :placeholder="placeholder"
+          :class="{ previewing: !!previewText && !text }"
+          @input="resize"
+          @keydown="onKey"
+          @paste="onPaste"
+          @scroll="syncBackdrop"
+        />
+      </div>
 
       <!-- 录音条：录音中盖住输入区，和打字互不干扰 -->
       <div v-if="speech.phase !== 'idle'" class="recorder" role="status" aria-live="polite">
@@ -1649,6 +1692,30 @@ textarea {
 }
 .home textarea {
   min-height: 96px;
+}
+/* [占位] 高亮：底层一份同样排版的文字，只有占位有底色；输入框本身背景透明，盖在上面 */
+.ta-wrap {
+  position: relative;
+}
+.ta-wrap textarea {
+  position: relative;
+}
+.ta-backdrop {
+  position: absolute;
+  inset: 0;
+  padding: 16px 18px 6px;
+  overflow: hidden;
+  color: transparent;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  pointer-events: none;
+}
+.ta-backdrop mark {
+  border-radius: 4px;
+  background: var(--indigo-wash);
+  color: transparent;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--indigo) 35%, transparent);
 }
 textarea::placeholder {
   color: var(--ink-faint);

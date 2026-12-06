@@ -4,6 +4,7 @@
  */
 import type { HostTransport } from './bridge'
 import type { AttachmentRef, Conversation, Expert, HostEvent, McpVendor, MemoryItem, Notice, Mode, SubtaskDto, Team, TeamInput, TeamNote, TeamRunRecord, TerminalRun, UiMessage } from './types'
+import { mockHomeScenes } from './mockHomeScenes'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -477,7 +478,7 @@ export function createMockHost(): HostTransport {
       id: 's1', name: '整理日报', instructions: '把 D:\\日报 里的 Excel 文件按月份归档到对应的子文件夹，完成后告诉我整理了多少个文件。',
       kind: 'weekdays', hour: 8, minute: 30, weekday: 1, dayOfMonth: 1, at: null, enabled: true,
       workspace: null, permission: 'workspace', modelId: null, catchUp: true, rehearsal: false,
-      nextRunAt: new Date(Date.now() + 9 * 3600000).toISOString(), lastRunAt: new Date(Date.now() - 15 * 3600000).toISOString(),
+      nextRunAt: new Date(Date.now() + 9 * 3600000).toISOString(), lastRunAt: new Date(Date.now() - 60000).toISOString(),
       lastStatus: 'ok', lastSummary: '已整理 34 个文件', lastConversationId: null, runCount: 12,
     },
     {
@@ -2855,6 +2856,12 @@ const mockMigrationHistory: Record<string, unknown>[] = []
       case 'team.deleteNote':
         mockNotes[p.teamId] = (mockNotes[p.teamId] ?? []).filter((n) => n.id !== p.noteId)
         return
+      case 'homeScenes.list':
+        return { enabled: true, scenes: mockHomeScenes.map((x) => ({ ...x })) }
+      case 'homeScenes.use': {
+        const x = mockHomeScenes.find((y) => y.id === p.id)
+        return !!x
+      }
       case 'notices.status':
         return { supported: true, unread: noticeUnread() }
       case 'notices.list':

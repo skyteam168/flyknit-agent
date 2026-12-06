@@ -893,6 +893,19 @@ export function openSchedules() {
   state.view = 'schedules'
 }
 
+/** 打开定时任务页、直接进「新建」并按 draft 填好（首页新手引导「每周自动做」用）：权限、工作区由员工看过后自己点保存 */
+let scheduleDraft: Partial<ScheduledTask> | null = null
+export function openScheduleDraft(draft: Partial<ScheduledTask>) {
+  scheduleDraft = draft
+  state.view = 'schedules'
+}
+/** 定时任务页打开时取一次（取完就清掉） */
+export function takeScheduleDraft(): Partial<ScheduledTask> | null {
+  const d = scheduleDraft
+  scheduleDraft = null
+  return d
+}
+
 /** 上次没做完的任务（按对话 ID） */
 export function interruptedRun(id: string | null) {
   return id ? state.runs.interrupted.find((r) => r.conversationId === id) ?? null : null

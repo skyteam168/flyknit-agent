@@ -303,7 +303,7 @@ public sealed class ChannelBindCode
 /// <summary>与 Flyknit 服务端通信：模型网关、设备注册、配置、审计。</summary>
 public sealed class FlyknitServerClient : IChatGateway, IEmbeddingGateway, Flyknit.Core.Mcp.IMcpRuntimeSource, Flyknit.Core.Experts.Delegation.ISubtaskRegistry,
     Flyknit.Core.Teams.ITeamService, Flyknit.Core.Notices.INoticeService, Flyknit.Core.Security.IHookClient, Flyknit.Core.Sharing.IShareServer,
-    Flyknit.Core.Speech.ISpeechSynthesisService, Flyknit.Core.Meetings.IPhoneMeetingServer
+    Flyknit.Core.Speech.ISpeechSynthesisService, Flyknit.Core.Meetings.IPhoneMeetingServer, Flyknit.Core.Home.IHomeSceneService
 {
     private HttpClient _http;
     private string? _token;
@@ -1131,6 +1131,28 @@ public sealed class FlyknitServerClient : IChatGateway, IEmbeddingGateway, Flykn
             detail = resp.StatusCode == System.Net.HttpStatusCode.NotFound ? "服务器还不支持这个功能，请联系 IT 升级服务端" : $"服务器返回 {status}";
         }
         return new(status, null, detail);
+    }
+
+    public async Task<Flyknit.Core.Home.HomeSceneList?> GetHomeScenesAsync(CancellationToken ct)
+    {
+        using var req = Authorized(HttpMethod.Get, "api/v1/client/home/scenes");
+        using var resp = await SendAsync(req, ct);
+        if (resp.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return null; // 老服务端没有首页场景卡片
+        }
+        await EnsureOk(resp, ct);
+        return await resp.Content.ReadFromJsonAsync<Flyknit.Core.Home.HomeSceneList>(cancellationToken: ct) ?? new();
+    }
+
+    public async Task ReportHomeSceneUseAsync(string id, CancellationToken ct)
+    {
+        using var req = Authorized(HttpMethod.Post, $"api/v1/client/home/scenes/{Uri.EscapeDataString(id)}/use");
+        using var resp = await SendAsync(req, ct);
+        if (resp.StatusCode != System.Net.HttpStatusCode.NotFound)
+        {
+            await EnsureOk(resp, ct); // 404 = 卡片下架了或总开关关了，不算错
+        }
     }
 
     public async Task<Flyknit.Core.Notices.NoticeList?> GetNoticesAsync(CancellationToken ct)

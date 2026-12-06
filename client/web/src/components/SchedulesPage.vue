@@ -27,7 +27,7 @@ import {
   Trash2,
 } from '@lucide/vue'
 import { bridge } from '../bridge'
-import { errorText, fail, loadSchedules, openConversation, state, toast } from '../store'
+import { errorText, fail, loadSchedules, openConversation, state, takeScheduleDraft, toast } from '../store'
 import BrandLoader from './BrandLoader.vue'
 import KnitMark from './KnitMark.vue'
 import { loadTeams, teams } from '../features/teams/store'
@@ -329,6 +329,19 @@ const statusText = (s: string) => (s ? t(`ui.schedules.status.${s}`, s) : '')
 
 onMounted(() => {
   void firstLoad()
+  // 从首页新手引导来的：直接打开「新建」，填好名字、内容、时间，员工确认权限后自己保存
+  const draft = takeScheduleDraft()
+  if (draft) {
+    openNew()
+    Object.assign(form, {
+      name: draft.name ?? '',
+      instructions: draft.instructions ?? '',
+      kind: draft.kind ?? form.kind,
+      hour: draft.hour ?? form.hour,
+      minute: draft.minute ?? form.minute,
+      weekday: draft.weekday ?? form.weekday,
+    })
+  }
   if (state.app?.teams && !teams.list.length) void loadTeams()
 })
 </script>

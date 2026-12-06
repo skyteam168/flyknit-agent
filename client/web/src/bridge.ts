@@ -48,6 +48,7 @@ import type {
   SkillInspection,
   SkillInstallOutcome,
   ScheduledTask,
+  HomeSceneList,
   SecurityEvent,
   ExportResult,
   NetworkAllowlist,
@@ -295,6 +296,9 @@ class Bridge {
   getNotice = (id: string) => this.call<Notice | null>('notices.get', { id })
   readNotice = (id: string) => this.call<boolean>('notices.read', { id })
   readAllNotices = () => this.call<boolean>('notices.readAll')
+  // ---------- 首页场景卡片（features/home，docs/home-scenes.md）----------
+  listHomeScenes = () => this.call<HomeSceneList>('homeScenes.list', {}, undefined, 15_000)
+  useHomeScene = (id: string) => this.call<boolean>('homeScenes.use', { id })
   saveTeam = (id: string | null, team: TeamInput) => this.call<Team>('teams.save', { id: id ?? '', team })
   dissolveTeam = (id: string) => this.call<void>('teams.dissolve', { id })
   copyTeam = (id: string) => this.call<Team>('teams.copy', { id })

@@ -1112,6 +1112,8 @@ export type HostEvent =
   | { type: 'team.record'; conversationId: string; record: TeamRunRecord }
   | { type: 'team.grant'; conversationId: string; runId: string; labels: string[]; granted: boolean }
   | { type: 'notices.changed'; unread: number; supported: boolean; popup: string | null }
+  /** IT 改了首页场景卡片（服务端推「配置变了」）：重新拉（features/home） */
+  | { type: 'homeScenes.changed' }
   /** 点了分享链接（flyknit://share/编号）把员工端拉起来：打开那条分享（features/share） */
   | { type: 'share.open'; id: string }
   /** 数据保护：服务端把发给模型的内容里的敏感信息换成了占位符（只有类型和数量，没有原值） */
@@ -1731,6 +1733,37 @@ export interface Notice {
 export interface NoticeList {
   items: Notice[]
   unread: number
+}
+
+/** 首页场景卡片（features/home，docs/home-scenes.md）：IT 在后台配的「我想…」卡片。只是一段提示词，不带任何权限 */
+export type HomeSceneKind = 'prompt' | 'skill' | 'expert' | 'suite' | 'schedule'
+export interface HomeSceneText {
+  title: string
+  description: string
+  prompt: string
+  needs: string
+}
+export interface HomeScene extends HomeSceneText {
+  id: string
+  /** office / write / design / shop / trade / factory / other */
+  category: string
+  kind: HomeSceneKind | string
+  icon: string
+  /** indigo / teal / amber / rose */
+  tone: string
+  /** 越南语、英语（缺的字段用中文） */
+  i18n: Partial<Record<'vi' | 'en', HomeSceneText>>
+  /** IT 标了「放到快捷按钮」 */
+  quick: boolean
+  /** 上架两周内 */
+  is_new: boolean
+  /** 本部门最近 30 天用过的电脑数（服务端算） */
+  department_users: number
+}
+export interface HomeSceneList {
+  /** IT 的总开关（默认关）。关着时首页照旧 */
+  enabled: boolean
+  scenes: HomeScene[]
 }
 
 export interface SoundEvents {
