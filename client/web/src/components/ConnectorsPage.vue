@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Check, ChevronDown, Eye, FileText, KeyRound, Lightbulb, Link2, Loader2, Plug, Plus, RefreshCw, Search, TriangleAlert, Unplug, X } from '@lucide/vue'
+import { Check, ChevronDown, Eye, FileText, KeyRound, Lightbulb, Link2, Loader2, Plug, RefreshCw, Search, TriangleAlert, Unplug, X } from '@lucide/vue'
 import { bridge } from '../bridge'
 import { loadMcp, state, toast } from '../store'
 import { renderMarkdown } from '../markdown'
@@ -18,6 +18,8 @@ const { t } = useI18n()
 
 const keyword = ref('')
 const filter = ref<'all' | 'connected'>('all')
+/** 选中的分类；'' = 全部 */
+const category = ref('')
 const openId = ref<string | null>(null)
 const refreshing = ref(false)
 const values = reactive<Record<string, string>>({})
@@ -34,9 +36,18 @@ const list = computed(() => {
   return state.mcp.filter(
     (v) =>
       (filter.value === 'all' || v.enabled) &&
+      (!category.value || (v.category || '') === category.value) &&
       (!q || `${v.name} ${v.description} ${v.publisher} ${v.category}`.toLowerCase().includes(q)),
   )
 })
+/** 分类按上架顺序去重；只有一个分类（或都没填）时不显示分类条 */
+const categories = computed(() => {
+  const seen: string[] = []
+  for (const v of state.mcp) if (v.category && !seen.includes(v.category)) seen.push(v.category)
+  return seen
+})
+const showCategories = computed(() => categories.value.length > 1)
+const failedOf = (v: McpVendor) => v.status === 'failed' || v.status === 'needsauth'
 const connectedCount = computed(() => state.mcp.filter((v) => v.enabled).length)
 const current = computed(() => state.mcp.find((v) => v.id === openId.value) ?? null)
 /** 员工要自己填的项：管理员预填了的不显示 */
@@ -158,6 +169,10 @@ async function openLog(v: McpVendor) {
           <RefreshCw :size="16" :class="{ spin: refreshing }" />
         </button>
       </div>
+      <div v-if="showCategories" class="cats" role="tablist" :aria-label="t('ui.mcp.allCategories')">
+        <button type="button" role="tab" :class="{ on: !category }" :aria-selected="!category" @click="category = ''">{{ t('ui.mcp.allCategories') }}</button>
+        <button v-for="c in categories" :key="c" type="button" role="tab" :class="{ on: category === c }" :aria-selected="category === c" @click="category = c">{{ c }}</button>
+      </div>
 
       <div class="body">
         <div v-if="!state.loaded.mcp && state.mcp.length === 0" class="grid" aria-busy="true">
@@ -177,30 +192,39 @@ async function openLog(v: McpVendor) {
             v-for="v in list"
             :key="v.id"
             class="card"
-            :class="{ on: connected(v), bad: v.status === 'failed' || v.status === 'needsauth' }"
+            :class="{ on: connected(v), bad: failedOf(v) }"
             role="button"
             tabindex="0"
             @click="open(v)"
             @keydown.enter="open(v)"
           >
             <div class="top">
-              <VendorIcon :icon="v.icon" :name="v.name" :id="v.id" :size="36" />
-              <strong>{{ v.name }}</strong>
-              <button
-                type="button"
-                class="add"
-                :class="{ ok: connected(v), warn: v.status === 'failed' || v.status === 'needsauth' }"
-                :title="connected(v) ? t('ui.mcp.status.connected') : t('ui.mcp.connect')"
-                :aria-label="connected(v) ? t('ui.mcp.status.connected') : t('ui.mcp.connect')"
-                @click.stop="quickConnect(v)"
-              >
-                <Loader2 v-if="busy(v)" :size="16" class="spin" />
-                <Check v-else-if="connected(v)" :size="16" />
-                <TriangleAlert v-else-if="v.status === 'failed' || v.status === 'needsauth'" :size="15" />
-                <Plus v-else :size="17" />
-              </button>
+              <VendorIcon :icon="v.icon" :name="v.name" :id="v.id" :size="40" />
+              <div class="title">
+                <strong :title="v.name">{{ v.name }}</strong>
+                <small v-if="v.publisher">{{ v.publisher }}</small>
+              </div>
             </div>
             <p>{{ v.description || t('ui.mcp.noDescription') }}</p>
+            <!-- 右下角：分类标签 + 连接状态（连上了是对勾，没连是「连接」按钮） -->
+            <div class="foot">
+              <span v-if="v.category" class="tag">{{ v.category }}</span>
+              <span v-if="connected(v)" class="state ok" :title="t('ui.mcp.status.connected')" :aria-label="t('ui.mcp.status.connected')">
+                <Check :size="14" :stroke-width="2.6" />
+              </span>
+              <span v-else-if="busy(v)" class="state busy" :title="statusText(v)"><Loader2 :size="14" class="spin" /></span>
+              <button
+                v-else
+                type="button"
+                class="connect"
+                :class="{ warn: failedOf(v) }"
+                :title="failedOf(v) ? statusText(v) : t('ui.mcp.connect')"
+                @click.stop="quickConnect(v)"
+              >
+                <TriangleAlert v-if="failedOf(v)" :size="13" />
+                {{ failedOf(v) ? statusText(v) : t('ui.mcp.connect') }}
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -433,74 +457,155 @@ h2 {
 }
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 14px;
 }
+.cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 12px;
+}
+.cats button {
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  color: var(--ink-soft);
+  font-size: var(--t-xs);
+  transition: background 120ms, border-color 120ms, color 120ms;
+}
+.cats button:hover {
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+.cats button.on {
+  border-color: transparent;
+  background: var(--ink);
+  color: var(--cloth);
+}
+/* 卡片：图标 + 名称在上，介绍两行，分类和状态压在右下角；所有卡片一样高 */
 .card {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 16px 16px 14px;
+  min-height: 156px;
+  padding: 16px;
   border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--cloth-sunk);
+  border-radius: 16px;
+  background: var(--cloth);
   cursor: pointer;
-  transition: border-color 120ms, background 120ms, transform 120ms;
+  transition: border-color 140ms, box-shadow 140ms, transform 140ms;
 }
 .card:hover,
 .card:focus-visible {
   border-color: var(--line-strong);
-  background: var(--cloth);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.07);
+  transform: translateY(-1px);
   outline: none;
 }
 .card.on {
-  border-color: color-mix(in srgb, var(--thread) 45%, var(--line));
+  border-color: color-mix(in srgb, var(--thread) 40%, var(--line));
+}
+.card.bad {
+  border-color: color-mix(in srgb, var(--amber) 40%, var(--line));
 }
 .top {
   display: flex;
   align-items: center;
-  gap: 10px;
-}
-.top strong {
-  flex: 1;
+  gap: 12px;
   min-width: 0;
+}
+.title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.title strong,
+.title small {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.title strong {
   font-size: var(--t-md);
   font-weight: 600;
-}
-.add {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
-  background: var(--chip);
-  color: var(--ink-soft);
-}
-.add:hover {
-  background: var(--line-strong);
   color: var(--ink);
 }
-.add.ok {
-  background: var(--thread-wash);
-  color: var(--thread);
-}
-.add.warn {
-  background: var(--amber-wash);
-  color: var(--amber);
+.title small {
+  color: var(--ink-faint);
+  font-size: var(--t-xs);
 }
 .card p {
   margin: 0;
-  color: var(--ink-faint);
+  color: var(--ink-soft);
   font-size: var(--t-xs);
-  line-height: 1.6;
+  line-height: 1.65;
   overflow: hidden;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
+}
+.foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: auto;
+  min-width: 0;
+}
+.tag {
+  min-width: 0;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 2px 9px;
+  border-radius: 6px;
+  background: var(--cloth-sunk);
+  color: var(--ink-faint);
+  font-size: calc(11px * var(--font-scale));
+  line-height: 1.6;
+}
+.state {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+}
+.state.ok {
+  background: var(--thread);
+  color: #fff;
+}
+.state.busy {
+  background: var(--chip);
+  color: var(--ink-soft);
+}
+.connect {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  height: 28px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  color: var(--ink);
+  font-size: var(--t-xs);
+  font-weight: 500;
+  transition: background 120ms, border-color 120ms;
+}
+.connect:hover {
+  border-color: var(--ink);
+  background: var(--chip);
+}
+.connect.warn {
+  border-color: color-mix(in srgb, var(--amber) 50%, transparent);
+  background: var(--amber-wash);
+  color: var(--amber);
 }
 
 /* ---- 详情 ---- */

@@ -418,3 +418,18 @@ a.ref-link[data-state='draft'] {
   --ref-merged: #a371f7;
   --ref-closed: #f85149;
 }
+
+/* 弹窗遮罩：背后的界面一律模糊，视线集中在弹窗上（各组件的遮罩颜色仍各自定义）。
+   类名选择器不带 scoped 属性，所以对组件内的 .scrim 同样生效。 */
+.scrim,
+.drawer-scrim,
+.tpl-scrim,
+.mh-mask {
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+/* 只用来接住「点外面关闭」的透明层（下拉菜单之类）不模糊 */
+.scrim.plain {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
