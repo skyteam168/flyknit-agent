@@ -9,6 +9,7 @@ import { useRichBlocks } from '../render/useRichBlocks'
 import PdfView from './PdfView.vue'
 import { encodeBlockCode, hasBlockRenderer } from '../render/blocks'
 import HtmlFrame from './HtmlFrame.vue'
+import SlideView from './SlideView.vue'
 import { highlightCode } from '../highlight'
 
 // 右侧分屏：按宿主给的 kind 渲染，不在这里二次判断扩展名
@@ -115,7 +116,7 @@ function onKeyResize(e: KeyboardEvent) {
       </button>
     </header>
 
-    <nav v-if="sections.length > 1" class="tabs">
+    <nav v-if="sections.length > 1 && doc?.kind !== 'slides'" class="tabs">
       <button
         v-for="(s, i) in sections"
         :key="i"
@@ -160,7 +161,7 @@ function onKeyResize(e: KeyboardEvent) {
           @error="mediaFailed = true"
         />
 
-        <PdfView v-else-if="doc.kind === 'pdf'" :src="doc.dataUrl ?? ''" :name="preview.file.name" class="pdf" />
+        <PdfView v-else-if="doc.kind === 'pdf'" :src="doc.dataUrl || doc.url || ''" :name="preview.file.name" class="pdf" />
 
         <div v-else-if="doc.kind === 'markdown'" class="prose" v-html="renderMarkdown(doc.text ?? '')" />
 
@@ -173,6 +174,8 @@ function onKeyResize(e: KeyboardEvent) {
         <div v-else-if="canDrawDiagram" class="diagram" v-html="diagramHtml" />
 
         <pre v-else-if="doc.kind === 'diagram'" class="code"><code>{{ doc.text }}</code></pre>
+
+        <SlideView v-else-if="doc.kind === 'slides'" v-model="activeSection" :sections="sections" :aspect="doc.aspect" :images="doc.images" />
 
         <div v-else-if="doc.kind === 'sections'" class="sections">
           <article v-if="current">

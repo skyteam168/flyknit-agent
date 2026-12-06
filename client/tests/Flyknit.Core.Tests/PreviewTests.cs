@@ -107,17 +107,89 @@ public class PreviewTests : IDisposable
     }
 
     [Fact]
+    public async Task ExcelFollowsWorkbookOrderAndShowsCellsTheWayExcelFormatsThem()
+    {
+        var path = Path.Combine(_dir, "formats.xlsx");
+        BuildFormattedXlsx(path);
+
+        var doc = await _registry.LoadAsync(path);
+        Assert.Equal(PreviewKind.Table, doc.Kind);
+        // 工作簿里「汇总」排第一，虽然它存在 sheet2.xml 里；veryHidden 的不显示，hidden 的标出来
+        Assert.Equal(new[] { "汇总", "明细", "备用（隐藏）" }, doc.Sections.Select(s => s.Title));
+
+        var rows = doc.Sections[0].Rows!;
+        Assert.Equal(new[] { "2026-09-30", "12,480", "98.6%", "¥15,320.50", "08:30", "TRUE", "#DIV/0!" }, rows[0]);
+        Assert.Equal(new[] { "2026-10-01 14:05", "0.3" }, rows[1]);
+        // 第 3、4 行是空的，第 5 行的内容不能跑到第 3 行
+        Assert.Empty(rows[2]);
+        Assert.Empty(rows[3]);
+        Assert.Equal(new[] { "第5行" }, rows[4]);
+    }
+
+    [Fact]
+    public async Task BigPdfsStreamFromDiskInsteadOfComingBackAsBase64()
+    {
+        var small = Path.Combine(_dir, "small.pdf");
+        File.WriteAllBytes(small, Encoding.ASCII.GetBytes("%PDF-1.4\n%%EOF"));
+        var doc = await _registry.LoadAsync(small);
+        Assert.StartsWith("data:application/pdf;base64,", doc.DataUrl);
+
+        var big = Path.Combine(_dir, "big.pdf");
+        using (var f = File.Create(big))
+        {
+            f.SetLength(PdfPreviewProvider.MaxBytes + 1);
+        }
+        doc = await _registry.LoadAsync(big);
+        Assert.Equal(PreviewKind.Pdf, doc.Kind);
+        Assert.Null(doc.DataUrl);
+        Assert.Equal(Path.GetFullPath(big), doc.MediaPath);
+
+        using (var f = File.Create(big))
+        {
+            f.SetLength(PdfPreviewProvider.MaxStreamBytes + 1);
+        }
+        doc = await _registry.LoadAsync(big);
+        Assert.NotNull(doc.Error);
+    }
+
+    [Fact]
+    public async Task PasswordProtectedOfficeFilesSaySoInsteadOfAZipError()
+    {
+        var path = Path.Combine(_dir, "secret.xlsx");
+        File.WriteAllBytes(path, new byte[] { 0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1, 0, 0, 0, 0 });
+        var doc = await _registry.LoadAsync(path);
+        Assert.Contains("密码", doc.Error);
+    }
+
+    [Theory]
+    [InlineData("old.ppt", ".pptx")]
+    [InlineData("old.doc", ".docx")]
+    [InlineData("old.xls", ".xlsx")]
+    public async Task OldOfficeFormatsExplainHowToOpenThem(string name, string newer)
+    {
+        var path = Path.Combine(_dir, name);
+        File.WriteAllBytes(path, new byte[] { 0xD0, 0xCF, 0x11, 0xE0 });
+        var doc = await _registry.LoadAsync(path);
+        Assert.Equal(PreviewKind.None, doc.Kind);
+        Assert.Contains("用默认应用打开", doc.Error);
+        Assert.Contains(newer, doc.Error);
+    }
+
+    [Fact]
     public async Task PowerPointComesBackAsOneSectionPerSlideInOrder()
     {
         var path = Path.Combine(_dir, "deck.pptx");
         BuildPptx(path);
 
         var doc = await _registry.LoadAsync(path);
-        Assert.Equal(PreviewKind.Sections, doc.Kind);
+        // 没有 presentation.xml 的文件也照样画成幻灯片，按文件名里的数字排
+        Assert.Equal(PreviewKind.Slides, doc.Kind);
         Assert.Equal(2, doc.Sections.Count);
-        // slide10 不能排在 slide2 前面
-        Assert.Contains("第 2 页", doc.Sections[0].Title);
-        Assert.Contains("第 10 页", doc.Sections[1].Title);
+        Assert.False(string.IsNullOrEmpty(doc.Sections[0].Html));
+        // slide10 不能排在 slide2 前面；页码按放映顺序（和 PowerPoint 一样），不是文件名里的数字
+        Assert.Contains("第 1 页", doc.Sections[0].Title);
+        Assert.Contains("第 2 页", doc.Sections[1].Title);
+        Assert.Contains("最后一页", doc.Sections[1].Title);
         Assert.Contains("营业部", doc.Sections[0].Title);
         Assert.Contains("第二行", doc.Sections[0].Text);
     }
@@ -234,6 +306,38 @@ public class PreviewTests : IDisposable
             """<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row>""" +
             """<row r="2"><c r="A2" t="s"><v>2</v></c><c r="C2" t="s"><v>3</v></c></row>""" +
             """</sheetData></worksheet>""");
+    }
+
+    private static void BuildFormattedXlsx(string path)
+    {
+        using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
+        const string ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        const string r = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+        Add(zip, "xl/workbook.xml",
+            $"""<?xml version="1.0"?><workbook xmlns="{ns}" xmlns:r="{r}"><sheets>""" +
+            """<sheet name="汇总" sheetId="2" r:id="rId2"/><sheet name="明细" sheetId="1" r:id="rId1"/>""" +
+            """<sheet name="备用" sheetId="3" state="hidden" r:id="rId3"/><sheet name="内部" sheetId="4" state="veryHidden" r:id="rId4"/></sheets></workbook>""");
+        Add(zip, "xl/_rels/workbook.xml.rels",
+            """<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">""" +
+            """<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>""" +
+            """<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>""" +
+            """<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet3.xml"/>""" +
+            """<Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet4.xml"/>""" +
+            """<Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>""");
+        // 样式 0 常规、1 日期(14)、2 千分位(3)、3 0.0%、4 ¥ 两位小数、5 h:mm、6 日期时间(22)
+        Add(zip, "xl/styles.xml",
+            $"""<?xml version="1.0"?><styleSheet xmlns="{ns}"><numFmts count="2"><numFmt numFmtId="164" formatCode="0.0%"/><numFmt numFmtId="165" formatCode="&quot;¥&quot;#,##0.00;[Red]\-&quot;¥&quot;#,##0.00"/></numFmts>""" +
+            """<cellXfs><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="3"/><xf numFmtId="164"/><xf numFmtId="165"/><xf numFmtId="20"/><xf numFmtId="22"/></cellXfs></styleSheet>""");
+        Add(zip, "xl/worksheets/sheet2.xml",
+            $"""<?xml version="1.0"?><worksheet xmlns="{ns}"><sheetData>""" +
+            """<row r="1"><c r="A1" s="1"><v>46295</v></c><c r="B1" s="2"><v>12480</v></c><c r="C1" s="3"><v>0.986</v></c><c r="D1" s="4"><v>15320.5</v></c>""" +
+            """<c r="E1" s="5"><v>0.354166666666667</v></c><c r="F1" t="b"><v>1</v></c><c r="G1" t="e"><v>#DIV/0!</v></c></row>""" +
+            """<row r="2"><c r="A2" s="6"><v>46296.5868055556</v></c><c r="B2"><v>0.30000000000000004</v></c><c r="C2" s="3"/></row>""" +
+            """<row r="5"><c r="A5" t="inlineStr"><is><t>第5行</t></is></c></row>""" +
+            """</sheetData></worksheet>""");
+        Add(zip, "xl/worksheets/sheet1.xml", $"""<?xml version="1.0"?><worksheet xmlns="{ns}"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>明细</t></is></c></row></sheetData></worksheet>""");
+        Add(zip, "xl/worksheets/sheet3.xml", $"""<?xml version="1.0"?><worksheet xmlns="{ns}"><sheetData/></worksheet>""");
+        Add(zip, "xl/worksheets/sheet4.xml", $"""<?xml version="1.0"?><worksheet xmlns="{ns}"><sheetData/></worksheet>""");
     }
 
     private static void BuildPptx(string path)

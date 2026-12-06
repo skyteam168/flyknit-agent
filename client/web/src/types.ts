@@ -245,12 +245,16 @@ export interface OutputFile {
   exists: boolean
 }
 
-export type PreviewKind = 'text' | 'markdown' | 'table' | 'sections' | 'image' | 'pdf' | 'diagram' | 'listing' | 'html' | 'video' | 'audio' | 'none'
+export type PreviewKind = 'text' | 'markdown' | 'table' | 'sections' | 'slides' | 'image' | 'pdf' | 'diagram' | 'listing' | 'html' | 'video' | 'audio' | 'none'
 
 export interface PreviewSection {
   title: string
   text?: string | null
   rows?: string[][] | null
+  /** kind=slides：这一页画好的完整 HTML（宿主生成，自带 CSP，只能放进不给任何权限的 sandbox iframe） */
+  html?: string | null
+  /** kind=slides：演讲者备注 */
+  notes?: string | null
 }
 
 export interface PreviewDoc {
@@ -266,6 +270,10 @@ export interface PreviewDoc {
   notice?: string | null
   error?: string | null
   sections: PreviewSection[]
+  /** kind=slides：页面宽高比（宽 / 高） */
+  aspect?: number | null
+  /** kind=slides：页面 HTML 里的占位符 fkimg-N- → 图片 data URI（每张图只传一份，显示前替换） */
+  images?: Record<string, string> | null
 }
 
 export interface TraceStep {

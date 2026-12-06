@@ -5,6 +5,7 @@ import BrandLoader from './BrandLoader.vue'
 import { ArrowUp, Download, ExternalLink, FolderOpen, MoreHorizontal, Pencil, Save, Share2, Star, StarOff, Trash2, X } from '@lucide/vue'
 import Popover from './Popover.vue'
 import HtmlFrame from './HtmlFrame.vue'
+import SlideView from './SlideView.vue'
 import { highlightLines } from '../highlight'
 import { bridge } from '../bridge'
 import { renderMarkdown } from '../markdown'
@@ -151,7 +152,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       <button v-if="embedded" type="button" class="icon-btn" :aria-label="t('library.close')" @click="emit('close')"><X :size="20" /></button>
     </header>
 
-    <nav v-if="sections.length > 1 && !editing" class="tabs">
+    <nav v-if="sections.length > 1 && !editing && doc?.kind !== 'slides'" class="tabs">
       <button v-for="(s, i) in sections" :key="i" type="button" :class="{ on: i === section }" @click="section = i">{{ s.title }}</button>
     </nav>
 
@@ -179,6 +180,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
             </div>
           </template>
         </HtmlFrame>
+        <SlideView v-else-if="doc.kind === 'slides'" v-model="section" :sections="sections" :aspect="doc.aspect" :images="doc.images" />
         <article v-else-if="doc.kind === 'sections' && current" class="prose">
           <h3>{{ current.title }}</h3>
           <p class="pre">{{ current.text }}</p>
