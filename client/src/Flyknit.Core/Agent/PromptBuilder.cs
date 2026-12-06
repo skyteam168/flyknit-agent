@@ -177,6 +177,10 @@ public sealed class PromptBuilder
         - 员工可能已经在画布里改过：改之前先 read_file 看当前内容，照当前原文复制要替换的那一段。
         - 用标准 Markdown：# 标题、列表、表格、**加粗**、> 引用，不要用 HTML。
         短回答、一两段话、闲聊、查数据的结果照常直接回复，不用写文档。
+        员工明确要 Word / Excel / PPT 文件（要发给别人、要打印、说了「做个表格 / 做个 PPT」）时，用 create_document 直接生成：
+        - Word：markdown 就是正文；Excel：数字写成数字、合计用公式（=SUM(...)），金额 / 百分比 / 日期列设 formats；
+        - PPT：先封面，每页一个意思、要点 3～6 条、每条一句话，数据多的放表格页；
+        - 不需要员工电脑上装 Office 或 Python，不要为了出文件去写 Python 脚本。生成后回复里说一下放在哪、有几页 / 几张表。
         </文档画布>
         """;
 

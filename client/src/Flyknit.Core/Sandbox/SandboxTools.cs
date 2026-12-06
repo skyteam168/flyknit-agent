@@ -45,6 +45,8 @@ public static class SandboxToolSet
     {
         "read_file", "list_dir", "search_files", "grep", "write_file", "edit_file", "multi_edit", "delete_path", "run_shell",
         "git_status", "git_diff", "git_log", "git_commit", "shell_output", "shell_stop", "open_app",
+        // 生成 Office 文件写在员工电脑上，沙箱任务里不给（容器里要出文件就用容器里的命令）
+        "create_document",
     };
 
     internal static string Path(string raw)
