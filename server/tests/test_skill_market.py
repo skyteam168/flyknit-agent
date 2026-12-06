@@ -155,3 +155,141 @@ def test_image_processing_script_works(tmp_path):
     img.main(["collage", str(src), "--cols", "2", "--cell", "200x200", "--gap", "10", "--output", str(tmp_path / "拼图.jpg")])
     assert Image.open(tmp_path / "拼图.jpg").size == (430, 220)
     assert (src / "p0.jpg").read_bytes() == before  # 原图不动
+
+
+async def test_industry_suites_import_on_demand(client, device_headers):
+    """行业套件：启动不自动导入；IT 点了才导入技能 + 建套件（可只给某部门）；再导入不覆盖 IT 改过的。"""
+    r = await client.get("/api/v1/admin/skill-suites/industry", headers=ADMIN)
+    assert r.status_code == 200
+    overview = {t["id"]: t for t in r.json()}
+    assert set(overview) == {"ecommerce", "foreign-trade", "design"}
+    assert not any(t["installed"] for t in overview.values())  # 没点导入之前什么都没有
+    assert all(s["bundled"] for s in overview["foreign-trade"]["skills"])
+    assert (await client.get("/api/v1/admin/skill-suites", headers=ADMIN)).json() == []
+
+    # 共享 token 之外没有管理身份不能导入
+    assert (await client.post("/api/v1/admin/skill-suites/industry/import", json={"ids": ["design"]})).status_code in (401, 403)
+    bad = await client.post("/api/v1/admin/skill-suites/industry/import", headers=ADMIN, json={"ids": ["games"]})
+    assert bad.status_code == 400
+
+    # 外贸套件只给「外贸部」；这台测试电脑不在外贸部，员工端看不到
+    r = await client.post("/api/v1/admin/skill-suites/industry/import", headers=ADMIN,
+                          json={"ids": ["foreign-trade"], "scope_departments": ["外贸部"]})
+    assert r.status_code == 200, r.text
+    res = r.json()
+    assert res["created_suites"] == ["foreign-trade"] and "trade-documents" in res["imported_skills"]
+    skills = {s["name"]: s for s in (await client.get("/api/v1/admin/skills", headers=ADMIN)).json()}
+    assert skills["trade-documents"]["origin"] == "行业套件" and skills["trade-documents"]["category"] == "office"
+    assert (await client.get("/api/v1/client/skill-suites", headers=device_headers)).json() == []
+
+    # 设计套件引用内置的图片处理技能：测试里没导入内置技能，就不放进套件并说明
+    r = await client.post("/api/v1/admin/skill-suites/industry/import", headers=ADMIN, json={"ids": ["design"]})
+    res = r.json()
+    assert res["missing_skills"] == {"design": ["image-processing"]}
+    suites = {s["id"]: s for s in (await client.get("/api/v1/client/skill-suites", headers=device_headers)).json()}
+    assert "image-processing" not in suites["design"]["skills"] and "design-poster" in suites["design"]["skills"]
+    r = await client.get("/api/v1/client/skills/design-poster/download", headers=device_headers)
+    assert r.status_code == 200 and "design-poster/SKILL.md" in zipfile.ZipFile(io.BytesIO(r.content)).namelist()
+
+    # IT 改过套件和技能：再导入不覆盖，只报告已有
+    body = {"id": "design", "name": "美工", "description": "", "theme": "rose", "icon": "palette", "skills": ["design-poster"]}
+    assert (await client.put("/api/v1/admin/skill-suites/design", headers=ADMIN, json=body)).status_code == 200
+    r = await client.post("/api/v1/admin/skill-suites/industry/import", headers=ADMIN, json={"ids": ["design", "ecommerce"]})
+    res = r.json()
+    assert res["existing_suites"] == ["design"] and res["created_suites"] == ["ecommerce"]
+    assert "design-poster" not in res["imported_skills"]  # 已经是最新版本
+    suite = next(s for s in (await client.get("/api/v1/admin/skill-suites", headers=ADMIN)).json() if s["id"] == "design")
+    assert suite["name"] == "美工" and suite["skills"] == ["design-poster"]
+    overview = {t["id"]: t for t in (await client.get("/api/v1/admin/skill-suites/industry", headers=ADMIN)).json()}
+    assert all(t["installed"] for t in overview.values())
+
+
+def test_industry_skill_packages_are_valid():
+    """随服务端发布的行业技能都能通过技能包检查，套件里引用的技能都存在（自带或内置）。"""
+    from app.services import industry_suite_service, skill_library, skill_market
+
+    bundled = {p.name for p in (industry_suite_service.ROOT / "skills").iterdir() if p.is_dir()}
+    builtin = {p.name for p in skill_market.BUILTIN_DIR.iterdir() if p.is_dir()}
+    used = set()
+    for t in industry_suite_service.templates():
+        assert t["theme"] in skill_market.THEMES and t["icon"] in skill_market.ICONS
+        assert skill_market.SUITE_ID.fullmatch(t["id"])
+        used.update(t["skills"])
+        assert set(t["skills"]) <= bundled | builtin
+    assert bundled <= used  # 没有孤儿技能
+    for name in bundled:
+        parsed = skill_library.parse_packages(skill_market._zip_dir(industry_suite_service.ROOT / "skills" / name))[0]
+        meta, _ = skill_library.split_frontmatter((industry_suite_service.ROOT / "skills" / name / "SKILL.md").read_text("utf-8"))
+        assert parsed.name == name and meta.get("category") in skill_market.CATEGORIES
+
+
+def _load(path: str, mod: str):
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(mod, Path(__file__).resolve().parents[1] / path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_image_sizes_presets_and_smart_crop(tmp_path):
+    """一张图出多个平台尺寸：尺寸对、亚马逊补白底不丢内容、智能裁剪跟着画面内容走。"""
+    pytest.importorskip("PIL")
+    from PIL import Image, ImageDraw
+
+    img = _load("app/builtin_skills/image-processing/scripts/img.py", "img_sizes")
+    src = tmp_path / "in"
+    src.mkdir()
+    pic = Image.new("RGB", (1600, 800), (240, 240, 240))
+    pic.paste(Image.effect_noise((300, 300), 120).convert("RGB"), (1200, 250))  # 商品在右边
+    pic.save(src / "p.png")
+
+    img.main(["sizes", str(src / "p.png"), "--presets", "taobao,amazon,douyin", "--size", "1200x800", "--out", str(tmp_path / "o")])
+    out = tmp_path / "o"
+    assert Image.open(out / "taobao/p.png").size == (800, 800)
+    assert Image.open(out / "douyin/p.png").size == (1080, 1920)
+    assert Image.open(out / "1200x800/p.png").size == (1200, 800)
+    amazon = Image.open(out / "amazon/p.png").convert("RGB")
+    assert amazon.size == (2000, 2000) and amazon.getpixel((5, 5)) == (255, 255, 255)  # 补白底，不裁
+
+    # 智能裁剪把右边的商品留在画面里（居中裁会裁掉）
+    def busy(p):
+        g = Image.open(p).convert("L")
+        return sum(abs(g.getpixel((x, y)) - 240) > 30 for x in range(0, g.width, 8) for y in range(0, g.height, 8))
+
+    assert busy(out / "taobao/p.png") > 400
+    img.main(["sizes", str(src / "p.png"), "--presets", "taobao", "--mode", "center", "--out", str(tmp_path / "c")])
+    assert busy(tmp_path / "c/taobao/p.png") < 50
+
+    with pytest.raises(SystemExit):
+        img.main(["sizes", str(src / "p.png"), "--presets", "myspace"])
+
+
+def test_trade_documents_totals_and_excel(tmp_path, capsys):
+    """外贸单证脚本：金额用十进制算、合计对、英文大写金额对、PL 不出价格、不覆盖同名文件。"""
+    import json
+
+    docs = _load("app/industry_suites/skills/trade-documents/scripts/trade_docs.py", "trade_docs")
+    order = {"type": "pi", "number": "PI-1", "currency": "USD", "seller": {"name": "A"}, "buyer": {"name": "B"},
+             "items": [{"description": "Upper", "qty": 1200, "unit_price": 3.85, "cartons": 24, "net_kg": 180, "gross_kg": 204, "cbm": 1.62},
+                       {"description": "Insole", "qty": 3, "unit_price": "0.1", "cartons": 1, "net_kg": 0.5, "gross_kg": 1, "cbm": 0.01}]}
+    src = tmp_path / "o.json"
+    src.write_text(json.dumps(order), "utf-8")
+    rows, total = docs.compute(order)
+    assert str(total["amount"]) == "4620.30" and str(total["cbm"]) == "1.63" and total["cartons"] == 25
+    assert docs.amount_words(total["amount"], "USD") == "SAY US DOLLARS FOUR THOUSAND SIX HUNDRED TWENTY AND CENTS THIRTY ONLY"
+    assert docs.amount_words(docs.Decimal("1000000"), "EUR") == "SAY EUROS ONE MILLION ONLY"
+
+    assert docs.main([str(src), "--check"]) is None and not list(tmp_path.glob("*.xlsx"))
+    first = docs.main([str(src), "--format", "csv"])
+    second = docs.main([str(src), "--format", "csv"])
+    assert first.name == "PI-1.csv" and second.name == "PI-1-2.csv"
+    assert "4620.00" in first.read_text("utf-8-sig")
+    pl = docs.main([str(src), "--type", "pl", "--format", "csv"])
+    assert pl.name == "PI-1-PL.csv" and "Unit Price" not in pl.read_text("utf-8-sig") and "25 CTNS" in pl.read_text("utf-8-sig")
+    pytest.importorskip("openpyxl")
+    import openpyxl
+
+    x = docs.main([str(src)])
+    cells = [c for row in openpyxl.load_workbook(x).active.iter_rows(values_only=True) for c in row if c is not None]
+    assert "PROFORMA INVOICE" in cells and 4620.3 in cells

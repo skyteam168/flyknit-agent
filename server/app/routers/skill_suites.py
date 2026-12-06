@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..db import get_session
 from ..deps import require_admin, require_device
 from ..models import Device, SkillPackage, SkillSuite
-from ..services import config_events, skill_market
+from ..services import config_events, industry_suite_service, skill_market
 
 router = APIRouter(prefix="/api/v1/admin/skill-suites", tags=["skills"], dependencies=[Depends(require_admin)])
 client_router = APIRouter(prefix="/api/v1/client", tags=["skills"])
@@ -47,6 +47,26 @@ async def _check(session: AsyncSession, body: SuiteIn) -> None:
 async def meta():
     """后台下拉框用：分类、封面颜色、图标。"""
     return {"categories": skill_market.CATEGORIES, "themes": list(skill_market.THEMES), "icons": list(skill_market.ICONS)}
+
+
+class IndustryImportIn(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=10)
+    scope_departments: list[str] = Field(default_factory=list, max_length=200)
+
+
+@router.get("/industry")
+async def industry_overview(session: AsyncSession = Depends(get_session)):
+    """随服务端发布的行业套件（电商 / 外贸 / 设计）：有哪些技能、导入过没有。"""
+    return await industry_suite_service.overview(session)
+
+
+@router.post("/industry/import")
+async def industry_import(body: IndustryImportIn, session: AsyncSession = Depends(get_session)):
+    """IT 点「导入」才导入：技能进公司技能库，建套件（可只给某些部门）。已有的不覆盖。"""
+    try:
+        return await industry_suite_service.import_suites(session, body.ids, [d.strip() for d in body.scope_departments if d.strip()])
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 @router.get("")
