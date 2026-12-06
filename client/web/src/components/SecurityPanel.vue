@@ -460,6 +460,8 @@ h3 {
 }
 /* 关掉某一项之前的后果提示，盖住整个设置弹窗而不是只盖住滚动区 */
 .ask {
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
   position: fixed;
   inset: 0;
   z-index: 80;

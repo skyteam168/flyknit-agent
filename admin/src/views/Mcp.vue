@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { UploadRequestOptions } from 'element-plus'
-import { CircleCheckFilled, Delete, DocumentCopy, Edit, Plus, Refresh, Search, Connection, WarningFilled } from '@element-plus/icons-vue'
+import { Delete, DocumentCopy, Edit, Plus, Refresh, Search, Connection } from '@element-plus/icons-vue'
 import { api } from '@/api'
 import type { ItemScope, McpDraft, McpField, McpTestResult, McpVendor, McpVendorIn } from '@/api/types'
 import { dateTime } from '@/utils/format'
@@ -577,7 +577,7 @@ async function runTest() {
     </el-dialog>
 
     <!-- 测试连接 -->
-    <el-dialog :model-value="testing !== null" :title="`测试连接 · ${testing?.name ?? ''}`" width="560px" @close="testing = null">
+    <el-dialog :model-value="testing !== null" :title="`测试连接 · ${testing?.name ?? ''}`" width="680px" @close="testing = null">
       <template v-if="testing">
         <el-form v-if="testInputs.length" label-width="96px">
           <el-form-item v-for="f in testInputs" :key="f.key" :label="f.label || f.key">
@@ -588,25 +588,29 @@ async function runTest() {
         <template v-else-if="testResult">
           <el-alert v-if="testResult.ok" type="success" :closable="false" show-icon>
             <template #title>
-              <el-icon><CircleCheckFilled /></el-icon>
               连上了{{ testResult.server_name ? `：${testResult.server_name} ${testResult.server_version}` : '' }}，共 {{ testResult.tools.length }} 个工具
             </template>
           </el-alert>
           <el-alert v-else type="error" :closable="false" show-icon>
-            <template #title><el-icon><WarningFilled /></el-icon> {{ testResult.error }}</template>
+            <template #title>{{ testResult.error }}</template>
           </el-alert>
           <template v-if="testResult.tools.length">
             <p class="hint">勾选查询类工具标为「只读」，员工用它们时不再每次确认。拿不准的不要勾。</p>
-            <el-checkbox-group v-model="readonlyMarks">
+            <!-- 左边一列名称 + 说明（各占一行，说明最多两行，悬停看全文），右边一列固定宽度放标签 / 勾选，互不挤压 -->
+            <el-checkbox-group v-model="readonlyMarks" class="tool-group">
               <ul class="tool-list">
                 <li v-for="t in testResult.tools" :key="t.name">
-                  <div class="tool-row">
-                    <code>{{ t.name }}</code>
+                  <div class="tool-text">
+                    <code :title="t.name">{{ t.name }}</code>
+                    <small v-if="t.description" :title="t.description">{{ t.description }}</small>
+                  </div>
+                  <div class="tool-mark">
                     <el-tag v-if="t.read_only" size="small" type="success">对方已声明只读</el-tag>
-                    <el-tag v-else-if="t.destructive" size="small" type="danger">对方声明会删改数据，标只读也不生效</el-tag>
+                    <el-tooltip v-else-if="t.destructive" content="对方声明这个工具会删改数据，标只读也不生效" placement="top">
+                      <el-tag size="small" type="danger">会删改数据</el-tag>
+                    </el-tooltip>
                     <el-checkbox v-else :value="t.name">只读</el-checkbox>
                   </div>
-                  <small>{{ t.description }}</small>
                 </li>
               </ul>
             </el-checkbox-group>
@@ -829,30 +833,61 @@ async function runTest() {
 .test-wait {
   height: 80px;
 }
+.tool-group {
+  /* el-checkbox-group 自带 font-size: 0 / line-height: 0，名称行会被压成 0 高、和说明叠在一起 */
+  display: block;
+  width: 100%;
+  font-size: 13px;
+  line-height: 1.5;
+}
 .tool-list {
-  max-height: 280px;
+  max-height: 360px;
   margin: 12px 0 0;
-  padding: 0;
+  padding: 0 4px 0 0;
   overflow-y: auto;
   list-style: none;
+  border-top: 1px solid var(--line);
 }
 .tool-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 112px;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 2px;
+  border-bottom: 1px solid var(--line);
+}
+.tool-text {
   display: flex;
   flex-direction: column;
-  padding: 6px 0;
-  border-bottom: 1px solid var(--line);
+  gap: 3px;
+  min-width: 0;
+}
+.tool-text code,
+.tool-text small {
+  /* 不让 flex 把带 overflow 的行压扁成 0 高（原来名称和说明叠在一起就是这个原因） */
+  flex: none;
+}
+.tool-text code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
   font-size: 13px;
+  font-weight: 500;
 }
-.tool-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.tool-row code {
-  flex: 1;
-}
-.tool-list small {
+.tool-text small {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   color: var(--ink-faint);
+  font-size: 12px;
+  line-height: 1.6;
+  word-break: break-word;
+}
+.tool-mark {
+  display: flex;
+  justify-content: flex-end;
 }
 .scope-line {
   display: flex;

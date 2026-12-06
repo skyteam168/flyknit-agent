@@ -83,10 +83,6 @@ async function submit() {
           <el-button type="primary" size="large" class="submit" :loading="loading" @click="submit">登录</el-button>
         </el-form>
 
-        <p class="foot">
-          还没有账号？请 IT 在服务器上执行<br />
-          <code>python -m scripts.setup_admin --add 用户名 --name "姓名"</code>
-        </p>
       </div>
     </section>
   </div>
@@ -205,21 +201,6 @@ async function submit() {
 }
 .submit {
   width: 100%;
-}
-.foot {
-  margin: 22px 0 0;
-  color: var(--ink-faint);
-  font-size: 12px;
-  line-height: 1.7;
-}
-.foot code {
-  display: inline-block;
-  margin-top: 4px;
-  padding: 2px 6px;
-  border-radius: 4px;
-  background: var(--chip);
-  color: var(--ink-soft);
-  font-size: 11.5px;
 }
 @media (max-width: 900px) {
   .login {

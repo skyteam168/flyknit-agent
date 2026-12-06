@@ -63,7 +63,7 @@ function pick(id: string) {
       </div>
     </div>
   </div>
-  <div v-if="historyOpen" class="scrim" @click="historyOpen = false" />
+  <div v-if="historyOpen" class="scrim plain" @click="historyOpen = false" />
 </template>
 
 <style scoped>

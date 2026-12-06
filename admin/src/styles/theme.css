@@ -248,3 +248,9 @@ code,
 .el-tag {
   font-weight: 500;
 }
+
+/* 弹窗 / 抽屉 / 确认框打开时，背后的页面模糊，和员工端一致 */
+.el-overlay {
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
