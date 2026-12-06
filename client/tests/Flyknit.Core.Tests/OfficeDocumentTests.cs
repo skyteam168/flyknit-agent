@@ -79,8 +79,7 @@ public sealed class OfficeDocumentTests : IDisposable
                 {
                     continue;
                 }
-                var target = Path.GetFullPath(Path.Combine("/x", baseDir, rel.Attribute("Target")!.Value)).Replace('\\', '/');
-                Assert.Contains(target["/x/".Length..].TrimStart('/'), names);
+                Assert.Contains(ZipPath(baseDir, rel.Attribute("Target")!.Value), names);
             }
         }
         // 每个部件都在 [Content_Types].xml 里有类型
@@ -91,6 +90,24 @@ public sealed class OfficeDocumentTests : IDisposable
         {
             Assert.True(overrides.Contains(n) || defaults.Contains(Path.GetExtension(n).TrimStart('.')), $"{n} 没有内容类型");
         }
+    }
+
+    /// <summary>包内相对路径按 zip 规则解析（只认 /、..），不经过文件系统——Windows 上 GetFullPath 会带上盘符。</summary>
+    private static string ZipPath(string baseDir, string target)
+    {
+        var parts = new List<string>();
+        foreach (var seg in (target.StartsWith('/') ? target : baseDir + target).Split('/'))
+        {
+            if (seg == "..")
+            {
+                parts.RemoveAt(parts.Count - 1);
+            }
+            else if (seg is not ("" or "."))
+            {
+                parts.Add(seg);
+            }
+        }
+        return string.Join('/', parts);
     }
 
     private static void Dump(string name, byte[] bytes)
