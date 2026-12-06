@@ -1,0 +1,32 @@
+using Flyknit.Core.Agent;
+using Flyknit.Core.Agent.Extensions;
+using Flyknit.Core.Chat;
+using Flyknit.Core.Tools;
+
+namespace Flyknit.Core.Documents;
+
+/// <summary>
+/// 功能模块「生成 Office 文件」（docs/office-documents.md、docs/extension-architecture.md）：
+/// 办事对话里加上 <see cref="CreateDocumentTool"/> 和一段用法说明。底座（ToolRegistry.CreateDefault、PromptBuilder）不认识它。
+/// 写权限、备份、改动记录都在工具自己里面走 write_file 那一套；计划模式、专家限制由宿主照常再筛一遍。
+/// 「什么时候出文件、怎么写好」的做法放在「通用办公」等技能里，这里只留最基本的几句。
+/// </summary>
+public sealed class OfficeDocumentsRunExtension : IRunExtension<RunScope>
+{
+    public const string ExtensionId = "office_documents";
+
+    public string Id => ExtensionId;
+    public IReadOnlyCollection<string> Excludes { get; } = Array.Empty<string>();
+
+    public const string Guide = """
+        ## 生成 Word / Excel / PPT
+        员工明确要 Word / Excel / PPT 文件（要发给别人、要打印、说了「做个表格 / 做个 PPT / 出一份 Word」）时，用 create_document 直接生成，
+        不需要电脑上装 Office 或 Python，不要为了出文件去写 Python 脚本。只要一篇文字、想先在画布里改的，照常写 .md。
+        生成后回复里说一下放在哪、有几页 / 几张表，不要把内容再贴一遍。
+        """;
+
+    public ValueTask<RunContribution?> PrepareAsync(RunScope scope, CancellationToken ct) =>
+        ValueTask.FromResult<RunContribution?>(scope.Conversation.Mode == ConversationMode.Agent
+            ? new RunContribution { SystemPrompt = Guide, Tools = new ITool[] { new CreateDocumentTool() } }
+            : null);
+}

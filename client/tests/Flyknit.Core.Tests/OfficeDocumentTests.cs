@@ -1,7 +1,11 @@
 using System.IO.Compression;
 using System.Text.Json;
 using System.Xml.Linq;
+using Flyknit.Core.Agent;
+using Flyknit.Core.Agent.Extensions;
+using Flyknit.Core.Chat;
 using Flyknit.Core.Documents;
+using Flyknit.Core.Storage;
 using Flyknit.Core.Security;
 using Flyknit.Core.Tools;
 using Xunit;
@@ -361,6 +365,43 @@ public sealed class OfficeDocumentTests : IDisposable
         Assert.Contains("create_document", Flyknit.Core.Sandbox.SandboxToolSet.Replaces);     // 沙箱任务里不写员工电脑
         Assert.True(ToolKinds.Matches(ToolKinds.Write, tool));                                // 专家禁用「写文件」类时一起禁
         Assert.Contains("create_document", Flyknit.Core.Agent.LoopGuard.TargetTools);
-        Assert.NotNull(ToolRegistry.CreateDefault().Get("create_document"));
+    }
+
+    // ---------- 功能模块 ----------
+
+    [Fact]
+    public async Task TheToolComesFromAFeatureModuleNotTheBase()
+    {
+        // 底座不认识它：默认工具表、底座提示词里都没有
+        Assert.Null(ToolRegistry.CreateDefault().Get("create_document"));
+        Assert.DoesNotContain("create_document", PromptBuilder.DocumentGuide);
+
+        var feature = new OfficeDocumentsRunExtension();
+        var agent = await feature.PrepareAsync(Scope(ConversationMode.Agent), CancellationToken.None);
+        Assert.NotNull(agent);
+        Assert.Equal("create_document", Assert.Single(agent!.Tools).Name);
+        Assert.Contains("create_document", agent.SystemPrompt);
+        Assert.Null(agent.AllowTool);       // 只加工具，不放宽、不收紧别的
+        Assert.Null(agent.CapPermission);
+
+        // 对话模式没有工具（不变量 4）
+        Assert.Null(await feature.PrepareAsync(Scope(ConversationMode.Chat), CancellationToken.None));
+        using var chat = await new RunExtensionPipeline<RunScope>(new[] { feature }).PrepareAsync(Scope(ConversationMode.Chat), CancellationToken.None, chat: true);
+        Assert.Empty(chat.ActiveIds);
+    }
+
+    private static RunScope Scope(ConversationMode mode) => new()
+    {
+        Conversation = new Conversation { Id = "c1", Mode = mode },
+        Query = "把这周的产量做成 Excel",
+        History = new[] { ChatMessage.User("把这周的产量做成 Excel") },
+        RunId = "r1",
+        Scene = "agent",
+        Confirm = new AllowAll(),
+    };
+
+    private sealed class AllowAll : IConfirmationHandler
+    {
+        public Task<ConfirmChoice> ConfirmAsync(ConfirmRequest request, CancellationToken ct) => Task.FromResult(ConfirmChoice.AllowOnce);
     }
 }

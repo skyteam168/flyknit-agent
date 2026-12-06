@@ -3,6 +3,16 @@
 员工要的多半是「能直接发出去的文件」。以前 AI 只能写 Markdown / CSV，或者在员工电脑上跑 Python + python-docx / openpyxl——工厂办公电脑基本没装。
 `create_document` 用 Core 自带的写入器生成 .docx / .xlsx / .pptx，只用 `System.IO.Compression`，不引入第三方库，也不需要 Office。
 
+## 功能模块
+
+它是功能模块，不在底座里（`docs/extension-architecture.md`）：
+
+- 桌面端由 `OfficeDocumentsRunExtension`（`Documents/OfficeDocumentsFeature.cs`）在**办事对话**里加上工具和几句用法；`ToolRegistry.CreateDefault()`、`PromptBuilder` 都不认识它。对话模式没有。
+- 命令行 / IDE（`HeadlessSession.BuildTools`）没有扩展管道，由会话直接加上。
+- 派给专家的子任务（`ask_expert`）用底座工具表，没有它（和 `render_image` 一样），要出文件由主助手来做。
+- 「什么时候出文件、怎么写好周报 / 汇报 PPT」放在「通用办公」等技能里，不往提示词里堆。
+- 写文件类的名单（下面「安全」一节）照旧按名字认它：名单只会收紧，留着不影响底座。
+
 ## 工具
 
 | 参数 | 说明 |
