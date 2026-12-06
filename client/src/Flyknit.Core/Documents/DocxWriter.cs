@@ -9,23 +9,49 @@ namespace Flyknit.Core.Documents;
 /// 把文档画布里的文档导出成 Word（.docx）。
 /// Markdown 由界面那边用 markdown-it 解析好，拆成这里的几种块（标题、段落、列表、引用、代码、表格、分隔线）传过来：
 /// 解析只做一遍、和界面显示的一致，这边只管按 OpenXML 写出来，不引入第三方库（只用 System.IO.Compression）。
+/// AI 生成文档（create_document）时 Markdown 由 <see cref="MarkdownBlocks"/> 拆块；图片块（image）只有调用方给了
+/// <c>images</c> 才会放进去（界面导出不带图片读取，不会因为一个块就去读本机文件）。
 /// </summary>
 public static class DocxWriter
 {
-    public static void Write(Stream output, DocModel doc)
+    /// <summary>正文宽度（A4 减左右各 1 英寸页边距），图片最宽这么宽。</summary>
+    private const long BodyCx = 5_759_450;
+    private const long MaxImageCy = 7_200_000;
+
+    public static void Write(Stream output, DocModel doc, Func<string, OfficeImage?>? images = null)
     {
         using var zip = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true);
         var lists = new ListNumbers();
+        var media = new List<OfficeImage>();
         var body = new StringBuilder();
         foreach (var block in doc.Blocks)
         {
+            if (block.Type == "image")
+            {
+                var img = images is null || string.IsNullOrWhiteSpace(block.Text) ? null : images(block.Text!);
+                if (img is null)
+                {
+                    // 读不到的图片写一行说明，不让整份文档失败
+                    Paragraph(body, "", new List<DocRun> { new() { Text = $"[图片：{block.Text}]", Italic = true } });
+                    continue;
+                }
+                media.Add(img);
+                Image(body, img, media.Count, block.Runs);
+                continue;
+            }
             WriteBlock(body, block, lists);
         }
 
-        Add(zip, "[Content_Types].xml", ContentTypes);
+        Add(zip, "[Content_Types].xml", media.Count == 0 ? ContentTypes : ContentTypes.Replace("<Default Extension=\"xml\"",
+            string.Concat(media.Select(m => m.Extension).Distinct().Select(e => $"<Default Extension=\"{e}\" ContentType=\"image/{e}\"/>")) + "<Default Extension=\"xml\""));
         Add(zip, "_rels/.rels", RootRels);
-        Add(zip, "docProps/core.xml", Core(doc.Title));
-        Add(zip, "word/_rels/document.xml.rels", DocumentRels);
+        Add(zip, "docProps/core.xml", OfficeParts.Core(doc.Title));
+        Add(zip, "word/_rels/document.xml.rels", media.Count == 0 ? DocumentRels : DocumentRels.Replace("</Relationships>",
+            string.Concat(media.Select((m, i) => $"<Relationship Id=\"rIdImg{i + 1}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/image{i + 1}.{m.Extension}\"/>")) + "</Relationships>"));
+        for (var i = 0; i < media.Count; i++)
+        {
+            OfficeParts.Add(zip, $"word/media/image{i + 1}.{media[i].Extension}", media[i].Data);
+        }
         Add(zip, "word/styles.xml", Styles);
         Add(zip, "word/numbering.xml", lists.Xml());
         Add(zip, "word/document.xml",
@@ -34,11 +60,33 @@ public static class DocxWriter
             "</w:body></w:document>");
     }
 
-    public static byte[] ToBytes(DocModel doc)
+    public static byte[] ToBytes(DocModel doc, Func<string, OfficeImage?>? images = null)
     {
         using var ms = new MemoryStream();
-        Write(ms, doc);
+        Write(ms, doc, images);
         return ms.ToArray();
+    }
+
+    /// <summary>居中放一张图（按正文宽度等比缩小），下面一行灰色小字写说明（有的话）。</summary>
+    private static void Image(StringBuilder w, OfficeImage img, int n, List<DocRun>? caption)
+    {
+        var (cx, cy) = img.Fit(BodyCx, MaxImageCy);
+        var alt = Escape(string.Concat((caption ?? new()).Select(r => r.Text)));
+        w.Append("<w:p><w:pPr><w:jc w:val=\"center\"/></w:pPr><w:r><w:drawing>")
+            .Append($"<wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\"><wp:extent cx=\"{cx}\" cy=\"{cy}\"/>")
+            .Append($"<wp:docPr id=\"{n}\" name=\"图片 {n}\" descr=\"{alt}\"/>")
+            .Append("<wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect=\"1\"/></wp:cNvGraphicFramePr>")
+            .Append("<a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:pic>")
+            .Append($"<pic:nvPicPr><pic:cNvPr id=\"{n}\" name=\"image{n}.{img.Extension}\"/><pic:cNvPicPr/></pic:nvPicPr>")
+            .Append($"<pic:blipFill><a:blip r:embed=\"rIdImg{n}\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>")
+            .Append($"<pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"{cx}\" cy=\"{cy}\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr>")
+            .Append("</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>");
+        if (alt.Length > 0)
+        {
+            w.Append("<w:p><w:pPr><w:pStyle w:val=\"Caption\"/></w:pPr>");
+            Runs(w, caption);
+            w.Append("</w:p>");
+        }
     }
 
     private static void WriteBlock(StringBuilder w, DocBlock b, ListNumbers lists)
@@ -195,13 +243,7 @@ public static class DocxWriter
         return SecurityElement.Escape(clean.ToString()) ?? "";
     }
 
-    private static void Add(ZipArchive zip, string name, string content)
-    {
-        var entry = zip.CreateEntry(name, CompressionLevel.Optimal);
-        using var s = entry.Open();
-        var bytes = new UTF8Encoding(false).GetBytes(content);
-        s.Write(bytes, 0, bytes.Length);
-    }
+    private static void Add(ZipArchive zip, string name, string content) => OfficeParts.Add(zip, name, content);
 
     /// <summary>每个列表一个编号实例：有序列表各自从 1 开始，不会接着上一个列表往下数。</summary>
     private sealed class ListNumbers
@@ -254,7 +296,9 @@ public static class DocxWriter
         }
     }
 
-    private const string Ns = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"";
+    private const string Ns = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" " +
+        "xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" " +
+        "xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"";
 
     private const string ContentTypes =
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
@@ -281,14 +325,6 @@ public static class DocxWriter
         "<Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering\" Target=\"numbering.xml\"/>" +
         "</Relationships>";
 
-    private static string Core(string title) =>
-        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
-        "<cp:coreProperties xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" " +
-        "xmlns:dcterms=\"http://purl.org/dc/terms/\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">" +
-        $"<dc:title>{Escape(title)}</dc:title><dc:creator>FlyknitBuddy</dc:creator>" +
-        $"<dcterms:created xsi:type=\"dcterms:W3CDTF\">{DateTime.UtcNow:yyyy-MM-ddTHH:mm:ssZ}</dcterms:created>" +
-        "</cp:coreProperties>";
-
     // 正文用等线 / Calibri（中文、越南语都能显示）；标题、引用、代码各一种样式，Word 里能直接改样式统一调整
     private const string Fonts = "<w:rFonts w:ascii=\"Calibri\" w:hAnsi=\"Calibri\" w:eastAsia=\"等线\" w:cs=\"Calibri\"/>";
 
@@ -305,6 +341,8 @@ public static class DocxWriter
         "<w:style w:type=\"paragraph\" w:styleId=\"Code\"><w:name w:val=\"Code\"/><w:basedOn w:val=\"Normal\"/>" +
         "<w:pPr><w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"F5F5F5\"/><w:spacing w:after=\"0\" w:line=\"240\" w:lineRule=\"auto\"/></w:pPr>" +
         "<w:rPr><w:rFonts w:ascii=\"Consolas\" w:hAnsi=\"Consolas\" w:eastAsia=\"等线\" w:cs=\"Consolas\"/><w:sz w:val=\"19\"/></w:rPr></w:style>" +
+        "<w:style w:type=\"paragraph\" w:styleId=\"Caption\"><w:name w:val=\"caption\"/><w:basedOn w:val=\"Normal\"/><w:qFormat/>" +
+        "<w:pPr><w:jc w:val=\"center\"/><w:spacing w:after=\"200\"/></w:pPr><w:rPr><w:color w:val=\"7F7F7F\"/><w:sz w:val=\"18\"/></w:rPr></w:style>" +
         "<w:style w:type=\"character\" w:styleId=\"CodeChar\"><w:name w:val=\"Code Char\"/>" +
         "<w:rPr><w:rFonts w:ascii=\"Consolas\" w:hAnsi=\"Consolas\" w:cs=\"Consolas\"/><w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"F2F2F2\"/></w:rPr></w:style>" +
         "</w:styles>";
@@ -323,7 +361,7 @@ public sealed class DocModel
 }
 
 /// <summary>
-/// 一个块。type：heading / paragraph / list / quote / code / table / hr。
+/// 一个块。type：heading / paragraph / list / quote / code / table / hr / image（text 是图片地址，runs 是说明）。
 /// 列表每一项一个块，同一个列表的项 listId 相同（编号接着数），level 是缩进层级（0 起）。
 /// </summary>
 public sealed class DocBlock

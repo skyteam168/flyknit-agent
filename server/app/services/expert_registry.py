@@ -33,6 +33,7 @@ BUILTIN_TOOLS: dict[str, str] = {
     "search_files": "搜索文件",
     "write_file": "写文件",
     "edit_file": "修改文件",
+    "create_document": "生成 Word / Excel / PPT",
     "delete_path": "删除文件",
     "run_shell": "执行命令",
     "open_app": "打开软件",

@@ -18,7 +18,7 @@ public static class ToolKinds
     public static readonly IReadOnlySet<string> Known = new HashSet<string>(StringComparer.Ordinal) { Shell, Write, Browser, Mcp, Developer, Desktop };
 
     private static readonly HashSet<string> ShellTools = new(StringComparer.Ordinal) { "run_shell", "shell_output", "shell_stop", "open_app" };
-    private static readonly HashSet<string> WriteTools = new(StringComparer.Ordinal) { "write_file", "edit_file", "multi_edit", "delete_path" };
+    private static readonly HashSet<string> WriteTools = new(StringComparer.Ordinal) { "write_file", "edit_file", "multi_edit", "delete_path", "create_document" };
     private static readonly HashSet<string> DeveloperTools = new(StringComparer.Ordinal)
     {
         "grep", "multi_edit", "create_pull_request", "pr_status", "watch_pull_request",
