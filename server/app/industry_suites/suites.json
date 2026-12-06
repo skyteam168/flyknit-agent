@@ -26,15 +26,6 @@
       "icon": "palette",
       "skills": ["design-poster", "image-processing", "design-brand-check", "design-image-edit", "design-wireframe"],
       "scenes": ["event-poster", "multi-size", "swap-background"]
-    },
-    {
-      "id": "office",
-      "name": "通用办公",
-      "description": "周报总结、表格汇总报表、汇报 PPT、会议纪要、通知制度、表格整理、工作邮件、校对润色、SOP、计划排期，直接出 Word / Excel / PPT",
-      "theme": "indigo",
-      "icon": "briefcase",
-      "skills": ["office-weekly-report", "office-excel-report", "office-ppt-deck", "office-meeting-notes", "office-notice", "office-data-cleanup", "office-email", "office-proofread", "office-sop", "office-schedule"],
-      "scenes": ["weekly-report", "excel-insight", "outline-to-ppt", "meeting-minutes", "official-notice"]
     }
   ]
 }
