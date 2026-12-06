@@ -1,4 +1,4 @@
-# 技能广场：分类、套件、内置技能
+# 技能广场：分类、套件、内置技能、行业套件
 
 员工端「技能」页分成**技能广场**（公司技能库）和**已安装**两块，共用搜索、分类和详情抽屉。安装、启停、卸载还是原来的桥接调用，
 安装前的压缩包检查、危险脚本拦截都在员工端 `SkillManager` 里，界面只管展示。
@@ -23,9 +23,21 @@
 - 随服务端发布的技能放在 `server/app/builtin_skills/<名字>/`（`SKILL.md` + 脚本），启动时导入公司技能库，来源记「内置」。
 - 已经存在的同名技能不覆盖（IT 改过的保留）；IT 删掉的记在设置 `builtin_skills_removed`，以后不再导回来。
 - 配置 `FLYKNIT_BUILTIN_SKILLS=false` 关掉导入（测试里关着）。
-- 现有：`image-processing`（图片批量处理，Pillow）。
+- 现有：`image-processing`（图片批量处理，Pillow）。1.1.0 加了 `sizes`：一张图出多个平台尺寸（`PRESETS`：淘宝、京东、拼多多、亚马逊、
+  Shopee、抖音、小红书、朋友圈、公众号封面、Banner、PPT、Instagram、Facebook、A4），默认按边缘细节最多的位置裁（`smart_fit`），
+  亚马逊 / A4 默认补底色（`pad_fit`），`--mode` 可改。
+
+## 行业套件
+
+- 随服务端发布、**不自动导入**（和内置技能不同，保持向后兼容）：`server/app/industry_suites/suites.json`（三个套件：`ecommerce` `foreign-trade` `design`）
+  + `skills/<名字>/`（16 个技能，`ecom-*` `trade-*` `design-*`；`trade-documents` 带 `scripts/trade_docs.py`，金额用 Decimal 算，出 xlsx / csv）。
+- 后台 `GET /api/v1/admin/skill-suites/industry`（每个套件的技能在不在库里、建过没有）、`POST .../industry/import`（`ids`、`scope_departments`），
+  逻辑在 `services/industry_suite_service.py`：技能用 `skill_market.import_folder` 导入，来源「行业套件」；已有同名的只升级同来源的旧版本，别的不动；
+  已有同编号套件不动只报告；套件引用的内置技能（`image-processing`）库里没有就不放进套件并在结果里说明。界面在「技能 → 技能套件 → 导入行业套件」。
+- 员工端不用改：套件照旧经 `client/skill-suites` 下发（部门范围 + 每个技能自己的使用范围）。
 
 ## 测试
 
-- 服务端 `tests/test_skill_market.py`：分类校验、套件增删改查与校验、员工端按部门和技能范围过滤、内置技能导入 / 不覆盖 / 删除后不再导入。
+- 服务端 `tests/test_skill_market.py`：分类校验、套件增删改查与校验、员工端按部门和技能范围过滤、内置技能导入 / 不覆盖 / 删除后不再导入；
+  行业套件不自动导入、按需导入 + 部门范围、缺内置技能时的处理、再导入不覆盖、16 个技能包都合法；`sizes` 尺寸 / 补底色 / 智能裁剪；单证脚本的合计、大写金额、PL 不出价格、不覆盖同名文件。
 - 员工端：`npm run build`（类型 + 三语检查），浏览器模拟环境里截图检查过广场、套件一键安装、分类筛选、搜索无结果、详情抽屉、已安装分组、窄窗口和深色主题。

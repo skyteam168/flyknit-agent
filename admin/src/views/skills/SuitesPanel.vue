@@ -5,11 +5,12 @@
  */
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus } from '@element-plus/icons-vue'
+import { Download, Plus } from '@element-plus/icons-vue'
 import { del, get, post, put } from '@/api/http'
 import type { Skill } from '@/api/types'
 
 const props = defineProps<{ skills: Skill[] }>()
+const emit = defineEmits<{ 'skills-changed': [] }>()
 
 interface Suite {
   id: string
@@ -83,6 +84,38 @@ async function remove(s: Suite) {
   await del(`/skill-suites/${encodeURIComponent(s.id)}`)
   void load()
 }
+
+/** 行业套件（电商 / 外贸 / 设计）：随服务端发布，IT 点了才导入；已有的技能和套件不覆盖 */
+interface IndustrySkill { name: string; bundled: boolean; in_library: boolean; origin: string; version: string }
+interface Industry { id: string; name: string; description: string; theme: string; icon: string; skills: IndustrySkill[]; installed: boolean }
+const industry = ref<Industry[] | null>(null)
+const pick = ref<string[]>([])
+const pickDepts = ref<string[]>([])
+const importing = ref(false)
+async function openIndustry() {
+  industry.value = await get<Industry[]>('/skill-suites/industry')
+  pick.value = industry.value.filter((t) => !t.installed).map((t) => t.id)
+  pickDepts.value = []
+}
+async function doImport() {
+  if (!pick.value.length) return ElMessage.warning('至少选一个行业套件')
+  importing.value = true
+  try {
+    const r = await post<{ imported_skills: string[]; created_suites: string[]; existing_suites: string[]; missing_skills: Record<string, string[]> }>(
+      '/skill-suites/industry/import', { ids: pick.value, scope_departments: pickDepts.value })
+    const parts = [`新建套件 ${r.created_suites.length} 个`, `导入 / 升级技能 ${r.imported_skills.length} 个`]
+    if (r.existing_suites.length) parts.push(`已有没改：${r.existing_suites.join('、')}`)
+    const lack = Object.values(r.missing_skills).flat()
+    if (lack.length) parts.push(`技能库里没有、没放进套件：${[...new Set(lack)].join('、')}`)
+    ElMessage({ type: lack.length ? 'warning' : 'success', message: parts.join('；'), duration: 6000 })
+    industry.value = null
+    emit('skills-changed')
+    void load()
+  } finally {
+    importing.value = false
+  }
+}
+
 const missing = (s: Suite) => s.skills.filter((n) => !skillNames.value.includes(n))
 </script>
 
@@ -90,9 +123,12 @@ const missing = (s: Suite) => s.skills.filter((n) => !skillNames.value.includes(
   <div class="panel">
     <div class="panel-title">
       <h3>技能套件 <small>按岗位把常用技能打成一包，员工在技能广场一键全部安装</small></h3>
-      <el-button type="primary" :icon="Plus" @click="open()">新建套件</el-button>
+      <span>
+        <el-button :icon="Download" @click="openIndustry">导入行业套件</el-button>
+        <el-button type="primary" :icon="Plus" @click="open()">新建套件</el-button>
+      </span>
     </div>
-    <p v-if="!loading && !suites.length" class="empty">还没有套件。比如「质检员」= 质检日报 + Excel 统计 + 图片处理，「跟单员」= 订单跟进 + 邮件 + 翻译。</p>
+    <p v-if="!loading && !suites.length" class="empty">还没有套件。可以先「导入行业套件」（电商运营、外贸业务、设计美工），也可以自己建。比如「质检员」= 质检日报 + Excel 统计 + 图片处理，「跟单员」= 订单跟进 + 邮件 + 翻译。</p>
     <div class="grid" v-loading="loading">
       <div v-for="s in suites" :key="s.id" class="suite" :class="{ off: !s.enabled }">
         <div class="cover" :style="{ background: THEME_COLORS[s.theme]?.[0], color: THEME_COLORS[s.theme]?.[1] }">
@@ -113,6 +149,37 @@ const missing = (s: Suite) => s.skills.filter((n) => !skillNames.value.includes(
         </div>
       </div>
     </div>
+
+    <el-dialog :model-value="!!industry" title="导入行业套件" width="680px" @close="industry = null">
+      <p class="hint-block">随服务端发布的三套技能，点「导入」才会放进公司技能库并建好套件。已有的同名技能和套件不会被覆盖；导入后可以像自己建的一样编辑、停用、删除。</p>
+      <el-checkbox-group v-model="pick" class="industry">
+        <label v-for="t in industry ?? []" :key="t.id" class="industry-item" :class="{ on: pick.includes(t.id) }">
+          <el-checkbox :value="t.id" :disabled="t.installed" />
+          <span class="industry-cover" :style="{ background: THEME_COLORS[t.theme]?.[0], color: THEME_COLORS[t.theme]?.[1] }">{{ t.name }}</span>
+          <span class="industry-body">
+            <span class="desc">{{ t.description }}<el-tag v-if="t.installed" size="small" type="success" class="ml">已导入</el-tag></span>
+            <span class="tags">
+              <el-tag v-for="k in t.skills" :key="k.name" size="small" :type="k.bundled || k.in_library ? 'info' : 'danger'"
+                      :title="k.in_library ? `技能库里已有（${k.origin || '未知来源'} ${k.version}）` : k.bundled ? '导入时放进技能库' : '技能库里没有（内置技能被删过），不会放进套件'">
+                {{ k.name }}<template v-if="k.in_library"> ✓</template>
+              </el-tag>
+            </span>
+          </span>
+        </label>
+      </el-checkbox-group>
+      <el-form label-width="90px" class="mt">
+        <el-form-item label="给谁看">
+          <el-select v-model="pickDepts" multiple clearable placeholder="不选 = 全公司" style="width: 100%">
+            <el-option v-for="d in departments" :key="d" :value="d" :label="d" />
+          </el-select>
+          <span class="hint">新建的套件只给这些部门；技能本身的使用范围在「公司技能库」里另外设置</span>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="industry = null">取消</el-button>
+        <el-button type="primary" :loading="importing" :disabled="!pick.length" @click="doImport">导入</el-button>
+      </template>
+    </el-dialog>
 
     <el-dialog :model-value="!!dialog" :title="dialog?.isNew ? '新建套件' : '编辑套件'" width="620px" @close="dialog = null">
       <el-form v-if="dialog" label-width="90px">
@@ -197,6 +264,51 @@ const missing = (s: Suite) => s.skills.filter((n) => !skillNames.value.includes(
 }
 .hint {
   margin-left: 8px;
+}
+.hint-block {
+  margin: 0 0 12px;
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.industry {
+  display: grid;
+  gap: 10px;
+}
+.industry-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 10px;
+  font-size: 13px; /* el-checkbox-group 把字号设成 0，这里要补回来 */
+  line-height: 1.5;
+  cursor: pointer;
+}
+.industry-item.on {
+  border-color: var(--el-color-primary);
+}
+.industry-cover {
+  flex: none;
+  width: 96px;
+  padding: 14px 0;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: center;
+}
+.industry-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.ml {
+  margin-left: 6px;
+}
+.mt {
+  margin-top: 14px;
 }
 .warn {
   margin: 0;

@@ -80,6 +80,7 @@ export default defineConfig({
             { text: '装到员工电脑', link: '/admin/rollout' },
             { text: '安全中心', link: '/admin/security-center' },
             { text: '首页场景', link: '/admin/home-scenes' },
+            { text: '行业套件', link: '/admin/industry-suites' },
             { text: '无人值守任务', link: '/admin/unattended' },
             { text: '回归评测', link: '/admin/evals' },
             { text: '钩子', link: '/admin/hooks' },

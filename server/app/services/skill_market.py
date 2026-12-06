@@ -95,6 +95,36 @@ def _version_tuple(v: str) -> tuple[int, ...]:
     return tuple(int(x) for x in re.findall(r"\d+", v or "")) or (0,)
 
 
+async def import_folder(session: AsyncSession, folder: Path, origin: str, skip: set[str] | None = None) -> str | None:
+    """
+    把一个技能文件夹导入公司技能库（不提交）：没有的新建；同来源的旧版本升级；
+    别的来源（IT 上传 / 改过）或版本不更新的不动。返回导入 / 升级了的名字，没动返回 None。
+    """
+    try:
+        parsed = skill_library.parse_packages(_zip_dir(folder))[0]
+    except skill_library.SkillError as exc:
+        log.error("技能 %s 不合法：%s", folder.name, exc)
+        return None
+    if parsed.name in (skip or set()):
+        return None
+    meta, _ = skill_library.split_frontmatter((folder / "SKILL.md").read_text("utf-8"))
+    existing = await session.get(SkillPackage, parsed.name)
+    if existing is not None and (existing.origin != origin
+                                 or _version_tuple(existing.version) >= _version_tuple(parsed.version)):
+        return None
+    storage = skill_library.storage_dir(Path(get_settings().data_dir))
+    (storage / f"{parsed.name}.zip").write_bytes(parsed.data)
+    row = existing or SkillPackage(name=parsed.name, origin=origin)
+    row.description, row.version, row.author = parsed.description, parsed.version, parsed.author
+    row.size, row.file_count = len(parsed.data), len(parsed.files)
+    if not row.category:
+        row.category = meta.get("category", "") if meta.get("category", "") in CATEGORIES else ""
+    if existing is None:
+        session.add(row)
+    await session.flush()
+    return parsed.name
+
+
 async def seed_builtin(session: AsyncSession, root: Path | None = None) -> list[str]:
     """
     把随服务端发布的技能导入公司技能库。新的导入；内置的旧版本升级；IT 删了的不会再加回来（记在设置里），
@@ -107,29 +137,10 @@ async def seed_builtin(session: AsyncSession, root: Path | None = None) -> list[
         return []
     removed = set((await settings_store.get_value(session, "builtin_skills_removed", {"names": []})).get("names") or [])
     done: list[str] = []
-    storage = skill_library.storage_dir(Path(get_settings().data_dir))
     for folder in sorted(p for p in root.iterdir() if p.is_dir() and (p / "SKILL.md").is_file()):
-        try:
-            parsed = skill_library.parse_packages(_zip_dir(folder))[0]
-        except skill_library.SkillError as exc:
-            log.error("内置技能 %s 不合法：%s", folder.name, exc)
-            continue
-        if parsed.name in removed:
-            continue
-        meta, _ = skill_library.split_frontmatter((folder / "SKILL.md").read_text("utf-8"))
-        existing = await session.get(SkillPackage, parsed.name)
-        if existing is not None and (existing.origin != BUILTIN_ORIGIN
-                                     or _version_tuple(existing.version) >= _version_tuple(parsed.version)):
-            continue
-        (storage / f"{parsed.name}.zip").write_bytes(parsed.data)
-        row = existing or SkillPackage(name=parsed.name, origin=BUILTIN_ORIGIN)
-        row.description, row.version, row.author = parsed.description, parsed.version, parsed.author
-        row.size, row.file_count = len(parsed.data), len(parsed.files)
-        if not row.category:
-            row.category = meta.get("category", "") if meta.get("category", "") in CATEGORIES else ""
-        if existing is None:
-            session.add(row)
-        done.append(parsed.name)
+        name = await import_folder(session, folder, BUILTIN_ORIGIN, skip=removed)
+        if name:
+            done.append(name)
     if done:
         await session.commit()
         log.info("内置技能已导入 / 升级：%s", "、".join(done))

@@ -207,7 +207,7 @@ async function remove(s: Skill) {
       </el-table>
     </div>
       </el-tab-pane>
-      <el-tab-pane label="技能套件" name="suites" lazy><SuitesPanel :skills="skills" /></el-tab-pane>
+      <el-tab-pane label="技能套件" name="suites" lazy><SuitesPanel :skills="skills" @skills-changed="load" /></el-tab-pane>
     </el-tabs>
 
     <SkillEditor v-model="editorOpen" :name="editing" @saved="load" />

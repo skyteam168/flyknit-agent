@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 try:
-    from PIL import Image, ImageDraw, ImageFont, ImageOps
+    from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 except ImportError:  # pragma: no cover
     print("缺少 Pillow：请先运行 python -m pip install pillow", file=sys.stderr)
     sys.exit(2)
@@ -254,15 +254,135 @@ def cmd_border(args):
     print(f"完成 {len(files)} 张，输出：{d}")
 
 
+#: 各平台常用尺寸（宽, 高, 说明, 默认做法）。smart = 按画面内容裁，pad = 整张放进去补底色（不丢内容）
+PRESETS: dict[str, tuple[int, int, str, str]] = {
+    "taobao": (800, 800, "淘宝 / 天猫主图", "smart"),
+    "jd": (800, 800, "京东主图", "smart"),
+    "pdd": (750, 750, "拼多多主图", "smart"),
+    "amazon": (2000, 2000, "亚马逊主图（白底，商品占满约 85%）", "pad"),
+    "shopee": (1024, 1024, "Shopee / Lazada 主图", "smart"),
+    "douyin": (1080, 1920, "抖音 / 视频号 / 快手竖版", "smart"),
+    "xhs": (1242, 1660, "小红书笔记 3:4", "smart"),
+    "moments": (1080, 1080, "朋友圈 / 方图", "smart"),
+    "wechat-cover": (900, 383, "公众号头条封面", "smart"),
+    "banner": (1920, 600, "网站横幅 Banner", "smart"),
+    "ppt": (1920, 1080, "PPT / 横屏 16:9", "smart"),
+    "instagram": (1080, 1350, "Instagram 竖图 4:5", "smart"),
+    "facebook": (1200, 630, "Facebook / LinkedIn 分享图", "smart"),
+    "a4": (2480, 3508, "A4 竖版海报（300dpi）", "pad"),
+}
+
+
+def _window(weights: list[float], size: int) -> int:
+    """weights 里连续 size 个加起来最大的起点（一样大取靠中间的）"""
+    n = len(weights)
+    if size >= n:
+        return 0
+    cur = sum(weights[:size])
+    best, best_at, mid = cur, 0, (n - size) / 2
+    for i in range(1, n - size + 1):
+        cur += weights[i + size - 1] - weights[i - 1]
+        if cur > best + 1e-9 or (abs(cur - best) <= 1e-9 and abs(i - mid) < abs(best_at - mid)):
+            best, best_at = cur, i
+    return best_at
+
+
+def smart_fit(img: Image.Image, size: tuple[int, int]) -> Image.Image:
+    """
+    裁成目标比例再缩放：裁剪框放在边缘细节最多的地方（商品、人、字一般都在那里），
+    而不是死板地居中。只按一个方向挪（另一个方向本来就占满）。
+    """
+    tw, th = size
+    w, h = img.size
+    target = tw / th
+    if abs(w / h - target) < 1e-3:
+        return img.resize(size, Image.LANCZOS)
+    small = img.convert("L")
+    small.thumbnail((240, 240))
+    edges = small.filter(ImageFilter.FIND_EDGES)
+    sw, sh = edges.size
+    px = edges.load()
+    if w / h > target:  # 太宽：左右挪
+        cw = max(1, round(sw * (h * target / w)))
+        cols = [sum(px[x, y] for y in range(sh)) for x in range(sw)]
+        x0 = round(_window(cols, cw) * w / sw)
+        nw = round(h * target)
+        box = (min(x0, w - nw), 0, min(x0, w - nw) + nw, h)
+    else:  # 太高：上下挪
+        ch = max(1, round(sh * (w / target / h)))
+        rows = [sum(px[x, y] for x in range(sw)) for y in range(sh)]
+        y0 = round(_window(rows, ch) * h / sh)
+        nh = round(w / target)
+        box = (0, min(y0, h - nh), w, min(y0, h - nh) + nh)
+    return img.crop(box).resize(size, Image.LANCZOS)
+
+
+def pad_fit(img: Image.Image, size: tuple[int, int], bg: str, fill: float = 0.92) -> Image.Image:
+    """整张放进去（不丢内容），四周补底色；fill 是画面最多占多少"""
+    tw, th = size
+    inner = (max(1, round(tw * fill)), max(1, round(th * fill)))
+    work = img.convert("RGBA") if img.mode in ("P", "LA") else img
+    work = work.copy()
+    work.thumbnail(inner, Image.LANCZOS)
+    if work.width < inner[0] and work.height < inner[1]:  # 小图放大到框里
+        r = min(inner[0] / work.width, inner[1] / work.height)
+        work = work.resize((max(1, round(work.width * r)), max(1, round(work.height * r))), Image.LANCZOS)
+    canvas = Image.new("RGB", size, bg)
+    pos = ((tw - work.width) // 2, (th - work.height) // 2)
+    if work.mode == "RGBA":
+        canvas.paste(work, pos, work)
+    else:
+        canvas.paste(work.convert("RGB"), pos)
+    return canvas
+
+
+def cmd_sizes(args):
+    if args.list:
+        for key, (w, h, label, mode) in PRESETS.items():
+            print(f"{key}\t{w}x{h}\t{label}\t{'补底色' if mode == 'pad' else '智能裁剪'}")
+        return
+    if not args.input:
+        sys.exit("要给图片文件或文件夹")
+    targets: list[tuple[str, int, int, str]] = []
+    keys = list(PRESETS) if args.presets.strip().lower() == "all" else [k.strip().lower() for k in args.presets.split(",") if k.strip()]
+    for k in keys:
+        if k not in PRESETS:
+            sys.exit(f"不认识的平台：{k}。可选：{'、'.join(PRESETS)}（或 all）")
+        w, h, _, mode = PRESETS[k]
+        targets.append((k, w, h, mode))
+    for extra in args.size or []:
+        w, h = parse_size(extra)
+        targets.append((f"{w}x{h}", w, h, "smart"))
+    if not targets:
+        sys.exit("要给 --presets 或 --size")
+    files = inputs(args.input, args.recursive)
+    d = out_dir(args, files[0])
+    for f in files:
+        img = open_image(f)
+        for name, w, h, mode in targets:
+            mode = args.mode or mode
+            if mode == "pad":
+                out = pad_fit(img, (w, h), args.bg, 0.85 if name == "amazon" else 0.92)
+            elif mode == "center":
+                out = ImageOps.fit(img, (w, h), Image.LANCZOS)
+            else:
+                out = smart_fit(img, (w, h))
+            sub = d / name
+            sub.mkdir(parents=True, exist_ok=True)
+            dest = save(out, sub / f.name, args.format or f.suffix.lstrip("."))
+            print(f"{f.name} -> {name}/{dest.name} {w}x{h}（{'补底色' if mode == 'pad' else '居中裁' if mode == 'center' else '智能裁'}）")
+    print(f"完成 {len(files)} 张 x {len(targets)} 种尺寸，输出：{d}（每种尺寸一个文件夹）")
+
+
 def main(argv: list[str] | None = None) -> None:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description="图片批量处理（原图不动）")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    def add(name, fn, help_text):
+    def add(name, fn, help_text, optional_input=False):
         p = sub.add_parser(name, help=help_text)
-        p.add_argument("input", help="图片文件或文件夹")
+        p.add_argument("input", nargs="?" if optional_input else None, help="图片文件或文件夹")
         p.add_argument("--out", help="输出文件夹（默认：输入旁边的「处理后」）")
         p.add_argument("--recursive", action="store_true", help="包含子文件夹")
         p.set_defaults(fn=fn)
@@ -287,6 +407,12 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--bg", default="white"); p.add_argument("--output")
     p = add("border", cmd_border, "加边框")
     p.add_argument("--width", type=int, default=20); p.add_argument("--color", default="white")
+    p = add("sizes", cmd_sizes, "一张图出多个平台尺寸", optional_input=True)
+    p.add_argument("--presets", default="", help="平台，逗号分隔，或 all；--list 看有哪些")
+    p.add_argument("--size", action="append", help="另加自定义尺寸，可写多次，比如 --size 1200x800")
+    p.add_argument("--mode", choices=["smart", "center", "pad"], help="不填按平台默认：smart 智能裁剪 / center 居中裁 / pad 补底色")
+    p.add_argument("--bg", default="white"); p.add_argument("--format", choices=["jpg", "jpeg", "png", "webp"])
+    p.add_argument("--list", action="store_true", help="列出平台尺寸")
     args = ap.parse_args(argv)
     args.fn(args)
 
