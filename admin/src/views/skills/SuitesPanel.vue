@@ -87,24 +87,40 @@ async function remove(s: Suite) {
 
 /** 行业套件（电商 / 外贸 / 设计）：随服务端发布，IT 点了才导入；已有的技能和套件不覆盖 */
 interface IndustrySkill { name: string; bundled: boolean; in_library: boolean; origin: string; version: string }
-interface Industry { id: string; name: string; description: string; theme: string; icon: string; skills: IndustrySkill[]; installed: boolean }
+interface IndustryExpert { id: string; name: string; avatar: string; tagline: string; exists: boolean; status: string }
+interface Industry {
+  id: string; name: string; description: string; theme: string; icon: string; skills: IndustrySkill[]; installed: boolean
+  expert: IndustryExpert | null
+}
 const industry = ref<Industry[] | null>(null)
 const pick = ref<string[]>([])
 const pickDepts = ref<string[]>([])
+/** 行业专家：建好并发布 / 只建草稿 / 不建 */
+const expertMode = ref<'publish' | 'draft' | 'skip'>('publish')
 const importing = ref(false)
+const EXPERT_STATUS: Record<string, string> = { published: '已发布', draft: '草稿', offline: '已下线' }
+/** 套件和专家都有了才算「全部导入过」；套件建过但专家没建的，还能再导入一次只补专家 */
+const done = (t: Industry) => t.installed && (!t.expert || t.expert.exists)
 async function openIndustry() {
   industry.value = await get<Industry[]>('/skill-suites/industry')
-  pick.value = industry.value.filter((t) => !t.installed).map((t) => t.id)
+  pick.value = industry.value.filter((t) => !done(t)).map((t) => t.id)
   pickDepts.value = []
+  expertMode.value = 'publish'
 }
 async function doImport() {
   if (!pick.value.length) return ElMessage.warning('至少选一个行业套件')
   importing.value = true
   try {
-    const r = await post<{ imported_skills: string[]; created_suites: string[]; existing_suites: string[]; missing_skills: Record<string, string[]> }>(
-      '/skill-suites/industry/import', { ids: pick.value, scope_departments: pickDepts.value })
+    const r = await post<{
+      imported_skills: string[]; created_suites: string[]; existing_suites: string[]; missing_skills: Record<string, string[]>
+      created_experts: string[]; existing_experts: string[]
+    }>('/skill-suites/industry/import', { ids: pick.value, scope_departments: pickDepts.value, experts: expertMode.value })
     const parts = [`新建套件 ${r.created_suites.length} 个`, `导入 / 升级技能 ${r.imported_skills.length} 个`]
-    if (r.existing_suites.length) parts.push(`已有没改：${r.existing_suites.join('、')}`)
+    if (expertMode.value !== 'skip') {
+      parts.push(`新建专家 ${r.created_experts.length} 位${expertMode.value === 'draft' && r.created_experts.length ? '（草稿，到「专家」里发布）' : ''}`)
+    }
+    if (r.existing_suites.length) parts.push(`已有套件没改：${r.existing_suites.join('、')}`)
+    if (r.existing_experts.length) parts.push(`已有专家没改：${r.existing_experts.join('、')}`)
     const lack = Object.values(r.missing_skills).flat()
     if (lack.length) parts.push(`技能库里没有、没放进套件：${[...new Set(lack)].join('、')}`)
     ElMessage({ type: lack.length ? 'warning' : 'success', message: parts.join('；'), duration: 6000 })
@@ -154,7 +170,7 @@ const missing = (s: Suite) => s.skills.filter((n) => !skillNames.value.includes(
       <p class="hint-block">随服务端发布的三套技能，点「导入」才会放进公司技能库并建好套件。已有的同名技能和套件不会被覆盖；导入后可以像自己建的一样编辑、停用、删除。</p>
       <el-checkbox-group v-model="pick" class="industry">
         <label v-for="t in industry ?? []" :key="t.id" class="industry-item" :class="{ on: pick.includes(t.id) }">
-          <el-checkbox :value="t.id" :disabled="t.installed" />
+          <el-checkbox :value="t.id" :disabled="done(t)" />
           <span class="industry-cover" :style="{ background: THEME_COLORS[t.theme]?.[0], color: THEME_COLORS[t.theme]?.[1] }">{{ t.name }}</span>
           <span class="industry-body">
             <span class="desc">{{ t.description }}<el-tag v-if="t.installed" size="small" type="success" class="ml">已导入</el-tag></span>
@@ -164,6 +180,12 @@ const missing = (s: Suite) => s.skills.filter((n) => !skillNames.value.includes(
                 {{ k.name }}<template v-if="k.in_library"> ✓</template>
               </el-tag>
             </span>
+            <span v-if="t.expert" class="industry-expert">
+              <span class="avatar">{{ t.expert.avatar }}</span>
+              <strong>{{ t.expert.name }}</strong>
+              <span class="muted">{{ t.expert.tagline }}</span>
+              <el-tag v-if="t.expert.exists" size="small" type="success">已有 · {{ EXPERT_STATUS[t.expert.status] ?? t.expert.status }}</el-tag>
+            </span>
           </span>
         </label>
       </el-checkbox-group>
@@ -172,7 +194,15 @@ const missing = (s: Suite) => s.skills.filter((n) => !skillNames.value.includes(
           <el-select v-model="pickDepts" multiple clearable placeholder="不选 = 全公司" style="width: 100%">
             <el-option v-for="d in departments" :key="d" :value="d" :label="d" />
           </el-select>
-          <span class="hint">新建的套件只给这些部门；技能本身的使用范围在「公司技能库」里另外设置</span>
+          <span class="hint">新建的套件和专家只给这些部门；技能本身的使用范围在「公司技能库」里另外设置</span>
+        </el-form-item>
+        <el-form-item label="行业专家">
+          <el-radio-group v-model="expertMode">
+            <el-radio value="publish">建好并发布</el-radio>
+            <el-radio value="draft">只建草稿</el-radio>
+            <el-radio value="skip">不建</el-radio>
+          </el-radio-group>
+          <span class="hint">每个行业一位专家，员工在「专家」里直接找他办事，会优先用这个套件的技能。专家只写工作方式，不放宽任何权限；已有同编号的专家不覆盖</span>
         </el-form-item>
       </el-form>
       <template #footer>
@@ -288,6 +318,25 @@ const missing = (s: Suite) => s.skills.filter((n) => !skillNames.value.includes(
 }
 .industry-item.on {
   border-color: var(--el-color-primary);
+}
+.industry-expert {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.industry-expert .avatar {
+  font-size: 16px;
+}
+.industry-expert .muted {
+  color: var(--el-text-color-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  flex: 1;
 }
 .industry-cover {
   flex: none;

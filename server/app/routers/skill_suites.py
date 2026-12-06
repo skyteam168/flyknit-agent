@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -10,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db import get_session
-from ..deps import require_admin, require_device
+from ..deps import admin_name, require_admin, require_device
 from ..models import Device, SkillPackage, SkillSuite
 from ..services import config_events, industry_suite_service, skill_market
 
@@ -52,6 +53,8 @@ async def meta():
 class IndustryImportIn(BaseModel):
     ids: list[str] = Field(min_length=1, max_length=10)
     scope_departments: list[str] = Field(default_factory=list, max_length=200)
+    #: 行业专家：publish 建好并发布、draft 只建草稿、skip 不建（默认，老调用方不受影响）
+    experts: Literal["publish", "draft", "skip"] = "skip"
 
 
 @router.get("/industry")
@@ -61,10 +64,12 @@ async def industry_overview(session: AsyncSession = Depends(get_session)):
 
 
 @router.post("/industry/import")
-async def industry_import(body: IndustryImportIn, session: AsyncSession = Depends(get_session)):
-    """IT 点「导入」才导入：技能进公司技能库，建套件（可只给某些部门）。已有的不覆盖。"""
+async def industry_import(body: IndustryImportIn, session: AsyncSession = Depends(get_session),
+                          who: str = Depends(admin_name)):
+    """IT 点「导入」才导入：技能进公司技能库，建套件（可只给某些部门），可选建行业专家。已有的不覆盖。"""
     try:
-        return await industry_suite_service.import_suites(session, body.ids, [d.strip() for d in body.scope_departments if d.strip()])
+        return await industry_suite_service.import_suites(session, body.ids, [d.strip() for d in body.scope_departments if d.strip()],
+                                                          experts=body.experts, who=who)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
 
