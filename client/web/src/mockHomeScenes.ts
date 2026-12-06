@@ -33,7 +33,8 @@ export const mockHomeScenes: HomeScene[] = [
   {
     "id": "hs_excel_insight",
     "category": "office",
-    "kind": "skill",
+    "kind": "expert",
+    "expert_id": "report",
     "icon": "chart",
     "tone": "teal",
     "title": "分析表格并出图",

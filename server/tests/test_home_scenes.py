@@ -182,3 +182,44 @@ async def test_meta(client):
     body = r.json()
     assert [c["value"] for c in body["categories"]] == list(svc.CATEGORIES)
     assert len(body["templates"]) == len(TEMPLATES)
+
+
+async def test_expert_link_only_when_employee_can_see_the_expert(client):
+    """卡片关联专家：只有这台电脑看得到的已发布专家才把 expert_id 给员工端，否则退回普通卡片（不泄露专家编号）。"""
+    await department(client, "外贸部")
+    trade_id, trade = await register(client, "PC-TRADE-HS")
+    await assign(client, trade_id, "外贸部")
+    _, other = await register(client, "PC-OTHER-HS")
+    expert = {"id": "trade-x", "name": "外贸专家", "instructions": "按客户语言回复"}
+    assert (await client.post("/api/v1/admin/experts", headers=ADMIN, json=expert)).status_code == 201
+    r = await client.put("/api/v1/admin/scopes/expert/trade-x", headers=ADMIN, json={"departments": ["外贸部"], "devices": []})
+    assert r.status_code == 200, r.text
+
+    # 后台：不存在的专家 422
+    r = await client.post(BASE, headers=ADMIN, json=scene("开发信", kind="expert", expert_id="nobody"))
+    assert r.status_code == 422
+    card = await create(client, title="开发信", kind="expert", expert_id="trade-x")
+    assert card["expert_id"] == "trade-x"
+    await switch(client, True)
+
+    # 草稿专家：谁都拿不到关联，形态退回提示词
+    for h in (trade, other):
+        s = (await visible(client, h))["scenes"][0]
+        assert s["expert_id"] == "" and s["kind"] == "prompt"
+
+    assert (await client.post("/api/v1/admin/experts/trade-x/publish", headers=ADMIN, json={"note": ""})).status_code == 200
+    s = (await visible(client, trade))["scenes"][0]
+    assert s["expert_id"] == "trade-x" and s["kind"] == "expert"
+    s = (await visible(client, other))["scenes"][0]  # 专家只给外贸部
+    assert s["expert_id"] == "" and s["kind"] == "prompt"
+
+    # 下线后马上收回
+    assert (await client.post("/api/v1/admin/experts/trade-x/offline", headers=ADMIN)).status_code == 200
+    assert (await visible(client, trade))["scenes"][0]["expert_id"] == ""
+
+    # 专家删掉以后：卡片照样能改别的字段；换成不存在的专家仍然 422
+    assert (await client.delete("/api/v1/admin/experts/trade-x", headers=ADMIN)).status_code == 204
+    body = {**scene("开发信 2", kind="expert", expert_id="trade-x")}
+    assert (await client.put(f"{BASE}/{card['id']}", headers=ADMIN, json=body)).status_code == 200
+    body["expert_id"] = "nobody"
+    assert (await client.put(f"{BASE}/{card['id']}", headers=ADMIN, json=body)).status_code == 422

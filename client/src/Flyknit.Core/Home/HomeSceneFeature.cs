@@ -19,6 +19,8 @@ public sealed class HomeScene
     [JsonPropertyName("id")] public string Id { get; set; } = "";
     [JsonPropertyName("category")] public string Category { get; set; } = "other";
     [JsonPropertyName("kind")] public string Kind { get; set; } = "prompt";
+    /// <summary>点卡片直接进这位专家的新对话（服务端只在这台电脑看得到这位已发布专家时才给，否则空）。</summary>
+    [JsonPropertyName("expert_id")] public string ExpertId { get; set; } = "";
     [JsonPropertyName("icon")] public string Icon { get; set; } = "doc";
     [JsonPropertyName("tone")] public string Tone { get; set; } = "indigo";
     [JsonPropertyName("title")] public string Title { get; set; } = "";
@@ -58,6 +60,7 @@ public interface IHomeSceneService
 public sealed class HomeSceneFeature : IBridgeModule
 {
     private static readonly Regex SceneId = new("^[a-z0-9][a-z0-9_-]{1,39}$", RegexOptions.Compiled);
+    private static readonly Regex ExpertId = new("^[a-z][a-z0-9_-]{1,39}$", RegexOptions.Compiled);
 
     private readonly IHomeSceneService _server;
     private readonly Action<object> _post;
@@ -115,6 +118,10 @@ public sealed class HomeSceneFeature : IBridgeModule
                 return new HomeSceneList(); // 老服务端或 IT 没开：界面照旧
             }
             list.Scenes.RemoveAll(s => !SceneId.IsMatch(s.Id) || string.IsNullOrWhiteSpace(s.Prompt));
+            foreach (var s in list.Scenes.Where(s => s.ExpertId.Length > 0 && !ExpertId.IsMatch(s.ExpertId)))
+            {
+                s.ExpertId = ""; // 编号不像样：当普通卡片
+            }
             return list;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)

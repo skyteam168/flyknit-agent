@@ -6,7 +6,8 @@
       "description": "标题卖点、详情页、多平台尺寸主图、评价分析、竞品对比、直播脚本、客服话术",
       "theme": "amber",
       "icon": "package",
-      "skills": ["ecom-listing", "ecom-detail-page", "image-processing", "ecom-review-analysis", "ecom-competitor", "ecom-live-script", "ecom-service-replies"]
+      "skills": ["ecom-listing", "ecom-detail-page", "image-processing", "ecom-review-analysis", "ecom-competitor", "ecom-live-script", "ecom-service-replies"],
+      "scenes": ["listing-title", "detail-page", "review-analysis"]
     },
     {
       "id": "foreign-trade",
@@ -14,7 +15,8 @@
       "description": "多语种开发信、询盘分析回复、报价单与 PI/CI/PL、客户背调、按时区跟进、展会名片整理",
       "theme": "sky",
       "icon": "truck",
-      "skills": ["trade-cold-email", "trade-inquiry", "trade-documents", "trade-customer-research", "trade-follow-up", "trade-business-cards"]
+      "skills": ["trade-cold-email", "trade-inquiry", "trade-documents", "trade-customer-research", "trade-follow-up", "trade-business-cards"],
+      "scenes": ["cold-email", "inquiry-reply", "proforma"]
     },
     {
       "id": "design",
@@ -22,7 +24,8 @@
       "description": "海报 Banner、一图多尺寸、按品牌规范出图、AI 改图换背景、线框图",
       "theme": "violet",
       "icon": "palette",
-      "skills": ["design-poster", "image-processing", "design-brand-check", "design-image-edit", "design-wireframe"]
+      "skills": ["design-poster", "image-processing", "design-brand-check", "design-image-edit", "design-wireframe"],
+      "scenes": ["event-poster", "multi-size", "swap-background"]
     }
   ]
 }

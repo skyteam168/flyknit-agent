@@ -14,8 +14,8 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..models import Device, HomeScene, HomeSceneUse
-from . import item_scope, settings_store
+from ..models import Device, Expert, HomeScene, HomeSceneUse
+from . import item_scope, plugin_scope, settings_store
 from .department_store import key as dept_key
 from .home_scene_templates import TEMPLATES
 
@@ -94,6 +94,13 @@ def pick(value: str, allowed: tuple[str, ...], default: str) -> str:
     return value if value in allowed else default
 
 
+async def visible_expert_ids(session: AsyncSession, device: Device) -> set[str]:
+    """这台电脑看得到的已发布专家（和 /api/v1/client/experts 同一套过滤）。卡片关联的专家不在里面就不告诉员工端。"""
+    rows = (await session.scalars(select(Expert).where(Expert.status == "published"))).all()
+    plugins = await plugin_scope.visible_ids(session, device)
+    return {e.id for e in rows if item_scope.visible(e, device, plugins)}
+
+
 def from_template(t: dict, who: str, order: int) -> HomeScene:
     zh = t["zh"]
     return HomeScene(
@@ -165,12 +172,16 @@ async def department_users(session: AsyncSession, device: Device, scene_ids: lis
     return {scene_id: int(n) for scene_id, n in rows}
 
 
-def client_view(scene: HomeScene, users: int) -> dict:
+def client_view(scene: HomeScene, users: int, experts: set[str] | None = None) -> dict:
+    """experts：这台电脑看得到的专家。卡片关联的专家不在里面时 expert_id 给空，形态退回「提示词」。"""
     created = _aware(scene.created_at) or _now()
+    expert = scene.expert_id if scene.expert_id and scene.expert_id in (experts or set()) else ""
+    kind = scene.kind if expert or scene.kind != "expert" or not scene.expert_id else "prompt"
     return {
         "id": scene.id,
         "category": scene.category,
-        "kind": scene.kind,
+        "kind": kind,
+        "expert_id": expert,
         "icon": scene.icon,
         "tone": scene.tone,
         "title": scene.title,

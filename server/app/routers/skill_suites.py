@@ -55,6 +55,8 @@ class IndustryImportIn(BaseModel):
     scope_departments: list[str] = Field(default_factory=list, max_length=200)
     #: 行业专家：publish 建好并发布、draft 只建草稿、skip 不建（默认，老调用方不受影响）
     experts: Literal["publish", "draft", "skip"] = "skip"
+    #: 顺带建这个行业的首页场景卡片（关联本行业专家）。默认不建
+    scenes: bool = False
 
 
 @router.get("/industry")
@@ -69,7 +71,7 @@ async def industry_import(body: IndustryImportIn, session: AsyncSession = Depend
     """IT 点「导入」才导入：技能进公司技能库，建套件（可只给某些部门），可选建行业专家。已有的不覆盖。"""
     try:
         return await industry_suite_service.import_suites(session, body.ids, [d.strip() for d in body.scope_departments if d.strip()],
-                                                          experts=body.experts, who=who)
+                                                          experts=body.experts, who=who, scenes=body.scenes)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
 

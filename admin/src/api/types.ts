@@ -1316,6 +1316,8 @@ export interface HomeSceneText {
 export interface HomeSceneIn extends HomeSceneText {
   category: string
   kind: string
+  /** 点卡片直接进这位专家的对话（空 = 填进普通输入框） */
+  expert_id: string
   icon: string
   tone: string
   i18n: Partial<Record<'vi' | 'en', HomeSceneText>>

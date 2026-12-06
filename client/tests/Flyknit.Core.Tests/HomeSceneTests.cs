@@ -85,6 +85,27 @@ public class HomeSceneTests
         var s = Assert.Single(list.Scenes);
         Assert.Equal(("skill", 3, true, true), (s.Kind, s.DepartmentUsers, s.Quick, s.IsNew));
         Assert.Equal("pv", s.I18n["vi"].Prompt);
+        Assert.Equal("", s.ExpertId); // 老服务端没有这个字段
+    }
+
+    [Fact]
+    public async Task KeepsWellFormedExpertLinksOnly()
+    {
+        var server = new FakeServer
+        {
+            List = new HomeSceneList
+            {
+                Enabled = true,
+                Scenes =
+                {
+                    new HomeScene { Id = "hs_a", Prompt = "p", Kind = "expert", ExpertId = "trade-sales" },
+                    new HomeScene { Id = "hs_b", Prompt = "p", Kind = "expert", ExpertId = "../x" },
+                },
+            },
+        };
+        var (feature, _, _) = Make(server);
+        var list = await feature.ListAsync(default);
+        Assert.Equal(new[] { "trade-sales", "" }, list.Scenes.Select(s => s.ExpertId));
     }
 
     [Fact]

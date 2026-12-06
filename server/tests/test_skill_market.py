@@ -252,6 +252,45 @@ async def test_industry_experts_import(client, device_headers):
                                   "tagline": overview["design"]["tagline"], "exists": True, "status": "draft"}
 
 
+async def test_industry_import_creates_home_scenes_linked_to_experts(client):
+    """导入行业套件时可顺带建首页卡片：范围和套件一样、关联本行业专家；默认不建；已导入过的模板不动。"""
+    from test_departments import assign, department, register
+
+    url = "/api/v1/admin/skill-suites/industry/import"
+    r = await client.post(url, headers=ADMIN, json={"ids": ["design"]})
+    assert r.json()["created_scenes"] == [] and (await client.get("/api/v1/admin/home-scenes", headers=ADMIN)).json() == []
+
+    # 通用的「导入内置场景」先导入过「换背景」：行业导入时不动它，只报告已有
+    assert (await client.post("/api/v1/admin/home-scenes/import", headers=ADMIN, json={"ids": ["swap-background"]})).status_code == 200
+
+    await department(client, "外贸部")
+    trade_id, trade = await register(client, "PC-TRADE-IND")
+    await assign(client, trade_id, "外贸部")
+    _, other = await register(client, "PC-OTHER-IND")
+    r = await client.post(url, headers=ADMIN, json={"ids": ["foreign-trade", "design"], "scope_departments": ["外贸部"],
+                                                     "experts": "publish", "scenes": True})
+    res = r.json()
+    assert res["created_scenes"] == ["cold-email", "inquiry-reply", "proforma", "event-poster", "multi-size"]
+    assert res["existing_scenes"] == ["swap-background"] and res["home_scenes_enabled"] is False
+    cards = {s["template"]: s for s in (await client.get("/api/v1/admin/home-scenes", headers=ADMIN)).json()}
+    assert cards["proforma"]["expert_id"] == "trade-sales" and cards["proforma"]["kind"] == "expert"
+    assert cards["proforma"]["scope_departments"] == ["外贸部"] and cards["proforma"]["i18n"]["vi"]["title"]
+    assert cards["swap-background"]["expert_id"] == ""  # 原来那张没被改
+
+    assert (await client.put("/api/v1/admin/home-scenes/settings", headers=ADMIN, json={"enabled": True})).status_code == 200
+    mine = {s["id"]: s for s in (await client.get("/api/v1/client/home/scenes", headers=trade)).json()["scenes"]}
+    assert mine[cards["proforma"]["id"]]["expert_id"] == "trade-sales"
+    assert mine[cards["event-poster"]["id"]]["expert_id"] == "design-artist"
+    theirs = (await client.get("/api/v1/client/home/scenes", headers=other)).json()["scenes"]
+    assert [s["title"] for s in theirs] == [cards["swap-background"]["title"]]  # 外贸部的卡片别的部门看不到
+
+    overview = {t["id"]: t for t in (await client.get("/api/v1/admin/skill-suites/industry", headers=ADMIN)).json()}
+    assert [s["exists"] for s in overview["foreign-trade"]["scenes"]] == [True, True, True]
+    assert [s["exists"] for s in overview["ecommerce"]["scenes"]] == [False, False, False]
+    r = await client.post(url, headers=ADMIN, json={"ids": ["foreign-trade"], "scenes": True})
+    assert r.json()["created_scenes"] == [] and r.json()["existing_scenes"] == ["cold-email", "inquiry-reply", "proforma"]
+
+
 def test_industry_expert_templates_are_valid():
     """专家模板：编号合法、字段过得了后台的校验、标签 / 示例不超上限、优先技能都在本套件里、不带放宽权限的字段。"""
     import re
@@ -269,6 +308,12 @@ def test_industry_expert_templates_are_valid():
         assert fields.preferred_skills == t["preferred_skills"] and set(fields.preferred_skills) <= set(suites[sid]["skills"])
         assert len(t["tags"]) <= expert_registry.MAX_TAGS and len(t["examples"]) <= expert_registry.MAX_EXAMPLES
         assert fields.instructions.strip() and len(fields.tagline) <= 200
+    from app.services.home_scene_templates import TEMPLATES
+
+    home = {h["id"]: h for h in TEMPLATES}
+    cats = {"ecommerce": "shop", "foreign-trade": "trade", "design": "design"}
+    for sid, t in suites.items():  # 首页卡片引用的内置模板都存在、分类对得上本行业
+        assert t["scenes"] and all(home[i]["category"] == cats[sid] for i in t["scenes"])
 
 
 def test_industry_skill_packages_are_valid():
