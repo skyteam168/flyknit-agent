@@ -204,6 +204,73 @@ async def test_industry_suites_import_on_demand(client, device_headers):
     assert all(t["installed"] for t in overview.values())
 
 
+async def test_industry_experts_import(client, device_headers):
+    """行业专家：接口默认不建（老调用方不受影响）；选了才建，发布后员工端按部门看得到；草稿员工端看不到；
+    已有同编号的（IT 改过）不覆盖；专家不带任何放宽权限的字段，优先技能只填库里有的。"""
+    from test_departments import assign, department, register
+
+    url = "/api/v1/admin/skill-suites/industry/import"
+    r = await client.post(url, headers=ADMIN, json={"ids": ["ecommerce"]})
+    assert r.json()["created_experts"] == [] and (await client.get("/api/v1/admin/experts", headers=ADMIN)).json() == []
+    assert (await client.post(url, headers=ADMIN, json={"ids": ["design"], "experts": "all"})).status_code == 422
+
+    await department(client, "外贸部")
+    trade_id, trade = await register(client, "PC-TRADE")
+    await assign(client, trade_id, "外贸部")
+    r = await client.post(url, headers=ADMIN, json={"ids": ["foreign-trade"], "scope_departments": ["外贸部"], "experts": "publish"})
+    assert r.status_code == 200, r.text
+    assert r.json()["created_experts"] == ["trade-sales"]
+    mine = [e["id"] for e in (await client.get("/api/v1/client/experts", headers=trade)).json()]
+    assert mine == ["trade-sales"]
+    assert (await client.get("/api/v1/client/experts", headers=device_headers)).json() == []  # 不在外贸部
+    expert = next(e for e in (await client.get("/api/v1/admin/experts", headers=ADMIN)).json() if e["id"] == "trade-sales")
+    assert expert["status"] == "published" and expert["version"] == 1 and expert["author"] == "行业套件"
+    assert expert["disallowed_tools"] == [] and expert["mcp_servers"] == [] and expert["model_id"] is None
+    assert expert["read_only"] is False and "trade-documents" in expert["preferred_skills"]
+    versions = (await client.get("/api/v1/admin/experts/trade-sales/versions", headers=ADMIN)).json()
+    assert [v["note"] for v in versions] == ["导入行业套件"]
+
+    # 设计：只建草稿，员工端看不到；内置的图片处理技能库里没有，就不写进优先技能
+    r = await client.post(url, headers=ADMIN, json={"ids": ["design"], "experts": "draft"})
+    assert r.json()["created_experts"] == ["design-artist"]
+    design = next(e for e in (await client.get("/api/v1/admin/experts", headers=ADMIN)).json() if e["id"] == "design-artist")
+    assert design["status"] == "draft" and "image-processing" not in design["preferred_skills"]
+    assert "design-poster" in design["preferred_skills"]
+    assert (await client.get("/api/v1/client/experts", headers=device_headers)).json() == []
+
+    # IT 改过的专家：再导入不覆盖，只报告已有；电商套件早就建过，这次只补专家
+    body = {**expert, "name": "老王（外贸）"}
+    assert (await client.put("/api/v1/admin/experts/trade-sales", headers=ADMIN, json=body)).status_code == 200
+    r = await client.post(url, headers=ADMIN, json={"ids": ["foreign-trade", "ecommerce"], "experts": "publish"})
+    res = r.json()
+    assert res["existing_experts"] == ["trade-sales"] and res["created_experts"] == ["ecom-operator"]
+    assert res["existing_suites"] == ["foreign-trade", "ecommerce"]
+    names = {e["id"]: e["name"] for e in (await client.get("/api/v1/admin/experts", headers=ADMIN)).json()}
+    assert names["trade-sales"] == "老王（外贸）"
+    overview = {t["id"]: t["expert"] for t in (await client.get("/api/v1/admin/skill-suites/industry", headers=ADMIN)).json()}
+    assert overview["design"] == {"id": "design-artist", "name": "设计美工专家", "avatar": "🎨",
+                                  "tagline": overview["design"]["tagline"], "exists": True, "status": "draft"}
+
+
+def test_industry_expert_templates_are_valid():
+    """专家模板：编号合法、字段过得了后台的校验、标签 / 示例不超上限、优先技能都在本套件里、不带放宽权限的字段。"""
+    import re
+
+    from app.schemas import EXPERT_ID_PATTERN
+    from app.services import expert_registry, industry_suite_service
+
+    suites = {t["id"]: t for t in industry_suite_service.templates()}
+    experts = industry_suite_service.expert_templates()
+    assert set(experts) == set(suites)
+    for sid, t in experts.items():
+        assert re.fullmatch(EXPERT_ID_PATTERN, t["id"])
+        assert not {"disallowed_tools", "mcp_servers", "model_id", "read_only", "helper", "allow_direct", "allow_delegate"} & set(t)
+        fields = industry_suite_service._expert_fields(t, set(suites[sid]["skills"]))
+        assert fields.preferred_skills == t["preferred_skills"] and set(fields.preferred_skills) <= set(suites[sid]["skills"])
+        assert len(t["tags"]) <= expert_registry.MAX_TAGS and len(t["examples"]) <= expert_registry.MAX_EXAMPLES
+        assert fields.instructions.strip() and len(fields.tagline) <= 200
+
+
 def test_industry_skill_packages_are_valid():
     """随服务端发布的行业技能都能通过技能包检查，套件里引用的技能都存在（自带或内置）。"""
     from app.services import industry_suite_service, skill_library, skill_market
