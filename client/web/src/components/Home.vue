@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   Code2,
@@ -20,6 +20,7 @@ import {
   ListChecks,
   Mail,
   MessageSquare,
+  Paperclip,
   Presentation,
   ScrollText,
   Wrench,
@@ -27,6 +28,14 @@ import {
 import KnitMark from './KnitMark.vue'
 import Composer from './Composer.vue'
 import HomeIdeas from './HomeIdeas.vue'
+// 首页场景卡片 + 新手引导（features/home，docs/home-scenes.md）：IT 没开时 home.enabled=false，首页照旧
+import HomeScenes from '../features/home/HomeScenes.vue'
+import TodayCards from '../features/home/TodayCards.vue'
+import FileSuggestions from '../features/home/FileSuggestions.vue'
+import Onboarding from '../features/home/Onboarding.vue'
+import SceneIcon from '../features/home/SceneIcon.vue'
+import { home, prefs, quickScenes, reportUse, sceneText } from '../features/home/store'
+import type { HomeScene } from '../types'
 import ExpertAvatar from './ExpertAvatar.vue'
 import { addWorkspace, currentExpert, draftMode, openExperts, selectedWorkspace, setMode, setTranslate, state } from '../store'
 // 编码模式（features/code）：首页「编码」直接进 IDE
@@ -74,10 +83,15 @@ const onImageEntry = () => void startImage()
 onMounted(() => window.addEventListener('flyknit:image-entry', onImageEntry))
 onBeforeUnmount(() => window.removeEventListener('flyknit:image-entry', onImageEntry))
 
+/** 办事模式（不是生图）且 IT 开了场景卡片：「我想…」代替「试试这些」，快捷按钮前面放 IT 标的场景 */
+const scenesOn = computed(() => home.enabled && draftMode.mode === 'agent' && !imageMode.value)
+const quick = computed(() => (scenesOn.value ? quickScenes.value : []))
+
 const chips = computed(() => {
   if (imageMode.value && draftMode.mode === 'agent') return imageChips
   switch (draftMode.mode) {
     case 'agent':
+      // IT 标的快捷场景放前面，原来的按钮相应少几个，一行还是 6 个
       return [
         { key: 'files', icon: FolderTree },
         { key: 'excel', icon: BarChart3 },
@@ -85,7 +99,7 @@ const chips = computed(() => {
         { key: 'word', icon: FileText },
         { key: 'install', icon: Download },
         { key: 'open', icon: AppWindow },
-      ]
+      ].slice(0, 6 - quick.value.length)
     case 'chat':
       return [
         { key: 'email', icon: Mail },
@@ -102,6 +116,32 @@ const chips = computed(() => {
       ]
   }
 })
+
+// ---------- 问候：日常使用时按时段问好（第一次打开、没开场景卡片时照旧显示原标题） ----------
+const daily = computed(() => home.enabled && prefs.onboarded && !home.onboarding)
+const greeting = computed(() => {
+  const h = new Date().getHours()
+  const part = h < 5 ? 'evening' : h < 11 ? 'morning' : h < 13 ? 'noon' : h < 18 ? 'afternoon' : 'evening'
+  const name = (state.app?.owner || state.app?.userName || '').trim()
+  return name ? t(`ui.homeScenes.greeting.${part}`, { name }) : t(`ui.homeScenes.greeting.${part}NoName`)
+})
+
+/** 点了场景卡片（或快捷按钮、新手引导选的那件）：填进输入框（[占位] 标蓝，Tab 跳下一个），报一次「用了」 */
+const needs = ref('')
+async function pickScene(s: HomeScene) {
+  if (draftMode.mode !== 'agent') await setMode('agent')
+  const text = sceneText(s)
+  composer.value?.fill(text.prompt)
+  needs.value = text.needs
+  reportUse(s.id)
+}
+// 附上文件了，「要准备」提示就不用了
+watch(
+  () => state.pending.length,
+  (n) => {
+    if (n > 0) needs.value = ''
+  },
+)
 
 async function startCoding() {
   const ws = selectedWorkspace.value || (await addWorkspace())
@@ -169,8 +209,8 @@ async function pick(key: string) {
       <div class="mark">
         <KnitMark :size="72" />
       </div>
-      <h1>{{ t('ui.home.title') }}</h1>
-      <p class="sub">{{ t('ui.home.subtitle') }}</p>
+      <h1>{{ daily ? greeting : t('ui.home.title') }}</h1>
+      <p class="sub">{{ daily ? t('ui.homeScenes.subtitle') : t('ui.home.subtitle') }}</p>
       <div class="stitches" aria-hidden="true" />
 
       <div class="modes" role="radiogroup">
@@ -207,6 +247,18 @@ async function pick(key: string) {
 
       <div class="chips">
         <button
+          v-for="q in quick"
+          :key="q.id"
+          type="button"
+          class="quick"
+          @mouseenter="composer?.preview(sceneText(q).prompt)"
+          @mouseleave="composer?.preview(null)"
+          @click="pickScene(q)"
+        >
+          <SceneIcon :icon="q.icon" :tone="q.tone" :size="15" plain />
+          {{ sceneText(q).title }}
+        </button>
+        <button
           v-for="c in chips"
           :key="c.key"
           type="button"
@@ -221,14 +273,21 @@ async function pick(key: string) {
       </div>
 
       <Composer ref="composer" home />
+      <template v-if="home.enabled">
+        <p v-if="needs && scenesOn" class="needs"><Paperclip :size="13" /> {{ t('ui.homeScenes.needsHint', { what: needs }) }}</p>
+        <FileSuggestions v-if="draftMode.mode === 'agent'" @pick="(v) => composer?.fill(v)" />
+        <TodayCards />
+      </template>
+      <HomeScenes v-if="scenesOn" @preview="(v) => composer?.preview(v)" @pick="pickScene" />
       <!-- 示例任务：移上去在输入框里预览整段，点了才填进去 -->
       <HomeIdeas
-        v-if="draftMode.mode !== 'translate'"
+        v-else-if="draftMode.mode !== 'translate'"
         :mode="draftMode.mode === 'chat' ? 'chat' : 'agent'"
         @preview="(v) => composer?.preview(v)"
         @pick="(v) => composer?.fill(v)"
       />
     </section>
+    <Onboarding v-if="home.onboarding && !currentExpert" @done="(s) => s && pickScene(s)" />
   </div>
 </template>
 
@@ -338,6 +397,19 @@ h1 {
 .chips button:hover {
   color: var(--ink);
   background: color-mix(in srgb, var(--ink) 9%, var(--chip));
+}
+.chips button.quick {
+  background: var(--indigo-wash);
+  color: var(--indigo);
+}
+.needs {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  margin: 8px 0 0 8px;
+  color: var(--ink-faint);
+  font-size: var(--t-xs);
 }
 .chips button.on {
   background: var(--indigo-wash);

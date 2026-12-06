@@ -34,6 +34,7 @@ export default defineConfig({
           text: '日常使用',
           items: [
             { text: '三种模式与工作区', link: '/guide/usage' },
+            { text: '首页：我想…', link: '/guide/home' },
             { text: '确认与安全', link: '/guide/safety' },
             { text: '文件、预览与还原', link: '/guide/files' },
             { text: '长任务与定时任务', link: '/guide/tasks' },
@@ -78,6 +79,7 @@ export default defineConfig({
             { text: '运行环境（Python / Node）', link: '/admin/runtimes' },
             { text: '装到员工电脑', link: '/admin/rollout' },
             { text: '安全中心', link: '/admin/security-center' },
+            { text: '首页场景', link: '/admin/home-scenes' },
             { text: '无人值守任务', link: '/admin/unattended' },
             { text: '回归评测', link: '/admin/evals' },
             { text: '钩子', link: '/admin/hooks' },

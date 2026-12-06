@@ -130,6 +130,9 @@ public sealed partial class AgentHost : IDisposable
     /// <summary>消息通知（docs/notices.md）：铃铛、消息中心、正文里的媒体代理。</summary>
     public Flyknit.Core.Notices.NoticeFeature Notices { get; }
 
+    /// <summary>首页场景卡片（docs/home-scenes.md）：IT 配的「我想…」卡片和快捷按钮。</summary>
+    public Flyknit.Core.Home.HomeSceneFeature HomeScenes { get; }
+
     /// <summary>换电脑的迁移包（Core/Migration）：导出 / 导入对话、项目、定时任务。安全中心 data_migration 默认关。</summary>
     public Flyknit.Core.Migration.MigrationFeature Migration { get; }
 
@@ -555,6 +558,7 @@ public sealed partial class AgentHost : IDisposable
             _ => _settings.SoundOnFailed,
         });
         Notices = new Flyknit.Core.Notices.NoticeFeature(Server, evt => Events?.Post(evt), message => Log.Warn(message));
+        HomeScenes = new Flyknit.Core.Home.HomeSceneFeature(Server, evt => Events?.Post(evt), message => Log.Warn(message));
         Migration = new Flyknit.Core.Migration.MigrationFeature(Store.ConnectionFactory, Projects.Store,
             () => Security.On(Flyknit.Core.Security.SecuritySettings.DataMigration, fallback: false),
             Path.Combine(AppPaths.Root, "migration-history.json"))
@@ -588,7 +592,7 @@ public sealed partial class AgentHost : IDisposable
         };
         Shares = new Flyknit.Core.Sharing.ShareFeature(Server, Store);
         var meetingStore = new Flyknit.Core.Meetings.MeetingStore(AppPaths.Meetings);
-        BridgeModules = new Flyknit.Core.Hosting.BridgeModuleRegistry().Register(Teams).Register(Notices).Register(Code).Register(UserTerminals).Register(Projects).Register(SourceControl).Register(Lsp).Register(TrustedFolders).Register(Migration)
+        BridgeModules = new Flyknit.Core.Hosting.BridgeModuleRegistry().Register(Teams).Register(Notices).Register(HomeScenes).Register(Code).Register(UserTerminals).Register(Projects).Register(SourceControl).Register(Lsp).Register(TrustedFolders).Register(Migration)
             .Register(Shares).Register(new Flyknit.Core.Dlp.DlpFeature(Server.SendShareAsync))
             .Register(new Flyknit.Core.Speech.ReadAloudFeature(Server))
             .Register(Voice)
@@ -801,6 +805,8 @@ public sealed partial class AgentHost : IDisposable
             }
             // IT 发布、撤回通知时服务端会推「配置变了」：顺带刷新铃铛上的未读数
             _ = Notices.RefreshAsync();
+            // 首页场景卡片也可能改了：让界面重新拉
+            HomeScenes.NotifyChanged();
             // 同步公司技能库里管理员标记为必装的技能
             _ = SkillManager.SyncRequiredAsync(CancellationToken.None);
             // MCP 连接器另走一条：下架的断开、改了配置的重连

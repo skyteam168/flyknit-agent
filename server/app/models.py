@@ -1572,3 +1572,54 @@ class DlpTerm(Base):
     note: Mapped[str] = mapped_column(String(200), default="")
     created_by: Mapped[str] = mapped_column(String(200), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class HomeScene(Base):
+    """
+    首页场景卡片（docs/home-scenes.md）：IT 在后台配置，员工端首页「我想…」里按分类显示，点了把提示词放进输入框。
+
+    - 只是一段提示词和展示信息，不带任何权限：点了以后照常走办事流程、确认和审计；
+    - 范围和技能、专家一样：使用部门 ∪ 电脑，两个都空 = 全公司（services/item_scope），员工端拿不到范围外的卡片；
+    - 中文必填；越南语 / 英语可选（i18n：{"vi": {"title", "description", "prompt", "needs"}, "en": {...}}），没填的员工端用中文。
+    """
+
+    __tablename__ = "home_scenes"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    #: office / write / design / shop / trade / factory / other（services/home_scene_service.CATEGORIES）
+    category: Mapped[str] = mapped_column(String(20), default="office")
+    #: skill / expert / suite / schedule / prompt：卡片上显示的形态，只是标签
+    kind: Mapped[str] = mapped_column(String(12), default="prompt")
+    icon: Mapped[str] = mapped_column(String(20), default="doc")
+    tone: Mapped[str] = mapped_column(String(12), default="indigo")
+    title: Mapped[str] = mapped_column(String(40))
+    description: Mapped[str] = mapped_column(String(120), default="")
+    #: 放进输入框的提示词；[方括号] 里是要员工换成自己内容的地方
+    prompt: Mapped[str] = mapped_column(Text, default="")
+    #: 要准备什么（比如「Excel 文件」）
+    needs: Mapped[str] = mapped_column(String(40), default="")
+    i18n: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=dict)
+    #: 同时显示成输入框上面的快捷按钮（每台电脑最多显示 3 个）
+    quick: Mapped[bool] = mapped_column(Boolean, default=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    scope_departments: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
+    scope_devices: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
+    #: 从内置模板导入的记下模板 ID（再次导入时跳过）
+    template: Mapped[str] = mapped_column(String(40), default="")
+    author: Mapped[str] = mapped_column(String(200), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class HomeSceneUse(Base):
+    """哪台电脑哪天用过哪张场景卡片：算「本部门 N 人在用」（最近 30 天、同部门、按电脑去重）。只记次数，不记内容。"""
+
+    __tablename__ = "home_scene_uses"
+    __table_args__ = (UniqueConstraint("scene_id", "device_id", "day", name="uq_home_scene_use"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    scene_id: Mapped[str] = mapped_column(String(40), index=True)
+    device_id: Mapped[int] = mapped_column(Integer, index=True)
+    day: Mapped[str] = mapped_column(String(10), index=True)
+    count: Mapped[int] = mapped_column(Integer, default=1)

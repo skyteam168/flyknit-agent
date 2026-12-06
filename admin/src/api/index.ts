@@ -10,6 +10,9 @@ import type { ObservabilityConfig, ObservabilityIn, EvalRunDetail, EvalRunSummar
   WeComConfig,
   Notice,
   NoticeIn,
+  HomeScene,
+  HomeSceneIn,
+  HomeSceneMeta,
   NoticeMedia,
   NoticeReader,
   Team,
@@ -358,6 +361,15 @@ export const api = {
   feedbackLogs: (id: number) => download(`/feedback/${id}/logs`, undefined, `feedback-${id}.zip`),
   // 部门与隔离：部门清单、部门 / 单台电脑的安全设置、技能 / 专家 / 连接器的使用范围
   departments: () => get<Department[]>('/departments'),
+  // 首页场景卡片（docs/home-scenes.md）
+  homeSceneSettings: () => get<{ enabled: boolean }>('/home-scenes/settings'),
+  setHomeSceneSettings: (enabled: boolean) => put<{ enabled: boolean }>('/home-scenes/settings', { enabled }),
+  homeSceneMeta: () => get<HomeSceneMeta>('/home-scenes/meta'),
+  homeScenes: () => get<HomeScene[]>('/home-scenes'),
+  createHomeScene: (body: HomeSceneIn) => post<HomeScene>('/home-scenes', body),
+  updateHomeScene: (id: string, body: HomeSceneIn) => put<HomeScene>(`/home-scenes/${encodeURIComponent(id)}`, body),
+  deleteHomeScene: (id: string) => del<void>(`/home-scenes/${encodeURIComponent(id)}`),
+  importHomeScenes: (ids: string[] = []) => post<HomeScene[]>('/home-scenes/import', { ids }),
   // 消息通知（docs/notices.md）
   notices: () => get<Notice[]>('/notices'),
   createNotice: (body: NoticeIn) => post<Notice>('/notices', body),
