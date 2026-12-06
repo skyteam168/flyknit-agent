@@ -543,6 +543,8 @@ public sealed partial class AgentHost : IDisposable
                 new Flyknit.Core.Runtimes.RuntimeRunExtension(Runtimes),
                 // 出图：generate_image（服务端生图模型）+ render_image（本机 HTML 排版成 PNG）（Core/Images）
                 new Flyknit.Core.Images.ImageRunExtension(() => _imageStatus, Server.SendShareAsync, _imageRenderer, Brand.DataUri),
+                // 生成 Word / Excel / PPT：create_document（Core/Documents，自带写入器，不靠 Office / Python）
+                new Flyknit.Core.Documents.OfficeDocumentsRunExtension(),
                 // 品牌素材库：IT 打开并配了素材时，把颜色、字体、规范、Logo 放进提示词（Core/Brand）
                 new Flyknit.Core.Brand.BrandRunExtension(Brand),
                 new Flyknit.Core.Experts.Delegation.DelegationRunExtension(DelegationEnabled, () => Experts.All, () => Dispatcher),

@@ -535,6 +535,8 @@ public sealed class HeadlessTests : IDisposable
 
         var plain = new HeadlessSession(new HeadlessEnvironment { Gateway = gateway, Security = Security(dev: false) }, _dir, PermissionMode.Workspace);
         Assert.DoesNotContain(plain.BuildTools().All, t => t.Name == "git_status");
+        // 生成 Office 文件在桌面端是功能模块，命令行没有扩展管道，由会话自己加上
+        Assert.Contains(plain.BuildTools().All, t => t.Name == "create_document");
     }
 
     [Theory]
