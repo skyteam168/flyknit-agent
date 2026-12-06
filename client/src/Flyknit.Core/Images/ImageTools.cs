@@ -309,9 +309,41 @@ public sealed class RenderImageTool : ITool
 {
     public const int MaxHtmlChars = 200_000;
 
-    private readonly IHtmlImageRenderer _renderer;
+    private static readonly Regex BrandRef = new(@"brand:[a-z0-9][a-z0-9_-]{1,39}/[a-z0-9]{6,20}", RegexOptions.Compiled);
 
-    public RenderImageTool(IHtmlImageRenderer renderer) => _renderer = renderer;
+    private readonly IHtmlImageRenderer _renderer;
+    private readonly Func<string, string?>? _brandAsset;
+
+    /// <param name="brandAsset">品牌素材库（docs/brand-kits.md）：把 brand:套件/文件 换成 data: 地址；没有素材时为 null</param>
+    public RenderImageTool(IHtmlImageRenderer renderer, Func<string, string?>? brandAsset = null)
+    {
+        _renderer = renderer;
+        _brandAsset = brandAsset;
+    }
+
+    /// <summary>把 HTML 里的 brand:套件/文件 换成本机缓存的图片（渲染不联网，只能内嵌）。返回换好的 HTML 和换不了的引用。</summary>
+    public static (string Html, List<string> Missing) InlineBrandAssets(string html, Func<string, string?>? resolve)
+    {
+        var missing = new List<string>();
+        if (resolve is null || !html.Contains("brand:", StringComparison.Ordinal))
+        {
+            return (html, missing);
+        }
+        var cache = new Dictionary<string, string?>();
+        var output = BrandRef.Replace(html, m =>
+        {
+            if (!cache.TryGetValue(m.Value, out var uri))
+            {
+                cache[m.Value] = uri = resolve(m.Value);
+                if (uri is null)
+                {
+                    missing.Add(m.Value);
+                }
+            }
+            return uri ?? m.Value;
+        });
+        return (output, missing);
+    }
 
     public string Name => "render_image";
 
@@ -347,7 +379,8 @@ public sealed class RenderImageTool : ITool
             return ToolResult.Fail($"HTML 太长了（最多 {MaxHtmlChars} 个字符），请精简后再试");
         }
         var width = Math.Clamp(args.Int("width", 1080), 320, 2400);
-        var png = await _renderer.RenderAsync(html, width, ct).ConfigureAwait(false);
+        var (inlined, missing) = InlineBrandAssets(html, _brandAsset);
+        var png = await _renderer.RenderAsync(inlined, width, ct).ConfigureAwait(false);
         if (png is null || png.Length == 0)
         {
             return ToolResult.Fail("画不出来（页面可能是空的或者太长了），检查一下 HTML 再试");
@@ -356,7 +389,8 @@ public sealed class RenderImageTool : ITool
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         await File.WriteAllBytesAsync(path, png, ct).ConfigureAwait(false);
         ctx.NoteChange(new FileChange(path, FileChange.Created, null, Name));
-        return new ToolResult(true, $"已画成图片：{path}（宽 {width} 像素）。员工在界面上能直接看到；需要调整就改 HTML 重新画。") { Outputs = new[] { path } };
+        var note = missing.Count > 0 ? $"注意：{string.Join("、", missing)} 不是这台电脑有的品牌素材，图上没显示出来。" : "";
+        return new ToolResult(true, $"已画成图片：{path}（宽 {width} 像素）。员工在界面上能直接看到；需要调整就改 HTML 重新画。{note}") { Outputs = new[] { path } };
     }
 }
 
@@ -371,13 +405,15 @@ public sealed class ImageRunExtension : IRunExtension<RunScope>
     private readonly Func<ImageStatus> _status;
     private readonly Func<HttpMethod, string, object?, CancellationToken, Task<ShareResponse>> _send;
     private readonly IHtmlImageRenderer? _renderer;
+    private readonly Func<string, string?>? _brandAsset;
 
     public ImageRunExtension(Func<ImageStatus> status, Func<HttpMethod, string, object?, CancellationToken, Task<ShareResponse>> send,
-        IHtmlImageRenderer? renderer)
+        IHtmlImageRenderer? renderer, Func<string, string?>? brandAsset = null)
     {
         _status = status;
         _send = send;
         _renderer = renderer;
+        _brandAsset = brandAsset;
     }
 
     public string Id => ExtensionId;
@@ -406,7 +442,7 @@ public sealed class ImageRunExtension : IRunExtension<RunScope>
         }
         if (_renderer is not null)
         {
-            tools.Add(new RenderImageTool(_renderer));
+            tools.Add(new RenderImageTool(_renderer, _brandAsset));
         }
         if (tools.Count == 0)
         {

@@ -1,6 +1,6 @@
 import { createRouter, createWebHashHistory, type RouteRecordRaw } from 'vue-router'
 import type { Component } from 'vue'
-import { Avatar, Bell, House, Box, Grid, Lightning, ChatDotRound, Operation, Filter, ChatDotSquare, ChatLineSquare, Coin, Collection, Connection, Document, Iphone, Link, Lock, MagicStick, Microphone, Monitor, OfficeBuilding, Odometer, Promotion, Tickets, Upload, UserFilled } from '@element-plus/icons-vue'
+import { Avatar, Bell, Brush, House, Box, Grid, Lightning, ChatDotRound, Operation, Filter, ChatDotSquare, ChatLineSquare, Coin, Collection, Connection, Document, Iphone, Link, Lock, MagicStick, Microphone, Monitor, OfficeBuilding, Odometer, Promotion, Tickets, Upload, UserFilled } from '@element-plus/icons-vue'
 import { auth } from '@/store/auth'
 import AdminLayout from '@/layout/AdminLayout.vue'
 
@@ -22,6 +22,7 @@ export const menuRoutes: RouteRecordRaw[] = [
   { path: 'skills', name: 'skills', component: () => import('@/views/Skills.vue'), meta: { title: '技能库', icon: Collection, group: '配置' } },
   { path: 'plugins', name: 'plugins', component: () => import('@/views/Plugins.vue'), meta: { title: '插件', icon: Box, group: '配置' } },
   { path: 'home-scenes', name: 'home-scenes', component: () => import('@/views/HomeScenes.vue'), meta: { title: '首页场景', icon: House, group: '配置' } },
+  { path: 'brand-kits', name: 'brand-kits', component: () => import('@/views/BrandKits.vue'), meta: { title: '品牌素材', icon: Brush, group: '配置' } },
   { path: 'commands', name: 'commands', component: () => import('@/views/Commands.vue'), meta: { title: '快捷指令', icon: Operation, group: '配置' } },
   { path: 'mcp', name: 'mcp', component: () => import('@/views/Mcp.vue'), meta: { title: 'MCP 连接器', icon: Link, group: '配置' } },
   { path: 'channels', name: 'channels', component: () => import('@/views/Channels.vue'), meta: { title: '消息通道', icon: ChatDotSquare, group: '配置' } },

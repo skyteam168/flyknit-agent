@@ -303,7 +303,8 @@ public sealed class ChannelBindCode
 /// <summary>与 Flyknit 服务端通信：模型网关、设备注册、配置、审计。</summary>
 public sealed class FlyknitServerClient : IChatGateway, IEmbeddingGateway, Flyknit.Core.Mcp.IMcpRuntimeSource, Flyknit.Core.Experts.Delegation.ISubtaskRegistry,
     Flyknit.Core.Teams.ITeamService, Flyknit.Core.Notices.INoticeService, Flyknit.Core.Security.IHookClient, Flyknit.Core.Sharing.IShareServer,
-    Flyknit.Core.Speech.ISpeechSynthesisService, Flyknit.Core.Meetings.IPhoneMeetingServer, Flyknit.Core.Home.IHomeSceneService
+    Flyknit.Core.Speech.ISpeechSynthesisService, Flyknit.Core.Meetings.IPhoneMeetingServer, Flyknit.Core.Home.IHomeSceneService,
+    Flyknit.Core.Brand.IBrandService
 {
     private HttpClient _http;
     private string? _token;
@@ -1153,6 +1154,30 @@ public sealed class FlyknitServerClient : IChatGateway, IEmbeddingGateway, Flykn
         {
             await EnsureOk(resp, ct); // 404 = 卡片下架了或总开关关了，不算错
         }
+    }
+
+    public async Task<Flyknit.Core.Brand.BrandKitList?> GetBrandKitsAsync(CancellationToken ct)
+    {
+        using var req = Authorized(HttpMethod.Get, "api/v1/client/brand");
+        using var resp = await SendAsync(req, ct);
+        if (resp.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return null; // 老服务端没有品牌素材库
+        }
+        await EnsureOk(resp, ct);
+        return await resp.Content.ReadFromJsonAsync<Flyknit.Core.Brand.BrandKitList>(cancellationToken: ct) ?? new();
+    }
+
+    public async Task<byte[]?> DownloadBrandAssetAsync(string kitId, string assetId, CancellationToken ct)
+    {
+        using var req = Authorized(HttpMethod.Get, $"api/v1/client/brand/{Uri.EscapeDataString(kitId)}/assets/{Uri.EscapeDataString(assetId)}");
+        using var resp = await SendAsync(req, ct);
+        if (resp.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return null; // 范围外、下架了、总开关关了
+        }
+        await EnsureOk(resp, ct);
+        return await resp.Content.ReadAsByteArrayAsync(ct);
     }
 
     public async Task<Flyknit.Core.Notices.NoticeList?> GetNoticesAsync(CancellationToken ct)

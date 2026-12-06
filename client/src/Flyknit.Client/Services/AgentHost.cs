@@ -133,6 +133,9 @@ public sealed partial class AgentHost : IDisposable
     /// <summary>首页场景卡片（docs/home-scenes.md）：IT 配的「我想…」卡片和快捷按钮。</summary>
     public Flyknit.Core.Home.HomeSceneFeature HomeScenes { get; }
 
+    /// <summary>品牌素材库（docs/brand-kits.md）：IT 配的 Logo、标准色、字体、规范，缓存在本机，办事时放进提示词。</summary>
+    public Flyknit.Core.Brand.BrandLibrary Brand { get; }
+
     /// <summary>换电脑的迁移包（Core/Migration）：导出 / 导入对话、项目、定时任务。安全中心 data_migration 默认关。</summary>
     public Flyknit.Core.Migration.MigrationFeature Migration { get; }
 
@@ -521,6 +524,7 @@ public sealed partial class AgentHost : IDisposable
         // 注册顺序就是出场顺序；互斥由各扩展自己声明（团队出场时派遣专家、子代理不出场）
         Teams = new Flyknit.Core.Teams.TeamFeature(Security, Server, id => Experts.Get(id), () => Dispatcher, message => Log.Warn(message),
             new Flyknit.Core.Teams.SqliteTeamRunStore(Store.ConnectionFactory), id => Store.GetSubtask(id));
+        Brand = new Flyknit.Core.Brand.BrandLibrary(Server, Path.Combine(AppPaths.Root, "brand"), message => Log.Warn(message));
         _runExtensions = new Flyknit.Core.Agent.Extensions.RunExtensionPipeline<Flyknit.Core.Agent.Extensions.RunScope>(
             new Flyknit.Core.Agent.Extensions.IRunExtension<Flyknit.Core.Agent.Extensions.RunScope>[]
             {
@@ -538,7 +542,9 @@ public sealed partial class AgentHost : IDisposable
                 // 运行环境包：告诉模型这台电脑有哪些 Python / Node / Git（Core/Runtimes）
                 new Flyknit.Core.Runtimes.RuntimeRunExtension(Runtimes),
                 // 出图：generate_image（服务端生图模型）+ render_image（本机 HTML 排版成 PNG）（Core/Images）
-                new Flyknit.Core.Images.ImageRunExtension(() => _imageStatus, Server.SendShareAsync, _imageRenderer),
+                new Flyknit.Core.Images.ImageRunExtension(() => _imageStatus, Server.SendShareAsync, _imageRenderer, Brand.DataUri),
+                // 品牌素材库：IT 打开并配了素材时，把颜色、字体、规范、Logo 放进提示词（Core/Brand）
+                new Flyknit.Core.Brand.BrandRunExtension(Brand),
                 new Flyknit.Core.Experts.Delegation.DelegationRunExtension(DelegationEnabled, () => Experts.All, () => Dispatcher),
                 new Flyknit.Core.Agent.SubAgents.SubAgentRunExtension(Security,
                     scope => new Flyknit.Core.Agent.SubAgents.SubAgentRunner(Server, scope.Confirm, () => AgentOptionsFor(scope.Conversation), _auditSink, Approvals, Store, DelegationEvents,
@@ -783,6 +789,8 @@ public sealed partial class AgentHost : IDisposable
             // 运行环境包：后台同步（缺的下载、不要的删掉），不耽误拉配置
             // 能不能生图（IT 的开关、模型、今天还剩几张）
             _ = RefreshImageStatusAsync();
+            // 品牌素材：IT 改了就重新同步（缺的下载、收回的删掉）
+            _ = Task.Run(() => Brand.SyncAsync(CancellationToken.None));
             if (config.Runtimes is { } runtimes)
             {
                 _ = Task.Run(() => Runtimes.SyncAsync(runtimes, CancellationToken.None));

@@ -52,6 +52,7 @@
 - `Flyknit.Core/Images/ImageTools.cs`：`GenerateImageTool`、`EditImageTool`（工作区里的 1～3 张图，png/jpg/webp/bmp、≤ 10 MB，结果存成「原名-修改」）、`RenderImageTool`、`ImageRunExtension`（功能模块）。
 - `Flyknit.Client/Services/HtmlImageRenderer.cs`：屏幕外的 WebView2，**拦下所有网络请求**（AI 写的页面不能借渲染把东西发出去）、
   不弹窗不下载；按内容算高度，短图截 2 倍清晰度，超过 16000 像素算画不了；一次只画一张。截图和「分享图片」同一套 DevTools 调用。
+- 品牌素材库（docs/brand-kits.md）：`RenderImageTool` 渲染前把 HTML 里的 `brand:编号/文件编号` 换成本机缓存文件的 `data:` 地址（渲染照旧不联网）。
 - 工具结果告诉模型「你看不到图片内容」：不让它编造图里画了什么。
 
 ## 测试

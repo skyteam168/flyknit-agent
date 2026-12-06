@@ -1623,3 +1623,34 @@ class HomeSceneUse(Base):
     device_id: Mapped[int] = mapped_column(Integer, index=True)
     day: Mapped[str] = mapped_column(String(10), index=True)
     count: Mapped[int] = mapped_column(Integer, default=1)
+
+
+class BrandKit(Base):
+    """
+    品牌素材库（docs/brand-kits.md）：IT 在后台配好公司 / 部门的 Logo、标准色、字体和规范，员工端做图、写文案时照着来。
+
+    - 总开关在 settings 表的 brand_kits（默认关），关着时员工端拿不到；
+    - 范围和技能、专家一样：使用部门 ∪ 电脑，两个都空 = 全公司（services/item_scope），员工端拿不到范围外的素材；
+    - 只是参考资料，不带任何权限；文件存在 data_dir/brand/<id>/，只收 PNG / JPG / WEBP / SVG。
+    """
+
+    __tablename__ = "brand_kits"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    name: Mapped[str] = mapped_column(String(60), default="")
+    description: Mapped[str] = mapped_column(String(300), default="")
+    #: [{"name": "主色", "hex": "#1D4ED8", "usage": "标题、按钮"}]
+    colors: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
+    #: [{"name": "思源黑体", "usage": "标题", "fallback": "Microsoft YaHei"}]
+    fonts: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
+    #: 规范要点（Logo 用法、语气、禁用做法），纯文字
+    guidelines: Mapped[str] = mapped_column(Text, default="")
+    #: [{"id", "name", "kind": logo|image, "file", "mime", "size", "width", "height", "sha256"}]
+    assets: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    scope_departments: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
+    scope_devices: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
+    author: Mapped[str] = mapped_column(String(200), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
