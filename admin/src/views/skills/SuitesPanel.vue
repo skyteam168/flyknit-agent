@@ -85,7 +85,7 @@ async function remove(s: Suite) {
   void load()
 }
 
-/** 行业套件（电商 / 外贸 / 设计）：随服务端发布，IT 点了才导入；已有的技能、套件、专家、首页卡片都不覆盖 */
+/** 行业套件（电商 / 外贸 / 设计 / 通用办公）：随服务端发布，IT 点了才导入；已有的技能、套件、专家、首页卡片都不覆盖 */
 interface IndustrySkill { name: string; bundled: boolean; in_library: boolean; origin: string; version: string }
 interface IndustryExpert { id: string; name: string; avatar: string; tagline: string; exists: boolean; status: string }
 interface IndustryScene { id: string; title: string; exists: boolean }
@@ -111,6 +111,8 @@ const EXPERT_STATUS: Record<string, string> = { published: '已发布', draft: '
 /** 套件、专家、首页卡片都有了才算「全部导入过」；缺哪样都还能再导入一次只补缺的 */
 const done = (t: Industry) => t.installed && (!t.expert || t.expert.exists) && (t.scenes ?? []).every((x) => x.exists)
 const allDone = computed(() => !!industry.value?.length && industry.value.every(done))
+/** 选中的套件里有带专家的才显示「行业专家」选项（通用办公没有专家） */
+const pickHasExpert = computed(() => !!industry.value?.some((t) => t.expert && pick.value.includes(t.id)))
 const togglePick = (t: Industry) => {
   if (done(t)) return
   pick.value = pick.value.includes(t.id) ? pick.value.filter((x) => x !== t.id) : [...pick.value, t.id]
@@ -181,7 +183,7 @@ const missing = (s: Suite) => s.skills.filter((n) => !skillNames.value.includes(
         <el-button type="primary" :icon="Plus" @click="open()">新建套件</el-button>
       </span>
     </div>
-    <p v-if="!loading && !suites.length" class="empty">还没有套件。可以先「导入行业套件」（电商运营、外贸业务、设计美工），也可以自己建。比如「质检员」= 质检日报 + Excel 统计 + 图片处理，「跟单员」= 订单跟进 + 邮件 + 翻译。</p>
+    <p v-if="!loading && !suites.length" class="empty">还没有套件。可以先「导入行业套件」（电商运营、外贸业务、设计美工、通用办公），也可以自己建。比如「质检员」= 质检日报 + Excel 统计 + 图片处理，「跟单员」= 订单跟进 + 邮件 + 翻译。</p>
     <div class="grid" v-loading="loading">
       <div v-for="s in suites" :key="s.id" class="suite" :class="{ off: !s.enabled }">
         <div class="cover" :style="{ background: THEME_COLORS[s.theme]?.[0], color: THEME_COLORS[s.theme]?.[1] }">
@@ -204,8 +206,8 @@ const missing = (s: Suite) => s.skills.filter((n) => !skillNames.value.includes(
     </div>
 
     <el-dialog :model-value="!!industry" title="导入行业套件" width="760px" top="5vh" class="industry-dialog" @close="industry = null">
-      <p class="hint-block">随服务端发布的电商、外贸、设计三套现成能力：技能、套件、行业专家和首页卡片。点「导入」才会放进来，已有的都不覆盖；导入后可以像自己建的一样编辑、停用、删除。</p>
-      <el-alert v-if="allDone" type="success" :closable="false" show-icon class="mb" title="三个行业都已经导入过了。要调整到「全部技能」「专家」「首页场景」里改；删掉某样后再打开这里，可以只补回删掉的。" />
+      <p class="hint-block">随服务端发布的电商、外贸、设计、通用办公四套现成能力：技能、套件、行业专家和首页卡片。点「导入」才会放进来，已有的都不覆盖；导入后可以像自己建的一样编辑、停用、删除。</p>
+      <el-alert v-if="allDone" type="success" :closable="false" show-icon class="mb" title="这几套都已经导入过了。要调整到「全部技能」「专家」「首页场景」里改；删掉某样后再打开这里，可以只补回删掉的。" />
       <div class="industry">
         <div v-for="t in industry ?? []" :key="t.id" class="industry-item" :class="{ on: pick.includes(t.id), done: done(t) }"
              role="checkbox" :aria-checked="pick.includes(t.id)" :aria-disabled="done(t)" :tabindex="done(t) ? -1 : 0"
@@ -258,7 +260,7 @@ const missing = (s: Suite) => s.skills.filter((n) => !skillNames.value.includes(
             <span class="hint">新建的套件、专家、首页卡片只给这些部门；技能本身的使用范围在「全部技能」里另外设置</span>
           </div>
         </div>
-        <div class="option">
+        <div v-if="pickHasExpert" class="option">
           <span class="option-label">行业专家</span>
           <div class="option-body">
             <el-radio-group v-model="expertMode" size="small">
@@ -274,14 +276,14 @@ const missing = (s: Suite) => s.skills.filter((n) => !skillNames.value.includes(
           <div class="option-body">
             <el-checkbox v-model="withScenes">同时在首页「我想…」里放本行业的卡片</el-checkbox>
             <span class="hint">
-              员工点卡片直接进本行业专家的对话，提示词已经写好。
+              提示词已经写好；有行业专家的，员工点卡片直接进专家的对话。
               <template v-if="!homeOn"><b class="warn-text">首页场景总开关还没开</b>，卡片建好后要到「首页场景」里打开员工才看得到。</template>
             </span>
           </div>
         </div>
       </div>
       <template #footer>
-        <span class="footer-note">{{ allDone ? '' : `已选 ${pick.length} 个行业` }}</span>
+        <span class="footer-note">{{ allDone ? '' : `已选 ${pick.length} 套` }}</span>
         <el-button @click="industry = null">{{ allDone ? '关闭' : '取消' }}</el-button>
         <el-button v-if="!allDone" type="primary" :loading="importing" :disabled="!pick.length" @click="doImport">导入</el-button>
       </template>

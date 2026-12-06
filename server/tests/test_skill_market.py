@@ -162,7 +162,7 @@ async def test_industry_suites_import_on_demand(client, device_headers):
     r = await client.get("/api/v1/admin/skill-suites/industry", headers=ADMIN)
     assert r.status_code == 200
     overview = {t["id"]: t for t in r.json()}
-    assert set(overview) == {"ecommerce", "foreign-trade", "design"}
+    assert set(overview) == {"ecommerce", "foreign-trade", "design", "office"}
     assert not any(t["installed"] for t in overview.values())  # 没点导入之前什么都没有
     assert all(s["bundled"] for s in overview["foreign-trade"]["skills"])
     assert (await client.get("/api/v1/admin/skill-suites", headers=ADMIN)).json() == []
@@ -201,7 +201,7 @@ async def test_industry_suites_import_on_demand(client, device_headers):
     suite = next(s for s in (await client.get("/api/v1/admin/skill-suites", headers=ADMIN)).json() if s["id"] == "design")
     assert suite["name"] == "美工" and suite["skills"] == ["design-poster"]
     overview = {t["id"]: t for t in (await client.get("/api/v1/admin/skill-suites/industry", headers=ADMIN)).json()}
-    assert all(t["installed"] for t in overview.values())
+    assert [i for i, t in overview.items() if not t["installed"]] == ["office"]  # 只导入了三个行业的
 
 
 async def test_industry_experts_import(client, device_headers):
@@ -291,6 +291,28 @@ async def test_industry_import_creates_home_scenes_linked_to_experts(client):
     assert r.json()["created_scenes"] == [] and r.json()["existing_scenes"] == ["cold-email", "inquiry-reply", "proforma"]
 
 
+async def test_office_suite_imports_without_an_expert(client, device_headers):
+    """通用办公套件：没有专家，选了「建专家」也不建；首页卡片照常建，不关联专家（还是普通卡片）。技能都教 AI 用 create_document 出文件。"""
+    from app.services import industry_suite_service
+
+    url = "/api/v1/admin/skill-suites/industry/import"
+    overview = {t["id"]: t for t in (await client.get("/api/v1/admin/skill-suites/industry", headers=ADMIN)).json()}
+    assert overview["office"]["expert"] is None and len(overview["office"]["skills"]) == 10
+    r = await client.post(url, headers=ADMIN, json={"ids": ["office"], "experts": "publish", "scenes": True})
+    assert r.status_code == 200, r.text
+    res = r.json()
+    assert res["created_suites"] == ["office"] and res["created_experts"] == [] and res["existing_experts"] == []
+    assert res["missing_skills"] == {} and len(res["imported_skills"]) == 10
+    assert res["created_scenes"] == ["weekly-report", "excel-insight", "outline-to-ppt", "meeting-minutes", "official-notice"]
+    cards = (await client.get("/api/v1/admin/home-scenes", headers=ADMIN)).json()
+    assert all(c["expert_id"] == "" and c["kind"] != "expert" for c in cards)
+    suites = {s["id"]: s for s in (await client.get("/api/v1/client/skill-suites", headers=device_headers)).json()}
+    assert "office-ppt-deck" in suites["office"]["skills"]  # 没设部门 = 全公司
+    for name in industry_suite_service.templates()[-1]["skills"]:
+        text = (industry_suite_service.ROOT / "skills" / name / "SKILL.md").read_text("utf-8")
+        assert name.startswith("office-") and ("create_document" in text or name == "office-email")
+
+
 def test_industry_expert_templates_are_valid():
     """专家模板：编号合法、字段过得了后台的校验、标签 / 示例不超上限、优先技能都在本套件里、不带放宽权限的字段。"""
     import re
@@ -300,7 +322,7 @@ def test_industry_expert_templates_are_valid():
 
     suites = {t["id"]: t for t in industry_suite_service.templates()}
     experts = industry_suite_service.expert_templates()
-    assert set(experts) == set(suites)
+    assert set(experts) == set(suites) - {"office"}  # 通用办公不带专家
     for sid, t in experts.items():
         assert re.fullmatch(EXPERT_ID_PATTERN, t["id"])
         assert not {"disallowed_tools", "mcp_servers", "model_id", "read_only", "helper", "allow_direct", "allow_delegate"} & set(t)
@@ -311,9 +333,9 @@ def test_industry_expert_templates_are_valid():
     from app.services.home_scene_templates import TEMPLATES
 
     home = {h["id"]: h for h in TEMPLATES}
-    cats = {"ecommerce": "shop", "foreign-trade": "trade", "design": "design"}
+    cats = {"ecommerce": {"shop"}, "foreign-trade": {"trade"}, "design": {"design"}, "office": {"office", "write"}}
     for sid, t in suites.items():  # 首页卡片引用的内置模板都存在、分类对得上本行业
-        assert t["scenes"] and all(home[i]["category"] == cats[sid] for i in t["scenes"])
+        assert t["scenes"] and all(home[i]["category"] in cats[sid] for i in t["scenes"])
 
 
 def test_industry_skill_packages_are_valid():

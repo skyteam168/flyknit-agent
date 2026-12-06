@@ -29,13 +29,13 @@
 
 ## 行业套件
 
-- 随服务端发布、**不自动导入**（和内置技能不同，保持向后兼容）：`server/app/industry_suites/suites.json`（三个套件：`ecommerce` `foreign-trade` `design`）
-  + `skills/<名字>/`（16 个技能，`ecom-*` `trade-*` `design-*`；`trade-documents` 带 `scripts/trade_docs.py`，金额用 Decimal 算，出 xlsx / csv）。
+- 随服务端发布、**不自动导入**（和内置技能不同，保持向后兼容）：`server/app/industry_suites/suites.json`（四个套件：`ecommerce` `foreign-trade` `design` `office`）
+  + `skills/<名字>/`（26 个技能，`ecom-*` `trade-*` `design-*` `office-*`；`office-*` 教 AI 用 `create_document` 直接出 Word / Excel / PPT（docs/office-documents.md），老版本员工端没有这个工具时退回 Markdown / CSV；`trade-documents` 带 `scripts/trade_docs.py`，金额用 Decimal 算，出 xlsx / csv）。
 - 后台 `GET /api/v1/admin/skill-suites/industry`（每个套件的技能在不在库里、建过没有）、`POST .../industry/import`（`ids`、`scope_departments`），
   逻辑在 `services/industry_suite_service.py`：技能用 `skill_market.import_folder` 导入，来源「行业套件」；已有同名的只升级同来源的旧版本，别的不动；
   已有同编号套件不动只报告；套件引用的内置技能（`image-processing`）库里没有就不放进套件并在结果里说明。界面在「技能 → 技能套件 → 导入行业套件」。
 - 员工端不用改：套件照旧经 `client/skill-suites` 下发（部门范围 + 每个技能自己的使用范围）。
-- 行业专家：`industry_suites/experts.json`，每个套件一位（`ecom-operator` `trade-sales` `design-artist`）。导入接口多一个 `experts`：
+- 行业专家：`industry_suites/experts.json`，三个行业各一位（`ecom-operator` `trade-sales` `design-artist`），「通用办公」不带专家（办公事务本来就是默认能力，选了「建专家」也不建）。导入接口多一个 `experts`：
   `publish`（建好并发布 v1，版本说明「导入行业套件」）/ `draft`（只建草稿）/ `skip`（默认，老调用方不受影响）。
   专家的使用范围 = 导入时选的部门；`preferred_skills` 只填库里有的；模板里不许出现 `disallowed_tools` `mcp_servers` `model_id` `read_only` 等开关
   （测试检查），专家只做减法的约定不变。已有同编号专家不动，结果里报 `existing_experts`。套件建过、专家没建的可以再导入只补专家。
@@ -48,5 +48,5 @@
 ## 测试
 
 - 服务端 `tests/test_skill_market.py`：分类校验、套件增删改查与校验、员工端按部门和技能范围过滤、内置技能导入 / 不覆盖 / 删除后不再导入；
-  行业套件不自动导入、按需导入 + 部门范围、缺内置技能时的处理、再导入不覆盖、16 个技能包都合法；行业专家默认不建、发布 / 草稿、按部门下发、不覆盖、模板合法；首页卡片默认不建、范围、关联专家、不动已导入的同一模板；`sizes` 尺寸 / 补底色 / 智能裁剪；单证脚本的合计、大写金额、PL 不出价格、不覆盖同名文件。
+  行业套件不自动导入、按需导入 + 部门范围、缺内置技能时的处理、再导入不覆盖、26 个技能包都合法；通用办公没有专家、卡片不关联专家；行业专家默认不建、发布 / 草稿、按部门下发、不覆盖、模板合法；首页卡片默认不建、范围、关联专家、不动已导入的同一模板；`sizes` 尺寸 / 补底色 / 智能裁剪；单证脚本的合计、大写金额、PL 不出价格、不覆盖同名文件。
 - 员工端：`npm run build`（类型 + 三语检查），浏览器模拟环境里截图检查过广场、套件一键安装、分类筛选、搜索无结果、详情抽屉、已安装分组、窄窗口和深色主题。
