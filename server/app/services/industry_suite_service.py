@@ -10,6 +10,9 @@
 - 每个行业还带一位**行业专家**（experts.json）：导入时可选「建好并发布」「只建草稿」「不建」（接口默认不建，向后兼容）。
   专家只写名片、工作方式、知识、示例、优先技能（只填库里有的）；不填 disallowed_tools / mcp_servers / 模型，
   专家本来就只能收紧不能放宽（确认、审计照旧）；使用范围和套件一样。已有同编号的专家（IT 建过 / 改过）不动，只报告。
+- 还可以顺带建**首页场景卡片**（suites.json 的 scenes，引用内置首页模板，三语齐全）：范围和套件一样，
+  这个行业的专家在库里就关联上（员工点卡片直接进专家对话，看不到专家时退回普通卡片，见 home_scene_service）。
+  已经导入过的同一模板（不管谁导入的）不动，只报告；首页场景总开关照旧由 IT 在「首页场景」里开。
 """
 
 from __future__ import annotations
@@ -20,12 +23,13 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..models import Expert, ExpertVersion, SkillPackage, SkillSuite
+from ..models import Expert, ExpertVersion, HomeScene, SkillPackage, SkillSuite
 from ..schemas import ExpertFields
-from . import config_events, expert_registry, skill_market
+from . import config_events, expert_registry, home_scene_service, skill_market
+from .home_scene_templates import TEMPLATES as HOME_TEMPLATES
 
 ROOT = Path(__file__).resolve().parents[1] / "industry_suites"
 ORIGIN = "行业套件"
@@ -64,6 +68,8 @@ async def overview(session: AsyncSession) -> list[dict[str, Any]]:
     rows = {r.name: r for r in (await session.scalars(select(SkillPackage).where(SkillPackage.name.in_(names)))).all()}
     suite_ids = set((await session.scalars(select(SkillSuite.id))).all())
     experts = expert_templates()
+    home_titles = {h["id"]: h["zh"]["title"] for h in HOME_TEMPLATES}
+    imported_scenes = set((await session.scalars(select(HomeScene.template).where(HomeScene.template != ""))).all())
     existing = {e.id: e for e in (await session.scalars(
         select(Expert).where(Expert.id.in_([e["id"] for e in experts.values()])))).all()}
     out = []
@@ -75,7 +81,9 @@ async def overview(session: AsyncSession) -> list[dict[str, Any]]:
                            "origin": row.origin if row else "", "version": row.version if row else ""})
         out.append({"id": t["id"], "name": t["name"], "description": t["description"], "theme": t["theme"],
                     "icon": t["icon"], "skills": skills, "installed": t["id"] in suite_ids,
-                    "expert": _expert_overview(experts.get(t["id"]), existing)})
+                    "expert": _expert_overview(experts.get(t["id"]), existing),
+                    "scenes": [{"id": i, "title": home_titles[i], "exists": i in imported_scenes}
+                               for i in t.get("scenes", []) if i in home_titles]})
     return out
 
 
@@ -88,7 +96,7 @@ def _expert_overview(t: dict[str, Any] | None, existing: dict[str, Expert]) -> d
 
 
 async def import_suites(session: AsyncSession, ids: list[str], departments: list[str],
-                        experts: str = "skip", who: str = "") -> dict[str, Any]:
+                        experts: str = "skip", who: str = "", scenes: bool = False) -> dict[str, Any]:
     """导入选中的行业套件。返回导入 / 升级的技能、新建的套件、跳过的套件、缺的技能，以及新建 / 已有的专家。"""
     by_id = {t["id"]: t for t in templates()}
     unknown = [i for i in ids if i not in by_id]
@@ -102,6 +110,8 @@ async def import_suites(session: AsyncSession, ids: list[str], departments: list
     missing: dict[str, list[str]] = {}
     created_experts: list[str] = []
     existing_experts: list[str] = []
+    created_scenes: list[str] = []
+    existing_scenes: list[str] = []
     for sid in dict.fromkeys(ids):
         t = by_id[sid]
         for name in t["skills"]:
@@ -119,6 +129,10 @@ async def import_suites(session: AsyncSession, ids: list[str], departments: list
                 created_experts.append(et["id"])
             else:
                 existing_experts.append(et["id"])
+        if scenes:
+            made, had = await _create_scenes(session, t, departments, who)
+            created_scenes += made
+            existing_scenes += had
         if await session.get(SkillSuite, sid) is not None:
             existed.append(sid)
             continue
@@ -131,10 +145,35 @@ async def import_suites(session: AsyncSession, ids: list[str], departments: list
         await session.flush()
         created.append(sid)
     await session.commit()
-    if imported or created or (created_experts and experts == "publish"):
+    if imported or created or created_scenes or (created_experts and experts == "publish"):
         config_events.bump()
     return {"imported_skills": imported, "created_suites": created, "existing_suites": existed, "missing_skills": missing,
-            "created_experts": created_experts, "existing_experts": existing_experts}
+            "created_experts": created_experts, "existing_experts": existing_experts,
+            "created_scenes": created_scenes, "existing_scenes": existing_scenes,
+            "home_scenes_enabled": (await home_scene_service.get_settings(session))["enabled"]}
+
+
+async def _create_scenes(session: AsyncSession, t: dict[str, Any], departments: list[str], who: str) -> tuple[list[str], list[str]]:
+    """建这个行业的首页卡片（按模板编号），关联本行业专家（库里有才关联）。已导入过的模板不动。返回（新建的、已有的）模板编号。"""
+    by_id = {h["id"]: h for h in HOME_TEMPLATES}
+    wanted = [i for i in t.get("scenes", []) if i in by_id]
+    have = set((await session.scalars(select(HomeScene.template).where(HomeScene.template.in_(wanted)))).all()) if wanted else set()
+    et = expert_templates().get(t["id"])
+    expert = et["id"] if et and await session.get(Expert, et["id"]) is not None else ""
+    top = (await session.scalar(select(func.max(HomeScene.sort_order)))) or 0
+    made: list[str] = []
+    for tid in wanted:
+        if tid in have:
+            continue
+        top += 10
+        scene = home_scene_service.from_template(by_id[tid], who, top)
+        scene.scope_departments = list(departments)
+        if expert:
+            scene.expert_id, scene.kind = expert, "expert"
+        session.add(scene)
+        made.append(tid)
+    await session.flush()
+    return made, [i for i in wanted if i in have]
 
 
 async def _create_expert(session: AsyncSession, t: dict[str, Any], library: set[str], departments: list[str],

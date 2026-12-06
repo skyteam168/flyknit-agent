@@ -1748,6 +1748,8 @@ export interface HomeScene extends HomeSceneText {
   /** office / write / design / shop / trade / factory / other */
   category: string
   kind: HomeSceneKind | string
+  /** 点了直接进这位专家的新对话（服务端只给这台电脑看得到的已发布专家；老服务端没有） */
+  expert_id?: string
   icon: string
   /** indigo / teal / amber / rose */
   tone: string

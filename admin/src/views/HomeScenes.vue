@@ -5,18 +5,20 @@
  * - 卡片只是一段提示词和展示信息，不带任何权限：员工点了填进输入框，自己改完再发，所有确认照旧；
  * - 使用范围：部门 + 单台电脑，都不选 = 全公司（服务端过滤，范围外的员工端拿不到）；
  * - 「放到快捷按钮」：员工端首页快捷按钮最前面，每台电脑最多显示 3 个；
+ * - 关联专家：员工点卡片直接进这位专家的对话（员工看不到这位专家时当普通卡片，服务端判断）；
  * - 中文必填，越南语、英语可选（员工端按界面语言显示，没填的用中文）；提示词里的 [方括号] 员工端会标蓝。
  */
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Download, Plus, Refresh } from '@element-plus/icons-vue'
 import { api } from '@/api'
-import type { Department, Device, HomeScene, HomeSceneIn, HomeSceneMeta, HomeSceneText } from '@/api/types'
+import type { Department, Device, Expert, HomeScene, HomeSceneIn, HomeSceneMeta, HomeSceneText } from '@/api/types'
 
 const list = ref<HomeScene[]>([])
 const meta = ref<HomeSceneMeta>({ categories: [], kinds: [], icons: [], tones: [], templates: [] })
 const departments = ref<Department[]>([])
 const devices = ref<Device[]>([])
+const experts = ref<Expert[]>([])
 const enabled = ref(false)
 const loading = ref(false)
 const category = ref('all')
@@ -24,7 +26,10 @@ const category = ref('all')
 async function load() {
   loading.value = true
   try {
-    const [s, l, m, d, v] = await Promise.all([api.homeSceneSettings(), api.homeScenes(), api.homeSceneMeta(), api.departments(), api.devices()])
+    const [s, l, m, d, v, e] = await Promise.all([
+      api.homeSceneSettings(), api.homeScenes(), api.homeSceneMeta(), api.departments(), api.devices(), api.experts().catch(() => [] as Expert[]),
+    ])
+    experts.value = e
     enabled.value = s.enabled
     list.value = l
     meta.value = m
@@ -39,6 +44,8 @@ onMounted(load)
 const shown = computed(() => list.value.filter((x) => category.value === 'all' || x.category === category.value))
 const catLabel = (v: string) => meta.value.categories.find((c) => c.value === v)?.label ?? v
 const kindLabel = (v: string) => meta.value.kinds.find((c) => c.value === v)?.label ?? v
+const expertName = (id: string) => experts.value.find((e) => e.id === id)?.name ?? id
+const EXPERT_STATUS: Record<string, string> = { published: '', draft: '（草稿，员工看不到）', offline: '（已下线，员工看不到）' }
 const quickCount = computed(() => list.value.filter((x) => x.quick && x.enabled).length)
 const notImported = computed(() => {
   const have = new Set(list.value.map((x) => x.template).filter(Boolean))
@@ -80,7 +87,7 @@ async function importAll() {
 // ---------- 编辑 ----------
 const emptyText = (): HomeSceneText => ({ title: '', description: '', prompt: '', needs: '' })
 const blank = (): HomeSceneIn & { vi: HomeSceneText; en: HomeSceneText } => ({
-  category: 'office', kind: 'prompt', icon: 'doc', tone: 'indigo', title: '', description: '', prompt: '', needs: '',
+  category: 'office', kind: 'prompt', expert_id: '', icon: 'doc', tone: 'indigo', title: '', description: '', prompt: '', needs: '',
   i18n: {}, quick: false, enabled: true, sort_order: 0, scope_departments: [], scope_devices: [],
   vi: emptyText(), en: emptyText(),
 })
@@ -192,7 +199,8 @@ const placeholders = computed(() => [...text.value.prompt.matchAll(/\[[^[\]\n]{1
           <div class="title-cell">
             <a class="title" @click="openEdit(row as HomeScene)">{{ row.title }}</a>
             <el-tag size="small" effect="plain">{{ catLabel(row.category) }}</el-tag>
-            <el-tag v-if="row.kind !== 'prompt'" size="small" type="info">{{ kindLabel(row.kind) }}</el-tag>
+            <el-tag v-if="row.expert_id" size="small" type="success">{{ expertName(row.expert_id) }}</el-tag>
+            <el-tag v-else-if="row.kind !== 'prompt'" size="small" type="info">{{ kindLabel(row.kind) }}</el-tag>
           </div>
           <div class="muted clamp">{{ row.description || row.prompt }}</div>
         </template>
@@ -235,6 +243,13 @@ const placeholders = computed(() => [...text.value.prompt.matchAll(/\[[^[\]\n]{1
             <el-option v-for="k in meta.kinds" :key="k.value" :label="k.label" :value="k.value" />
           </el-select>
           <span class="hint inline">只是卡片上的标签（技能 / 专家 / 套件 / 定时），提示词里写清楚要用什么</span>
+        </el-form-item>
+        <el-form-item label="关联专家">
+          <el-select v-model="form.expert_id" clearable filterable placeholder="不关联：点了填进普通输入框" style="width: 320px"
+                     @change="(v: string) => { if (v) form.kind = 'expert' }">
+            <el-option v-for="e in experts" :key="e.id" :value="e.id" :label="`${e.avatar && e.avatar.length <= 4 ? e.avatar + ' ' : ''}${e.name}${EXPERT_STATUS[e.status] ?? ''}`" />
+          </el-select>
+          <span class="hint inline">员工点卡片直接进这位专家的对话；员工看不到这位专家（草稿、下线、不在范围）时当普通卡片</span>
         </el-form-item>
         <el-form-item label="图标">
           <div class="row">

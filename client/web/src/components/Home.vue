@@ -37,7 +37,7 @@ import SceneIcon from '../features/home/SceneIcon.vue'
 import { home, prefs, quickScenes, reportUse, sceneText } from '../features/home/store'
 import type { HomeScene } from '../types'
 import ExpertAvatar from './ExpertAvatar.vue'
-import { addWorkspace, currentExpert, draftMode, openExperts, selectedWorkspace, setMode, setTranslate, state } from '../store'
+import { addWorkspace, callExpert, currentExpert, draftMode, openExperts, selectedWorkspace, setMode, setTranslate, state } from '../store'
 // 编码模式（features/code）：首页「编码」直接进 IDE
 import { enterIde } from '../features/code/store'
 import type { Mode } from '../types'
@@ -129,8 +129,15 @@ const greeting = computed(() => {
 /** 点了场景卡片（或快捷按钮、新手引导选的那件）：填进输入框（[占位] 标蓝，Tab 跳下一个），报一次「用了」 */
 const needs = ref('')
 async function pickScene(s: HomeScene) {
-  if (draftMode.mode !== 'agent') await setMode('agent')
   const text = sceneText(s)
+  // 关联了专家（行业套件导入的卡片）：进这位专家的新对话，提示词照样填进输入框
+  if (s.expert_id && state.experts.some((e) => e.id === s.expert_id)) {
+    callExpert(s.expert_id, text.prompt)
+    needs.value = text.needs
+    reportUse(s.id)
+    return
+  }
+  if (draftMode.mode !== 'agent') await setMode('agent')
   composer.value?.fill(text.prompt)
   needs.value = text.needs
   reportUse(s.id)

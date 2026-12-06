@@ -1605,6 +1605,9 @@ class HomeScene(Base):
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
     scope_departments: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
     scope_devices: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
+    #: 点卡片时直接进这位专家的新对话（experts.id，空 = 填进普通输入框）。
+    #: 员工端只拿得到自己看得到的已发布专家，看不到时当普通卡片（services/home_scene_service.visible_expert_ids）
+    expert_id: Mapped[str] = mapped_column(String(40), default="")
     #: 从内置模板导入的记下模板 ID（再次导入时跳过）
     template: Mapped[str] = mapped_column(String(40), default="")
     author: Mapped[str] = mapped_column(String(200), default="")

@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db import get_session
 from ..deps import admin_name, require_admin, require_device
-from ..models import Device, HomeScene, HomeSceneUse
+from ..models import Device, Expert, HomeScene, HomeSceneUse
 from ..services import config_events, home_scene_service as svc
 from ..services.home_scene_templates import TEMPLATES
 
@@ -38,6 +38,7 @@ class SceneText(BaseModel):
 class SceneIn(BaseModel):
     category: str = "office"
     kind: str = "prompt"
+    expert_id: str = Field(default="", max_length=40)
     icon: str = "doc"
     tone: str = "indigo"
     title: str = Field(min_length=1, max_length=40)
@@ -56,6 +57,7 @@ class SceneAdminOut(BaseModel):
     id: str
     category: str
     kind: str
+    expert_id: str = ""
     icon: str
     tone: str
     title: str
@@ -86,6 +88,7 @@ class ImportIn(BaseModel):
 def _apply(scene: HomeScene, body: SceneIn) -> None:
     scene.category = svc.pick(body.category, svc.CATEGORIES, "other")
     scene.kind = svc.pick(body.kind, svc.KINDS, "prompt")
+    scene.expert_id = body.expert_id.strip()
     scene.icon = svc.pick(body.icon, svc.ICONS, "doc")
     scene.tone = svc.pick(body.tone, svc.TONES, "indigo")
     scene.title = body.title.strip()
@@ -104,7 +107,7 @@ def _apply(scene: HomeScene, body: SceneIn) -> None:
 
 def _out(scene: HomeScene, uses: int = 0) -> SceneAdminOut:
     return SceneAdminOut(
-        id=scene.id, category=scene.category, kind=scene.kind, icon=scene.icon, tone=scene.tone,
+        id=scene.id, category=scene.category, kind=scene.kind, expert_id=scene.expert_id or "", icon=scene.icon, tone=scene.tone,
         title=scene.title, description=scene.description, prompt=scene.prompt, needs=scene.needs,
         i18n=svc.clean_i18n(scene.i18n), quick=bool(scene.quick), enabled=bool(scene.enabled),
         sort_order=scene.sort_order or 0,
@@ -114,6 +117,11 @@ def _out(scene: HomeScene, uses: int = 0) -> SceneAdminOut:
         created_at=scene.created_at.isoformat() if scene.created_at else "",
         updated_at=scene.updated_at.isoformat() if scene.updated_at else "",
     )
+
+
+async def _check_expert(session: AsyncSession, body: SceneIn) -> None:
+    if body.expert_id.strip() and await session.get(Expert, body.expert_id.strip()) is None:
+        raise HTTPException(422, "没有这位专家")
 
 
 async def _get(session: AsyncSession, scene_id: str) -> HomeScene:
@@ -167,6 +175,7 @@ async def admin_list(session: AsyncSession = Depends(get_session)):
 
 @admin_router.post("", response_model=SceneAdminOut, status_code=201)
 async def admin_create(body: SceneIn, session: AsyncSession = Depends(get_session), who: str = Depends(admin_name)):
+    await _check_expert(session, body)
     scene = HomeScene(id=svc.new_id(), author=who)
     _apply(scene, body)
     session.add(scene)
@@ -179,6 +188,8 @@ async def admin_create(body: SceneIn, session: AsyncSession = Depends(get_sessio
 @admin_router.put("/{scene_id}", response_model=SceneAdminOut)
 async def admin_update(scene_id: str, body: SceneIn, session: AsyncSession = Depends(get_session), who: str = Depends(admin_name)):
     scene = await _get(session, scene_id)
+    if body.expert_id.strip() != (scene.expert_id or ""):  # 关联的专家后来被删了也能照常改别的字段（员工端反正拿不到）
+        await _check_expert(session, body)
     _apply(scene, body)
     await session.commit()
     config_events.bump()
@@ -216,7 +227,8 @@ async def client_scenes(device: Device = Depends(require_device), session: Async
         return {"enabled": False, "scenes": []}
     scenes = await svc.visible_scenes(session, device)
     users = await svc.department_users(session, device, [s.id for s in scenes])
-    return {"enabled": True, "scenes": [svc.client_view(s, users.get(s.id, 0)) for s in scenes]}
+    experts = await svc.visible_expert_ids(session, device) if any(s.expert_id for s in scenes) else set()
+    return {"enabled": True, "scenes": [svc.client_view(s, users.get(s.id, 0), experts) for s in scenes]}
 
 
 @client_router.post("/scenes/{scene_id}/use", status_code=204)

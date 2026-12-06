@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { ChevronDown, ChevronUp, Shuffle, Sparkles } from '@lucide/vue'
 import SceneIcon from './SceneIcon.vue'
 import { home, presentCategories, recommended, sceneText } from './store'
+import { state } from '../../store'
 import type { HomeScene } from '../../types'
 
 /**
@@ -42,6 +43,8 @@ function next() {
 }
 
 const kindLabel = (k: string) => (['skill', 'expert', 'suite', 'schedule'].includes(k) ? t(`ui.homeScenes.kind.${k}`) : '')
+/** 关联了专家的卡片：标签直接写专家名字（点了进这位专家的对话） */
+const label = (s: HomeScene) => (s.expert_id && state.experts.find((e) => e.id === s.expert_id)?.name) || kindLabel(s.kind)
 </script>
 
 <template>
@@ -85,7 +88,7 @@ const kindLabel = (k: string) => (['skill', 'expert', 'suite', 'schedule'].inclu
           <strong>{{ sceneText(s).title }}</strong>
           <small>{{ sceneText(s).description || sceneText(s).prompt }}</small>
           <span class="foot">
-            <span v-if="kindLabel(s.kind)" class="kind">{{ kindLabel(s.kind) }}</span>
+            <span v-if="label(s)" class="kind">{{ label(s) }}</span>
             <span v-if="sceneText(s).needs" class="need">{{ t('ui.homeScenes.needs', { what: sceneText(s).needs }) }}</span>
             <span v-if="s.department_users > 0" class="users">{{ t('ui.homeScenes.users', { n: s.department_users }) }}</span>
           </span>

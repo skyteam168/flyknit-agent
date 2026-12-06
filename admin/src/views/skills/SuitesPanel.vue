@@ -85,45 +85,82 @@ async function remove(s: Suite) {
   void load()
 }
 
-/** 行业套件（电商 / 外贸 / 设计）：随服务端发布，IT 点了才导入；已有的技能和套件不覆盖 */
+/** 行业套件（电商 / 外贸 / 设计）：随服务端发布，IT 点了才导入；已有的技能、套件、专家、首页卡片都不覆盖 */
 interface IndustrySkill { name: string; bundled: boolean; in_library: boolean; origin: string; version: string }
 interface IndustryExpert { id: string; name: string; avatar: string; tagline: string; exists: boolean; status: string }
+interface IndustryScene { id: string; title: string; exists: boolean }
 interface Industry {
   id: string; name: string; description: string; theme: string; icon: string; skills: IndustrySkill[]; installed: boolean
-  expert: IndustryExpert | null
+  expert: IndustryExpert | null; scenes?: IndustryScene[]
+}
+interface ImportResult {
+  imported_skills: string[]; created_suites: string[]; existing_suites: string[]; missing_skills: Record<string, string[]>
+  created_experts: string[]; existing_experts: string[]; created_scenes: string[]; existing_scenes: string[]; home_scenes_enabled: boolean
 }
 const industry = ref<Industry[] | null>(null)
 const pick = ref<string[]>([])
 const pickDepts = ref<string[]>([])
 /** 行业专家：建好并发布 / 只建草稿 / 不建 */
 const expertMode = ref<'publish' | 'draft' | 'skip'>('publish')
+/** 顺带建首页「我想…」卡片（关联本行业专家） */
+const withScenes = ref(true)
+/** 首页场景总开关：关着时卡片建好了员工也看不到，提示一下 */
+const homeOn = ref(true)
 const importing = ref(false)
 const EXPERT_STATUS: Record<string, string> = { published: '已发布', draft: '草稿', offline: '已下线' }
-/** 套件和专家都有了才算「全部导入过」；套件建过但专家没建的，还能再导入一次只补专家 */
-const done = (t: Industry) => t.installed && (!t.expert || t.expert.exists)
+/** 套件、专家、首页卡片都有了才算「全部导入过」；缺哪样都还能再导入一次只补缺的 */
+const done = (t: Industry) => t.installed && (!t.expert || t.expert.exists) && (t.scenes ?? []).every((x) => x.exists)
+const allDone = computed(() => !!industry.value?.length && industry.value.every(done))
+const togglePick = (t: Industry) => {
+  if (done(t)) return
+  pick.value = pick.value.includes(t.id) ? pick.value.filter((x) => x !== t.id) : [...pick.value, t.id]
+}
+/** 封面色：深色主题下用同色系的半透明底，不会一块亮白 */
+const tint = (theme: string) => {
+  const fg = THEME_COLORS[theme]?.[1] ?? '#4f46e5'
+  return { color: fg, background: `color-mix(in srgb, ${fg} 14%, transparent)` }
+}
 async function openIndustry() {
   industry.value = await get<Industry[]>('/skill-suites/industry')
   pick.value = industry.value.filter((t) => !done(t)).map((t) => t.id)
   pickDepts.value = []
   expertMode.value = 'publish'
+  withScenes.value = true
+  try {
+    homeOn.value = (await get<{ enabled: boolean }>('/home-scenes/settings')).enabled
+  } catch {
+    homeOn.value = true
+  }
 }
 async function doImport() {
-  if (!pick.value.length) return ElMessage.warning('至少选一个行业套件')
+  if (!pick.value.length) return ElMessage.warning('至少选一个行业')
   importing.value = true
   try {
-    const r = await post<{
-      imported_skills: string[]; created_suites: string[]; existing_suites: string[]; missing_skills: Record<string, string[]>
-      created_experts: string[]; existing_experts: string[]
-    }>('/skill-suites/industry/import', { ids: pick.value, scope_departments: pickDepts.value, experts: expertMode.value })
+    const r = await post<ImportResult>('/skill-suites/industry/import', {
+      ids: pick.value, scope_departments: pickDepts.value, experts: expertMode.value, scenes: withScenes.value,
+    })
     const parts = [`新建套件 ${r.created_suites.length} 个`, `导入 / 升级技能 ${r.imported_skills.length} 个`]
     if (expertMode.value !== 'skip') {
       parts.push(`新建专家 ${r.created_experts.length} 位${expertMode.value === 'draft' && r.created_experts.length ? '（草稿，到「专家」里发布）' : ''}`)
     }
-    if (r.existing_suites.length) parts.push(`已有套件没改：${r.existing_suites.join('、')}`)
-    if (r.existing_experts.length) parts.push(`已有专家没改：${r.existing_experts.join('、')}`)
+    if (withScenes.value) parts.push(`新建首页卡片 ${r.created_scenes.length} 张${r.created_scenes.length && !r.home_scenes_enabled ? '（首页场景总开关没开，员工暂时看不到）' : ''}`)
+    // 结果里是编号，换成导入前看到的名字
+    const list = industry.value ?? []
+    const nameOf = new Map<string, string>()
+    for (const t of list) {
+      nameOf.set(`suite:${t.id}`, `${t.name}套件`)
+      if (t.expert) nameOf.set(`expert:${t.expert.id}`, t.expert.name)
+      for (const c of t.scenes ?? []) nameOf.set(`scene:${c.id}`, `「${c.title}」卡片`)
+    }
+    const kept = [
+      ...r.existing_suites.map((i) => nameOf.get(`suite:${i}`) ?? i),
+      ...r.existing_experts.map((i) => nameOf.get(`expert:${i}`) ?? i),
+      ...r.existing_scenes.map((i) => nameOf.get(`scene:${i}`) ?? i),
+    ]
+    if (kept.length) parts.push(`已有的没改：${kept.join('、')}`)
     const lack = Object.values(r.missing_skills).flat()
     if (lack.length) parts.push(`技能库里没有、没放进套件：${[...new Set(lack)].join('、')}`)
-    ElMessage({ type: lack.length ? 'warning' : 'success', message: parts.join('；'), duration: 6000 })
+    ElMessage({ type: lack.length ? 'warning' : 'success', message: parts.join('；'), duration: 8000 })
     industry.value = null
     emit('skills-changed')
     void load()
@@ -166,48 +203,87 @@ const missing = (s: Suite) => s.skills.filter((n) => !skillNames.value.includes(
       </div>
     </div>
 
-    <el-dialog :model-value="!!industry" title="导入行业套件" width="680px" @close="industry = null">
-      <p class="hint-block">随服务端发布的三套技能，点「导入」才会放进公司技能库并建好套件。已有的同名技能和套件不会被覆盖；导入后可以像自己建的一样编辑、停用、删除。</p>
-      <el-checkbox-group v-model="pick" class="industry">
-        <label v-for="t in industry ?? []" :key="t.id" class="industry-item" :class="{ on: pick.includes(t.id) }">
-          <el-checkbox :value="t.id" :disabled="done(t)" />
-          <span class="industry-cover" :style="{ background: THEME_COLORS[t.theme]?.[0], color: THEME_COLORS[t.theme]?.[1] }">{{ t.name }}</span>
-          <span class="industry-body">
-            <span class="desc">{{ t.description }}<el-tag v-if="t.installed" size="small" type="success" class="ml">已导入</el-tag></span>
-            <span class="tags">
-              <el-tag v-for="k in t.skills" :key="k.name" size="small" :type="k.bundled || k.in_library ? 'info' : 'danger'"
+    <el-dialog :model-value="!!industry" title="导入行业套件" width="760px" top="5vh" class="industry-dialog" @close="industry = null">
+      <p class="hint-block">随服务端发布的电商、外贸、设计三套现成能力：技能、套件、行业专家和首页卡片。点「导入」才会放进来，已有的都不覆盖；导入后可以像自己建的一样编辑、停用、删除。</p>
+      <el-alert v-if="allDone" type="success" :closable="false" show-icon class="mb" title="三个行业都已经导入过了。要调整到「全部技能」「专家」「首页场景」里改；删掉某样后再打开这里，可以只补回删掉的。" />
+      <div class="industry">
+        <div v-for="t in industry ?? []" :key="t.id" class="industry-item" :class="{ on: pick.includes(t.id), done: done(t) }"
+             role="checkbox" :aria-checked="pick.includes(t.id)" :aria-disabled="done(t)" :tabindex="done(t) ? -1 : 0"
+             @click="togglePick(t)" @keydown.space.prevent="togglePick(t)">
+          <div class="industry-head">
+            <el-checkbox :model-value="pick.includes(t.id)" :disabled="done(t)" :class="{ invisible: done(t) }" @click.stop @change="togglePick(t)" />
+            <span class="industry-badge" :style="tint(t.theme)">{{ t.name.slice(0, 2) }}</span>
+            <span class="industry-title">
+              <strong>{{ t.name }}</strong>
+              <span class="desc">{{ t.description }}</span>
+            </span>
+            <el-tag v-if="done(t)" size="small" type="success" effect="plain" round>已全部导入</el-tag>
+            <el-tag v-else-if="t.installed" size="small" type="warning" effect="plain" round>可补充</el-tag>
+          </div>
+          <div class="industry-rows">
+            <div class="row">
+              <span class="row-label">技能 {{ t.skills.length }}</span>
+              <span class="chips">
+                <span v-for="k in t.skills" :key="k.name" class="chip" :class="{ ok: k.in_library, bad: !k.bundled && !k.in_library }"
                       :title="k.in_library ? `技能库里已有（${k.origin || '未知来源'} ${k.version}）` : k.bundled ? '导入时放进技能库' : '技能库里没有（内置技能被删过），不会放进套件'">
-                {{ k.name }}<template v-if="k.in_library"> ✓</template>
-              </el-tag>
+                  {{ k.name }}
+                </span>
+              </span>
+            </div>
+            <div v-if="t.expert" class="row">
+              <span class="row-label">专家</span>
+              <span class="expert">
+                <span class="avatar">{{ t.expert.avatar }}</span>
+                <strong>{{ t.expert.name }}</strong>
+                <span class="muted" :title="t.expert.tagline">{{ t.expert.tagline }}</span>
+                <span v-if="t.expert.exists" class="state ok">已有 · {{ EXPERT_STATUS[t.expert.status] ?? t.expert.status }}</span>
+              </span>
+            </div>
+            <div v-if="t.scenes?.length" class="row">
+              <span class="row-label">首页卡片</span>
+              <span class="chips">
+                <span v-for="c in t.scenes" :key="c.id" class="chip" :class="{ ok: c.exists }" :title="c.exists ? '已经导入过，不会重复建' : '导入时建好，范围和套件一样'">{{ c.title }}</span>
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div v-if="!allDone" class="options">
+        <div class="option">
+          <span class="option-label">给谁看</span>
+          <div class="option-body">
+            <el-select v-model="pickDepts" multiple clearable placeholder="不选 = 全公司" style="width: 100%">
+              <el-option v-for="d in departments" :key="d" :value="d" :label="d" />
+            </el-select>
+            <span class="hint">新建的套件、专家、首页卡片只给这些部门；技能本身的使用范围在「全部技能」里另外设置</span>
+          </div>
+        </div>
+        <div class="option">
+          <span class="option-label">行业专家</span>
+          <div class="option-body">
+            <el-radio-group v-model="expertMode" size="small">
+              <el-radio-button value="publish">建好并发布</el-radio-button>
+              <el-radio-button value="draft">只建草稿</el-radio-button>
+              <el-radio-button value="skip">不建</el-radio-button>
+            </el-radio-group>
+            <span class="hint">员工在「专家」里直接找他办事，会优先用本行业的技能。专家只写工作方式，不放宽任何权限</span>
+          </div>
+        </div>
+        <div class="option">
+          <span class="option-label">首页卡片</span>
+          <div class="option-body">
+            <el-checkbox v-model="withScenes">同时在首页「我想…」里放本行业的卡片</el-checkbox>
+            <span class="hint">
+              员工点卡片直接进本行业专家的对话，提示词已经写好。
+              <template v-if="!homeOn"><b class="warn-text">首页场景总开关还没开</b>，卡片建好后要到「首页场景」里打开员工才看得到。</template>
             </span>
-            <span v-if="t.expert" class="industry-expert">
-              <span class="avatar">{{ t.expert.avatar }}</span>
-              <strong>{{ t.expert.name }}</strong>
-              <span class="muted">{{ t.expert.tagline }}</span>
-              <el-tag v-if="t.expert.exists" size="small" type="success">已有 · {{ EXPERT_STATUS[t.expert.status] ?? t.expert.status }}</el-tag>
-            </span>
-          </span>
-        </label>
-      </el-checkbox-group>
-      <el-form label-width="90px" class="mt">
-        <el-form-item label="给谁看">
-          <el-select v-model="pickDepts" multiple clearable placeholder="不选 = 全公司" style="width: 100%">
-            <el-option v-for="d in departments" :key="d" :value="d" :label="d" />
-          </el-select>
-          <span class="hint">新建的套件和专家只给这些部门；技能本身的使用范围在「公司技能库」里另外设置</span>
-        </el-form-item>
-        <el-form-item label="行业专家">
-          <el-radio-group v-model="expertMode">
-            <el-radio value="publish">建好并发布</el-radio>
-            <el-radio value="draft">只建草稿</el-radio>
-            <el-radio value="skip">不建</el-radio>
-          </el-radio-group>
-          <span class="hint">每个行业一位专家，员工在「专家」里直接找他办事，会优先用这个套件的技能。专家只写工作方式，不放宽任何权限；已有同编号的专家不覆盖</span>
-        </el-form-item>
-      </el-form>
+          </div>
+        </div>
+      </div>
       <template #footer>
-        <el-button @click="industry = null">取消</el-button>
-        <el-button type="primary" :loading="importing" :disabled="!pick.length" @click="doImport">导入</el-button>
+        <span class="footer-note">{{ allDone ? '' : `已选 ${pick.length} 个行业` }}</span>
+        <el-button @click="industry = null">{{ allDone ? '关闭' : '取消' }}</el-button>
+        <el-button v-if="!allDone" type="primary" :loading="importing" :disabled="!pick.length" @click="doImport">导入</el-button>
       </template>
     </el-dialog>
 
@@ -304,54 +380,175 @@ const missing = (s: Suite) => s.skills.filter((n) => !skillNames.value.includes(
 .industry {
   display: grid;
   gap: 10px;
+  max-height: 56vh;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.invisible {
+  visibility: hidden;
 }
 .industry-item {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 10px;
-  font-size: 13px; /* el-checkbox-group 把字号设成 0，这里要补回来 */
+  padding: 12px 14px;
+  border: 1px solid var(--el-border-color);
+  border-radius: 12px;
+  background: var(--el-bg-color);
+  font-size: 13px;
   line-height: 1.5;
   cursor: pointer;
+  transition: border-color 0.15s, background-color 0.15s;
+}
+.industry-item:hover:not(.done) {
+  border-color: var(--el-color-primary-light-5);
+}
+.industry-item:focus-visible {
+  outline: 2px solid var(--el-color-primary);
+  outline-offset: 2px;
 }
 .industry-item.on {
   border-color: var(--el-color-primary);
+  background: color-mix(in srgb, var(--el-color-primary) 6%, var(--el-bg-color));
 }
-.industry-expert {
+.industry-item.done {
+  cursor: default;
+  background: var(--el-fill-color-lighter);
+}
+.industry-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.industry-badge {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.industry-title {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+.industry-title strong {
+  font-size: 14px;
+  color: var(--el-text-color-primary);
+}
+.industry-rows {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0 0 26px; /* 和复选框后面的封面对齐 */
+  padding-top: 10px;
+  border-top: 1px dashed var(--el-border-color-lighter);
+}
+.row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+.row-label {
+  flex: none;
+  width: 64px;
+  padding-top: 2px;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+.chip {
+  padding: 1px 8px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 6px;
+  background: var(--el-fill-color-light);
+  color: var(--el-text-color-regular);
+  font-size: 12px;
+}
+.chip.ok::after {
+  content: ' ✓';
+  color: var(--el-color-success);
+}
+.chip.bad {
+  border-color: var(--el-color-danger);
+  color: var(--el-color-danger);
+}
+.expert {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin-top: 6px;
+  flex: 1;
+  min-width: 0;
   font-size: 12px;
-  line-height: 1.5;
 }
-.industry-expert .avatar {
+.expert .avatar {
   font-size: 16px;
+  line-height: 1;
 }
-.industry-expert .muted {
-  color: var(--el-text-color-secondary);
+.expert strong {
+  flex: none;
+  color: var(--el-text-color-primary);
+}
+.expert .muted {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
+  color: var(--el-text-color-secondary);
   text-overflow: ellipsis;
   white-space: nowrap;
-  min-width: 0;
-  flex: 1;
 }
-.industry-cover {
+.state.ok {
   flex: none;
-  width: 96px;
-  padding: 14px 0;
-  border-radius: 8px;
-  font-size: 14px;
-  font-weight: 600;
-  text-align: center;
+  color: var(--el-color-success);
 }
-.industry-body {
+.options {
+  display: grid;
+  gap: 14px;
+  margin-top: 14px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--el-fill-color-lighter);
+}
+.option {
+  display: flex;
+  gap: 12px;
+}
+.option-label {
+  flex: none;
+  width: 64px;
+  padding-top: 5px;
+  color: var(--el-text-color-regular);
+  font-size: 13px;
+  font-weight: 500;
+}
+.option-body {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  flex: 1;
   min-width: 0;
+}
+.option-body .hint {
+  margin: 0;
+}
+.warn-text {
+  color: var(--el-color-warning);
+  font-weight: 500;
+}
+.footer-note {
+  float: left;
+  padding-top: 8px;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+}
+.mb {
+  margin-bottom: 12px;
 }
 .ml {
   margin-left: 6px;
