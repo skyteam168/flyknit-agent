@@ -1,7 +1,7 @@
 ---
 name: design-brand-check
 description: 按品牌规范出图和检查：读公司的品牌规范（Logo 用法、标准色、字体、禁用做法），按规范做图，或检查已有的图片 / PPT / 海报哪里不符合并给出改法。员工要「按我们的品牌规范做」「检查这张图符不符合 VI」时使用。
-version: 1.0.0
+version: 1.1.0
 author: FlyknitBuddy
 category: design
 ---
@@ -10,7 +10,9 @@ category: design
 
 ## 先拿到规范
 
-- 公司的品牌规范文件（VI 手册 PDF / PPT / 图片）、Logo 原文件、标准色（色值 HEX / RGB / CMYK）、指定字体。员工没有就请他向市场部或 IT 要，**不要凭印象编色值**。
+- **先看提示词里有没有「公司品牌素材（IT 配置）」**：IT 在后台配了品牌素材库时，标准色、字体、规范要点、Logo 文件都已经在那里，直接用，
+  Logo 在 render_image 里写 `<img src="brand:…">`（提示词里给了每个文件的写法）。员工给的规范和素材库不一样时，问员工以哪个为准。
+- 没有的话：公司的品牌规范文件（VI 手册 PDF / PPT / 图片）、Logo 原文件、标准色（色值 HEX / RGB / CMYK）、指定字体。员工没有就请他向市场部或 IT 要，**不要凭印象编色值**。
 - 从规范里整理一张「规范卡」给员工确认：
 
 | 项目 | 规定 |
@@ -23,7 +25,7 @@ category: design
 
 ## 做图
 
-用「海报 / Banner」技能（design-poster）的做法，把规范卡里的颜色、字体、Logo 位置写进 HTML 排版。Logo 用原文件贴上去，**不让 AI 重画 Logo**。
+用「海报 / Banner」技能（design-poster）的做法，把规范卡里的颜色、字体、Logo 位置写进 HTML 排版。Logo 用原文件贴上去（素材库里的用 `brand:` 写法），**不让 AI 重画 Logo**。
 
 ## 检查已有设计
 
