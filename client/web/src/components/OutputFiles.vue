@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ChevronDown, Eye, ExternalLink, FolderOpen, FileText } from '@lucide/vue'
+import { BookMarked, ChevronDown, Eye, ExternalLink, FolderOpen, FileText } from '@lucide/vue'
 import { launchFile, openPreview, revealFile, state } from '../store'
 import type { OutputFile } from '../types'
+// 存为我的模板（features/assets，IT 打开「个人资产」才有）
+import { assets, canSaveTemplate } from '../features/assets/store'
 
 // 任务产出的文件卡片：点一下在右侧预览，或者用默认应用打开 / 在资源管理器中定位
 const props = defineProps<{ files: OutputFile[] }>()
@@ -66,6 +68,9 @@ function act(fn: (f: OutputFile) => unknown, f: OutputFile) {
           </button>
           <button type="button" @click="act(revealFile, f)">
             <FolderOpen :size="14" /> {{ t('ui.outputs.reveal') }}
+          </button>
+          <button v-if="canSaveTemplate(f)" type="button" @click="act((x) => (assets.saving = x), f)">
+            <BookMarked :size="14" /> {{ t('ui.assets.template.saveTitle') }}
           </button>
         </div>
       </div>

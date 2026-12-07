@@ -2,7 +2,8 @@
 
 总开关在 settings 表的 home_scenes（默认关）：关着时员工端照旧显示原来的「试试这些」。
 同一份设置里还有两个独立开关（默认都关，docs/personal-insights.md）：weekly_report 个人周报、
-workflow_hints 做完后提示「存成快捷指令 / 每周自动做」。数据都在员工电脑本机算，服务端只管开不开。
+workflow_hints 做完后提示「存成快捷指令 / 每周自动做」；personal_assets「我的」页面和存为我的模板（docs/personal-assets.md）。
+数据都在员工电脑本机，服务端只管开不开。
 范围在服务端执行（item_scope）：员工端拿不到范围外卡片的任何内容。
 """
 
@@ -22,8 +23,8 @@ from .department_store import key as dept_key
 from .home_scene_templates import TEMPLATES
 
 SETTINGS_KEY = "home_scenes"
-DEFAULT_SETTINGS = {"enabled": False, "weekly_report": False, "workflow_hints": False}
-FLAGS = ("enabled", "weekly_report", "workflow_hints")
+DEFAULT_SETTINGS = {"enabled": False, "weekly_report": False, "workflow_hints": False, "personal_assets": False}
+FLAGS = ("enabled", "weekly_report", "workflow_hints", "personal_assets")
 
 CATEGORIES = ("office", "write", "design", "shop", "trade", "factory", "other")
 CATEGORY_LABELS = {
@@ -63,7 +64,7 @@ async def get_settings(session: AsyncSession) -> dict:
 
 
 async def set_settings(session: AsyncSession, enabled: bool | None = None, **flags: bool | None) -> dict:
-    """只改传了的开关（老后台只传 enabled，不能把另外两个冲掉）。"""
+    """只改传了的开关（老后台只传 enabled，不能把别的冲掉）。"""
     current = await get_settings(session)
     changes = {"enabled": enabled, **flags}
     for k, v in changes.items():

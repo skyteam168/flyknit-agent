@@ -44,9 +44,9 @@ async def visible(client, headers) -> dict:
 
 async def test_default_off_gives_no_scenes(client, device_headers):
     await create(client)
-    off = {"enabled": False, "weekly_report": False, "workflow_hints": False}
+    off = {"enabled": False, "weekly_report": False, "workflow_hints": False, "personal_assets": False}
     assert (await client.get(f"{BASE}/settings", headers=ADMIN)).json() == off
-    assert await visible(client, device_headers) == {"enabled": False, "scenes": [], "weekly_report": False, "workflow_hints": False}
+    assert await visible(client, device_headers) == {"enabled": False, "scenes": [], "weekly_report": False, "workflow_hints": False, "personal_assets": False}
     first = (await client.get(BASE, headers=ADMIN)).json()[0]
     r = await client.post(f"/api/v1/client/home/scenes/{first['id']}/use", headers=device_headers)
     assert r.status_code == 404
@@ -56,18 +56,26 @@ async def test_insight_switches_are_separate_from_cards_and_default_off(client, 
     """个人周报、流程提示（docs/personal-insights.md）：和卡片总开关分开，只改传了的那个，员工端卡片关着也拿得到。"""
     r = await client.put(f"{BASE}/settings", headers=ADMIN, json={"weekly_report": True})
     assert r.status_code == 200, r.text
-    assert r.json() == {"enabled": False, "weekly_report": True, "workflow_hints": False}
-    assert await visible(client, device_headers) == {"enabled": False, "scenes": [], "weekly_report": True, "workflow_hints": False}
+    assert r.json() == {"enabled": False, "weekly_report": True, "workflow_hints": False, "personal_assets": False}
+    assert await visible(client, device_headers) == {"enabled": False, "scenes": [], "weekly_report": True, "workflow_hints": False, "personal_assets": False}
 
     # 老后台只传 enabled：不能把另外两个冲掉
     await switch(client, True)
     body = (await client.get(f"{BASE}/settings", headers=ADMIN)).json()
-    assert body == {"enabled": True, "weekly_report": True, "workflow_hints": False}
+    assert body == {"enabled": True, "weekly_report": True, "workflow_hints": False, "personal_assets": False}
     v = await visible(client, device_headers)
     assert v["enabled"] is True and v["weekly_report"] is True and v["workflow_hints"] is False
 
     r = await client.put(f"{BASE}/settings", headers=ADMIN, json={"workflow_hints": True, "weekly_report": False})
-    assert r.json() == {"enabled": True, "weekly_report": False, "workflow_hints": True}
+    assert r.json() == {"enabled": True, "weekly_report": False, "workflow_hints": True, "personal_assets": False}
+
+    # 个人资产（docs/personal-assets.md）：一样独立，只改它自己，员工端跟着拿到
+    r = await client.put(f"{BASE}/settings", headers=ADMIN, json={"personal_assets": True})
+    assert r.json() == {"enabled": True, "weekly_report": False, "workflow_hints": True, "personal_assets": True}
+    assert (await visible(client, device_headers))["personal_assets"] is True
+    await switch(client, False)
+    v = await visible(client, device_headers)
+    assert v["enabled"] is False and v["scenes"] == [] and v["personal_assets"] is True
 
 
 async def test_insight_switches_need_admin(client, device_headers):

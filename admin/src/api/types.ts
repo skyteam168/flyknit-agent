@@ -1340,6 +1340,8 @@ export interface HomeSceneSettings {
   enabled: boolean
   weekly_report: boolean
   workflow_hints: boolean
+  /** 「我的」页面、存为我的模板（docs/personal-assets.md） */
+  personal_assets: boolean
 }
 export interface HomeSceneMeta {
   categories: { value: string; label: string }[]

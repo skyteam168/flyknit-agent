@@ -3,12 +3,16 @@ import { openSearch as openSearchUi } from '../features/search/store'
 import { meeting, openMeeting } from '../features/meeting/store'
 import UserMenu from '../features/usermenu/UserMenu.vue'
 import { openProjects } from '../features/projects/store'
+// 「我的」（features/assets）：IT 打开「个人资产」才显示
+import { openAssets } from '../features/assets/store'
+import { home } from '../features/home/store'
 import { share, unseenCount } from '../features/share/store'
 import UpdateBar from './UpdateBar.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   ArrowLeft,
+  BookMarked,
   Brain,
   CalendarClock,
   ChartColumn,
@@ -137,6 +141,7 @@ const navItems = computed<Record<NavId, NavItem>>(() => ({
       : null,
   },
   library: { icon: LibraryBig, label: t('ui.nav.library'), on: state.view === 'library', run: () => openLibrary() },
+  assets: { icon: BookMarked, label: t('ui.nav.assets'), on: state.view === 'assets', run: () => openAssets(), hidden: !home.personalAssets },
   skills: { icon: Puzzle, label: t('ui.nav.skills'), on: state.view === 'skills', run: () => openSkills() },
   connectors: { icon: Plug, label: t('ui.nav.connectors'), on: state.view === 'connectors', run: () => openConnectors() },
   plugins: { icon: Blocks, label: t('ui.nav.plugins'), on: state.view === 'plugins', run: () => openPlugins() },

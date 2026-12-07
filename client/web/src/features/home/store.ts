@@ -22,6 +22,8 @@ export const home = reactive({
   /** 个人周报、做完后的流程提示（features/insights）：和卡片分开开关，跟着同一个列表下发 */
   weeklyReport: false,
   workflowHints: false,
+  /** 「我的」页面、存为模板（features/assets） */
+  personalAssets: false,
 })
 
 export const CATEGORIES = ['office', 'write', 'design', 'shop', 'trade', 'factory'] as const
@@ -96,12 +98,14 @@ export async function loadHomeScenes() {
     home.scenes = r.enabled ? r.scenes : []
     home.weeklyReport = !!r.weekly_report
     home.workflowHints = !!r.workflow_hints
+    home.personalAssets = !!r.personal_assets
   } catch {
     // 老宿主没有这个接口：首页照旧
     home.enabled = false
     home.scenes = []
     home.weeklyReport = false
     home.workflowHints = false
+    home.personalAssets = false
   }
   home.loaded = true
   if (home.enabled && !prefs.onboarded) home.onboarding = true

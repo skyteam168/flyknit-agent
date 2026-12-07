@@ -51,6 +51,7 @@ import type {
   HomeSceneList,
   WeeklyReport,
   WorkflowHint,
+  AssetTemplate,
   SecurityEvent,
   ExportResult,
   NetworkAllowlist,
@@ -306,6 +307,13 @@ class Bridge {
   insightsWeeklySeen = (week: string) => this.call<boolean>('insights.weeklySeen', { week })
   insightsHint = (conversationId: string) => this.call<WorkflowHint | null>('insights.hint', { conversationId })
   insightsHintsOff = () => this.call<boolean>('insights.hintsOff', {})
+  // 我的模板（features/assets，docs/personal-assets.md）：IT 没开时 templates 返回 null，其余返回 ok=false
+  assetTemplates = () => this.call<AssetTemplate[] | null>('assets.templates', {})
+  assetSaveTemplate = (path: string, name: string, usage: string) =>
+    this.call<{ ok: boolean; message: string; template: AssetTemplate | null }>('assets.saveTemplate', { path, name, usage })
+  assetUpdateTemplate = (id: string, name: string, usage: string) => this.call<boolean>('assets.updateTemplate', { id, name, usage })
+  assetDeleteTemplate = (id: string) => this.call<boolean>('assets.deleteTemplate', { id })
+  assetUseTemplate = (id: string) => this.call<{ template: AssetTemplate; attachment: AttachmentRef } | null>('assets.useTemplate', { id })
   saveTeam = (id: string | null, team: TeamInput) => this.call<Team>('teams.save', { id: id ?? '', team })
   dissolveTeam = (id: string) => this.call<void>('teams.dissolve', { id })
   copyTeam = (id: string) => this.call<Team>('teams.copy', { id })

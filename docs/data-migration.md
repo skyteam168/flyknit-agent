@@ -12,13 +12,14 @@
 | 项目 | 含参考文件夹；同一个文件夹已经是项目的跳过 |
 | 工作区列表 | 新电脑上有这个文件夹才加 |
 | 长期记忆 | 员工勾了才带（`memory_items`；向量这类二进制列不带，新电脑上重新算） |
+| 个人资产 | 快捷指令（同名不覆盖）、我的模板（文件一起带）、AI 学会的技能（导入后是「试用中」），放在可选的 `assets` 字段，规则见 docs/personal-assets.md |
 
-不带：工作区里的文件、资料库附件、技能 / 专家 / 连接器（服务端下发）、「以后自动」规则和 AI 专用文件夹（安全相关，新电脑上重新定）、设备令牌、任务账本 / 审计记录。
+不带：工作区里的文件、资料库附件（模板的副本除外）、IT 下发的技能 / 专家 / 连接器（服务端下发）、「以后自动」规则和 AI 专用文件夹（安全相关，新电脑上重新定）、设备令牌、任务账本 / 审计记录。
 
 ## 格式（`Core/Migration/MigrationPackage.cs`）
 
 - 文件：`FKMIG1` + salt(16) + nonce(12) + tag(16) + 密文；密钥 PBKDF2-SHA256（21 万次）；AES-GCM，`FKMIG1` 作附加数据。
-- 明文：GZip 的 JSON：`manifest`（格式版本、导出时间、电脑名、是否带记忆）、`tables`（表名 → 行，行是「列名 → 值」）、`projects`、`workspaces`。
+- 明文：GZip 的 JSON：`manifest`（格式版本、导出时间、电脑名、是否带记忆）、`tables`（表名 → 行，行是「列名 → 值」）、`projects`、`workspaces`、可选的 `assets`（老版本读到会忽略，格式版本仍是 1）。
 - 必须设密码（至少 6 位）。密码不对、被改过、不是迁移包都打不开（`MigrationException`，消息给员工看）。
 - 表按列名搬：导入时只写目标库里有的列，`INSERT OR IGNORE`（同一个 ID 跳过）——新旧版本之间也能互相导、重复导入不出两份。
   只认 `conversations` / `messages` / `scheduled_tasks` / `memory_items` 四张表，包里多塞的表（`task_grants`、`security_events`……）一律不碰。

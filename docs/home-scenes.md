@@ -26,7 +26,7 @@ IT 在管理后台「配置 → 首页场景」配，**总开关默认关**：�
 | --- | --- |
 | `home_scenes` | 卡片。`expert_id` 关联专家（空 = 不关联，后台保存时校验专家存在）；中文字段必填；`i18n` 里放越南语、英语（缺字段用中文）；`quick` 放到快捷按钮（每台最多显示 3 个）；`template` 记从哪个内置模板导入 |
 | `home_scene_uses` | 每台电脑每天每张卡片一行（`count` 累加），唯一约束 `(scene_id, device_id, day)` |
-| settings `home_scenes` | `{"enabled": false, "weekly_report": false, "workflow_hints": false}`：卡片总开关，以及个人周报、做完后的流程提示（各自独立，见 docs/personal-insights.md）；`PUT` 只改传了的键；改了经 `config_events` 推员工端 |
+| settings `home_scenes` | `{"enabled": false, "weekly_report": false, "workflow_hints": false, "personal_assets": false}`：卡片总开关，以及个人周报、做完后的流程提示（见 docs/personal-insights.md）、个人资产「我的」页面（见 docs/personal-assets.md），各自独立；`PUT` 只改传了的键；改了经 `config_events` 推员工端 |
 
 导入行业套件（docs/skill-market.md「行业套件」）时可选顺带建本行业的卡片（`suites.json` 的 `scenes` 引用这里的模板编号），范围和套件一样、关联本行业专家；同一模板已导入过的不动。
 
@@ -42,7 +42,7 @@ IT 在管理后台「配置 → 首页场景」配，**总开关默认关**：�
 
 员工端（`require_device`）`/api/v1/client/home`：
 
-- `GET /scenes` → `{enabled, weekly_report, workflow_hints, scenes:[{id, category, kind, expert_id, icon, tone, title, description, prompt, needs, i18n, quick, is_new, department_users}]}`
+- `GET /scenes` → `{enabled, weekly_report, workflow_hints, personal_assets, scenes:[{id, category, kind, expert_id, icon, tone, title, description, prompt, needs, i18n, quick, is_new, department_users}]}`
 - `POST /scenes/{id}/use` → 204；关着 / 不存在 / 停用 / 范围外 404
 
 ## 员工端

@@ -1,1 +1,0 @@
-import{_ as t,o,c as r,a2 as l}from"./chunks/framework.CCCdsIgc.js";const c=JSON.parse('{"title":"首页：我想…","description":"","frontmatter":{},"headers":[],"relativePath":"guide/home.md","filePath":"guide/home.md"}'),i={name:"guide/home.md"};function e(n,a,s,h,d,g){return o(),r("div",null,[...a[0]||(a[0]=[l("",20)])])}const p=t(i,[["render",e]]);export{c as __pageData,p as default};

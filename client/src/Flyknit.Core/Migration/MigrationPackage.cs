@@ -301,6 +301,11 @@ public sealed class MigrationContent
     public Dictionary<string, List<Dictionary<string, JsonElement>>> Tables { get; set; } = new();
     public List<Project> Projects { get; set; } = new();
     public List<string> Workspaces { get; set; } = new();
+    /// <summary>
+    /// 我的快捷指令、我的模板、AI 学会的技能（docs/personal-assets.md）。老版本导出的包里没有（null）；
+    /// 老版本导入新包时不认识这个字段，直接忽略，所以格式号不用变。
+    /// </summary>
+    public Assets.AssetsBundle? Assets { get; set; }
 
     [JsonIgnore] public int Conversations => Tables.TryGetValue("conversations", out var t) ? t.Count : 0;
     [JsonIgnore] public int Messages => Tables.TryGetValue("messages", out var t) ? t.Count : 0;
@@ -316,6 +321,9 @@ public sealed class MigrationResult
     public int Memories { get; set; }
     public int Projects { get; set; }
     public int Workspaces { get; set; }
+    public int Commands { get; set; }
+    public int Skills { get; set; }
+    public int Templates { get; set; }
     /// <summary>已经有了、跳过的（对话、定时任务、项目……）。</summary>
     public int Skipped { get; set; }
 

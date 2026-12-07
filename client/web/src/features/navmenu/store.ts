@@ -9,10 +9,11 @@ import { reactive } from 'vue'
 
 export type NavId =
   | 'experts' | 'teams' | 'projects' | 'tasks' | 'library' | 'skills' | 'connectors' | 'plugins' | 'schedules'
-  | 'memory' | 'usage' | 'trash' | 'shares' | 'meeting'
+  | 'memory' | 'usage' | 'trash' | 'shares' | 'meeting' | 'assets'
 
 // 录音纪要（features/meeting）：IT 没开时不显示；开了就在一级菜单里（领导开会常用）
-export const DefaultMain: NavId[] = ['experts', 'teams', 'projects', 'tasks', 'library', 'skills', 'connectors', 'plugins', 'schedules', 'meeting']
+// 「我的」（features/assets）：IT 没开就不显示；开了放在一级菜单最后
+export const DefaultMain: NavId[] = ['experts', 'teams', 'projects', 'tasks', 'library', 'skills', 'connectors', 'plugins', 'schedules', 'meeting', 'assets']
 export const DefaultMore: NavId[] = ['shares', 'memory', 'usage', 'trash']
 const All = new Set<NavId>([...DefaultMain, ...DefaultMore])
 

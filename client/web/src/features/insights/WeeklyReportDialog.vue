@@ -9,6 +9,8 @@ import { ChevronLeft, ChevronRight, X } from '@lucide/vue'
 import { bridge } from '../../bridge'
 import type { WeeklyReport } from '../../types'
 import { hours, insights } from './store'
+import { home } from '../home/store'
+import { openAssets } from '../assets/store'
 
 const emit = defineEmits<{ close: [] }>()
 const { t, locale } = useI18n()
@@ -49,6 +51,18 @@ const weekdays = computed(() => {
     return { n, label: d.toLocaleDateString(locale.value, { weekday: 'short' }) }
   })
 })
+const savedLine = computed(() => {
+  const s = report.value?.saved
+  if (!s) return ''
+  return (['commands', 'templates', 'skills', 'memories'] as const)
+    .filter((k) => s[k] > 0)
+    .map((k) => t(`ui.insights.weekly.savedKinds.${k}`, { n: s[k] }))
+    .join(t('ui.insights.weekly.sep'))
+})
+function goAssets() {
+  emit('close')
+  openAssets()
+}
 const max = computed(() => Math.max(1, ...(report.value?.days ?? [0])))
 
 function onKey(e: KeyboardEvent) {
@@ -124,6 +138,15 @@ onMounted(async () => {
                 <small>{{ d.label }}</small>
               </div>
             </div>
+          </section>
+
+          <!-- 这一周新攒下的（「我的」页面，features/assets） -->
+          <section v-if="report.saved?.total">
+            <h3>{{ t('ui.insights.weekly.savedHeading') }}</h3>
+            <p class="saved-line">
+              {{ savedLine }}
+              <button v-if="home.personalAssets" type="button" class="link" @click="goAssets">{{ t('ui.insights.weekly.savedGo') }}</button>
+            </p>
           </section>
 
           <p class="local">{{ t('ui.insights.weekly.local') }}</p>
@@ -276,5 +299,15 @@ h3 {
 }
 .local {
   margin: 14px 0 0;
+}
+.saved-line {
+  margin: 0;
+  font-size: var(--t-sm);
+}
+.link {
+  border: 0;
+  background: none;
+  color: var(--indigo);
+  font-size: var(--t-xs);
 }
 </style>

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Flyknit.Core.Commands;
@@ -49,6 +50,23 @@ public sealed partial class AgentHost
         }
     }
 
-    /// <summary>保存员工自己的指令。不合规时返回原因。</summary>
-    public string? SaveMyCommands(IReadOnlyList<SlashCommand> commands) => CommandStore.Save(commands);
+    /// <summary>保存员工自己的指令。不合规时返回原因。新加的名字记一笔（个人周报「本周新存了几条」，docs/personal-assets.md）。</summary>
+    public string? SaveMyCommands(IReadOnlyList<SlashCommand> commands)
+    {
+        var before = CommandStore.Load().Select(c => c.Name).ToList();
+        var problem = CommandStore.Save(commands);
+        if (problem is null)
+        {
+            try
+            {
+                Flyknit.Core.Assets.AssetsLog.Record(Store.ConnectionFactory, Flyknit.Core.Assets.AssetsLog.Command,
+                    Flyknit.Core.Assets.AssetsLog.Added(before, commands.Select(c => c.Name.Trim().TrimStart('/'))));
+            }
+            catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException)
+            {
+                Log.Warn("记录新快捷指令失败", ex);
+            }
+        }
+        return problem;
+    }
 }
