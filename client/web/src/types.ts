@@ -1774,6 +1774,38 @@ export interface HomeSceneList {
   /** IT 的总开关（默认关）。关着时首页照旧 */
   enabled: boolean
   scenes: HomeScene[]
+  /** 个人周报（docs/personal-insights.md），和卡片分开开关，默认关；老宿主没有这个字段 */
+  weekly_report?: boolean
+  /** 做完后提示存成快捷指令 / 定时任务，默认关 */
+  workflow_hints?: boolean
+}
+
+/** 个人周报：一周（周一到周日）里 AI 帮员工做了什么，全在本机算。省下的时间是按经验值估算的 */
+export interface WeeklyReport {
+  weekStart: string
+  weekEnd: string
+  tasks: number
+  completed: number
+  chats: number
+  translations: number
+  outputs: { kind: 'document' | 'sheet' | 'slides' | 'pdf' | 'image' | 'other'; count: number; minutes: number }[]
+  skills: { name: string; count: number }[]
+  /** 周一到周日每天的办事任务数 */
+  days: number[]
+  estimatedMinutes: number
+  files: number
+  empty: boolean
+}
+
+/** 做完一件事后的提示：同类事做过好几次（repeat），或本来就是定期的事（periodic） */
+export interface WorkflowHint {
+  reason: 'repeat' | 'periodic'
+  times: number
+  title: string
+  prompt: string
+  cadence: 'daily' | 'weekly' | 'monthly'
+  skill: string
+  canSchedule: boolean
 }
 
 export interface SoundEvents {

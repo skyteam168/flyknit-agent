@@ -133,6 +133,9 @@ public sealed partial class AgentHost : IDisposable
     /// <summary>首页场景卡片（docs/home-scenes.md）：IT 配的「我想…」卡片和快捷按钮。</summary>
     public Flyknit.Core.Home.HomeSceneFeature HomeScenes { get; }
 
+    /// <summary>个人周报、做完后的流程提示（docs/personal-insights.md），开关跟着服务端首页设置。</summary>
+    public Flyknit.Core.Insights.InsightsFeature Insights { get; }
+
     /// <summary>品牌素材库（docs/brand-kits.md）：IT 配的 Logo、标准色、字体、规范，缓存在本机，办事时放进提示词。</summary>
     public Flyknit.Core.Brand.BrandLibrary Brand { get; }
 
@@ -567,6 +570,8 @@ public sealed partial class AgentHost : IDisposable
         });
         Notices = new Flyknit.Core.Notices.NoticeFeature(Server, evt => Events?.Post(evt), message => Log.Warn(message));
         HomeScenes = new Flyknit.Core.Home.HomeSceneFeature(Server, evt => Events?.Post(evt), message => Log.Warn(message));
+        Insights = new Flyknit.Core.Insights.InsightsFeature(Store.ConnectionFactory,
+            () => new Flyknit.Core.Insights.InsightsSwitches(HomeScenes.Last.WeeklyReport, HomeScenes.Last.WorkflowHints));
         Migration = new Flyknit.Core.Migration.MigrationFeature(Store.ConnectionFactory, Projects.Store,
             () => Security.On(Flyknit.Core.Security.SecuritySettings.DataMigration, fallback: false),
             Path.Combine(AppPaths.Root, "migration-history.json"))
@@ -600,7 +605,7 @@ public sealed partial class AgentHost : IDisposable
         };
         Shares = new Flyknit.Core.Sharing.ShareFeature(Server, Store);
         var meetingStore = new Flyknit.Core.Meetings.MeetingStore(AppPaths.Meetings);
-        BridgeModules = new Flyknit.Core.Hosting.BridgeModuleRegistry().Register(Teams).Register(Notices).Register(HomeScenes).Register(Code).Register(UserTerminals).Register(Projects).Register(SourceControl).Register(Lsp).Register(TrustedFolders).Register(Migration)
+        BridgeModules = new Flyknit.Core.Hosting.BridgeModuleRegistry().Register(Teams).Register(Notices).Register(HomeScenes).Register(Insights).Register(Code).Register(UserTerminals).Register(Projects).Register(SourceControl).Register(Lsp).Register(TrustedFolders).Register(Migration)
             .Register(Shares).Register(new Flyknit.Core.Dlp.DlpFeature(Server.SendShareAsync))
             .Register(new Flyknit.Core.Speech.ReadAloudFeature(Server))
             .Register(Voice)

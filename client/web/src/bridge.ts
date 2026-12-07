@@ -49,6 +49,8 @@ import type {
   SkillInstallOutcome,
   ScheduledTask,
   HomeSceneList,
+  WeeklyReport,
+  WorkflowHint,
   SecurityEvent,
   ExportResult,
   NetworkAllowlist,
@@ -299,6 +301,11 @@ class Bridge {
   // ---------- 首页场景卡片（features/home，docs/home-scenes.md）----------
   listHomeScenes = () => this.call<HomeSceneList>('homeScenes.list', {}, undefined, 15_000)
   useHomeScene = (id: string) => this.call<boolean>('homeScenes.use', { id })
+  // 个人周报、做完后的流程提示（features/insights，docs/personal-insights.md）：IT 没开时宿主返回 null
+  insightsWeekly = (offset: number) => this.call<{ report: WeeklyReport; seen: boolean } | null>('insights.weekly', { offset })
+  insightsWeeklySeen = (week: string) => this.call<boolean>('insights.weeklySeen', { week })
+  insightsHint = (conversationId: string) => this.call<WorkflowHint | null>('insights.hint', { conversationId })
+  insightsHintsOff = () => this.call<boolean>('insights.hintsOff', {})
   saveTeam = (id: string | null, team: TeamInput) => this.call<Team>('teams.save', { id: id ?? '', team })
   dissolveTeam = (id: string) => this.call<void>('teams.dissolve', { id })
   copyTeam = (id: string) => this.call<Team>('teams.copy', { id })

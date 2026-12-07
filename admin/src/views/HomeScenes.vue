@@ -20,6 +20,7 @@ const departments = ref<Department[]>([])
 const devices = ref<Device[]>([])
 const experts = ref<Expert[]>([])
 const enabled = ref(false)
+const insights = ref({ weekly_report: false, workflow_hints: false })
 const loading = ref(false)
 const category = ref('all')
 
@@ -31,6 +32,7 @@ async function load() {
     ])
     experts.value = e
     enabled.value = s.enabled
+    insights.value = { weekly_report: s.weekly_report, workflow_hints: s.workflow_hints }
     list.value = l
     meta.value = m
     departments.value = d
@@ -71,10 +73,21 @@ async function toggle(v: boolean | string | number) {
     return
   }
   try {
-    enabled.value = (await api.setHomeSceneSettings(on)).enabled
+    enabled.value = (await api.setHomeSceneSettings({ enabled: on })).enabled
     ElMessage.success(on ? '已打开：员工端首页几秒内换成场景卡片，第一次打开会有新手引导' : '已关闭：员工端首页恢复原样')
   } catch {
     enabled.value = !on
+  }
+}
+
+async function toggleInsight(key: 'weekly_report' | 'workflow_hints', v: boolean | string | number) {
+  const on = !!v
+  try {
+    const s = await api.setHomeSceneSettings({ [key]: on })
+    insights.value = { weekly_report: s.weekly_report, workflow_hints: s.workflow_hints }
+    ElMessage.success(on ? '已打开，员工端几秒内生效' : '已关闭')
+  } catch {
+    /* 失败时开关保持原样 */
   }
 }
 
@@ -182,6 +195,24 @@ const placeholders = computed(() => [...text.value.prompt.matchAll(/\[[^[\]\n]{1
           <b>{{ enabled ? '已打开' : '已关闭（默认）' }}</b>
           <p class="muted">
             打开后员工端首页：按时段问好，「试试这些」换成这里的卡片（分类、要准备什么、本部门多少人在用），快捷按钮前面放标了「快捷」的卡片，第一次打开有三步新手引导。关着时首页和原来一样。
+          </p>
+        </div>
+      </div>
+      <div class="switch-row">
+        <el-switch :model-value="insights.weekly_report" @change="(v) => toggleInsight('weekly_report', v)" />
+        <div>
+          <b>个人周报{{ insights.weekly_report ? '' : '（默认关）' }}</b>
+          <p class="muted">
+            每周一首页出一张卡片：上周 AI 帮他做了几件事、出了几份文稿 / 表格 / PPT、用了哪些技能，按经验值估算约省多少时间（标「估算」）。只在员工自己电脑上按本机记录算，不上传，后台看不到。和上面的卡片开关无关。
+          </p>
+        </div>
+      </div>
+      <div class="switch-row">
+        <el-switch :model-value="insights.workflow_hints" @change="(v) => toggleInsight('workflow_hints', v)" />
+        <div>
+          <b>做完后提示存成常用流程{{ insights.workflow_hints ? '' : '（默认关）' }}</b>
+          <p class="muted">
+            同一类事做过几次（同一个技能用了 2 次以上，或说法很像的做了 3 次以上），或者本来就是日报 / 周报这类定期的事，做完后回答下面出一行小提示：「存成我的快捷指令」「每周自动做」。每个对话最多提示一次，员工可以点「不再提示」。只是打开编辑框，员工看过、点保存才会建。
           </p>
         </div>
       </div>
@@ -350,6 +381,11 @@ const placeholders = computed(() => [...text.value.prompt.matchAll(/\[[^[\]\n]{1
   display: flex;
   align-items: flex-start;
   gap: 12px;
+}
+.switch-row + .switch-row {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--el-border-color-lighter);
 }
 .switch-row p {
   margin-top: 2px;

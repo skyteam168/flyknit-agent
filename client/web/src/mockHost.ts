@@ -3,8 +3,32 @@
  * 模拟会话存储、流式回复、工具调用与确认流程，便于在没有 Windows 的情况下开发界面。
  */
 import type { HostTransport } from './bridge'
-import type { AttachmentRef, Conversation, Expert, HostEvent, McpVendor, MemoryItem, Notice, Mode, SubtaskDto, Team, TeamInput, TeamNote, TeamRunRecord, TerminalRun, UiMessage } from './types'
+import type { AttachmentRef, Conversation, Expert, HostEvent, McpVendor, MemoryItem, Notice, Mode, SubtaskDto, Team, TeamInput, TeamNote, TeamRunRecord, TerminalRun, UiMessage, WeeklyReport } from './types'
 import { mockHomeScenes } from './mockHomeScenes'
+
+// 个人周报、流程提示（features/insights）的模拟数据
+let mockWeeklySeen = false
+let mockHintsOff = false
+const mockHinted = new Set<string>()
+function mockWeekly(offset: number): WeeklyReport {
+  const d = new Date()
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7) + 7 * offset)
+  const ymd = (x: Date) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`
+  const end = new Date(d)
+  end.setDate(d.getDate() + 6)
+  const k = Math.max(0, 3 + offset)
+  const outputs = [
+    { kind: 'document' as const, count: 5 + k, minutes: (5 + k) * 30 },
+    { kind: 'sheet' as const, count: 4, minutes: 80 },
+    { kind: 'slides' as const, count: 1, minutes: 45 },
+  ]
+  return {
+    weekStart: ymd(d), weekEnd: ymd(end), tasks: 12 + k, completed: 11 + k, chats: 18, translations: 9,
+    outputs, skills: [{ name: '表格整理', count: 4 }, { name: '会议纪要', count: 3 }, { name: '外贸邮件', count: 2 }],
+    days: [3, 2, 4, 1, 2 + k, 0, 0], estimatedMinutes: outputs.reduce((a, o) => a + o.minutes, 0) + 2 * 10 + 9 * 3 + 18 * 2,
+    files: outputs.reduce((a, o) => a + o.count, 0), empty: false,
+  }
+}
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -2876,7 +2900,19 @@ const mockMigrationHistory: Record<string, unknown>[] = []
         mockNotes[p.teamId] = (mockNotes[p.teamId] ?? []).filter((n) => n.id !== p.noteId)
         return
       case 'homeScenes.list':
-        return { enabled: true, scenes: mockHomeScenes.map((x) => ({ ...x })) }
+        return { enabled: true, scenes: mockHomeScenes.map((x) => ({ ...x })), weekly_report: true, workflow_hints: true }
+      case 'insights.weekly':
+        return { report: mockWeekly(Number(p.offset ?? -1)), seen: Number(p.offset ?? -1) === -1 && mockWeeklySeen }
+      case 'insights.weeklySeen':
+        mockWeeklySeen = true
+        return true
+      case 'insights.hint':
+        if (mockHintsOff || mockHinted.has(p.conversationId)) return null
+        mockHinted.add(p.conversationId)
+        return { reason: 'repeat', times: 3, title: '整理本周出货表', prompt: '把这周的出货明细整理成汇总表，按客户分组', cadence: 'weekly', skill: '表格整理', canSchedule: true }
+      case 'insights.hintsOff':
+        mockHintsOff = true
+        return true
       case 'homeScenes.use': {
         const x = mockHomeScenes.find((y) => y.id === p.id)
         return !!x
