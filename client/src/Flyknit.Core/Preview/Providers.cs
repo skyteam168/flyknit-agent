@@ -59,7 +59,11 @@ public sealed class ImagePreviewProvider : ExtensionPreviewProvider
 /// <summary>PDF：交给 WebView2 自带的阅读器。</summary>
 public sealed class PdfPreviewProvider : ExtensionPreviewProvider
 {
+    /// <summary>这么大以内直接读成 data URL（打开最快）；再大就走宿主的令牌地址（和视频一样），不经过消息通道。</summary>
     public const long MaxBytes = 20 * 1024 * 1024;
+
+    /// <summary>流式预览的上限：再大的 PDF 在界面里逐页画也会很慢，交给 PDF 阅读器。</summary>
+    public const long MaxStreamBytes = 200L * 1024 * 1024;
 
     public override string Name => "PDF";
 
@@ -68,9 +72,18 @@ public sealed class PdfPreviewProvider : ExtensionPreviewProvider
     public override async Task<PreviewDocument> LoadAsync(string path, CancellationToken ct)
     {
         var info = new FileInfo(path);
-        if (info.Length > MaxBytes)
+        if (info.Length > MaxStreamBytes)
         {
             return PreviewDocument.Unavailable($"PDF 有 {PreviewRegistry.Format(info.Length)}，太大了，请用 PDF 阅读器打开");
+        }
+        if (info.Length > MaxBytes)
+        {
+            return new PreviewDocument(PreviewKind.Pdf)
+            {
+                MediaPath = info.FullName,
+                Mime = "application/pdf",
+                Notice = $"PDF 有 {PreviewRegistry.Format(info.Length)}，打开要稍等一下",
+            };
         }
         var bytes = await File.ReadAllBytesAsync(path, ct);
         return new PreviewDocument(PreviewKind.Pdf)
@@ -222,13 +235,13 @@ public sealed class TextPreviewProvider : ExtensionPreviewProvider
 public sealed class OfficePreviewProvider : ExtensionPreviewProvider
 {
     public const int MaxSections = 200;
-    public const int MaxRowsPerSheet = 300;
+    public const int MaxRowsPerSheet = 1000;
 
     public override string Name => "Office 文档";
 
     protected override IReadOnlySet<string> Extensions { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
-        "docx", "xlsx", "pptx", "docm", "xlsm", "pptm",
+        "docx", "xlsx", "pptx", "docm", "xlsm", "pptm", "ppsx", "ppsm",
     };
 
     private static readonly XNamespace W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
@@ -237,12 +250,31 @@ public sealed class OfficePreviewProvider : ExtensionPreviewProvider
 
     public override Task<PreviewDocument> LoadAsync(string path, CancellationToken ct)
     {
-        using var zip = ZipFile.OpenRead(path);
         var ext = Ext(path);
+        // 设了打开密码的 Office 文件不是 zip，而是加密的复合文档（D0 CF 11 E0 开头）
+        if (IsCompoundFile(path))
+        {
+            return Task.FromResult(PreviewDocument.Unavailable("这个文件设了打开密码，这里没法预览，请用 Office / WPS 输入密码后打开"));
+        }
+        using var zip = ZipFile.OpenRead(path);
         var doc = ext.StartsWith("doc") ? Word(zip)
             : ext.StartsWith("xls") ? Excel(zip, ct)
-            : Slides(zip);
+            : Slides(zip, ct);
         return Task.FromResult(doc);
+    }
+
+    internal static bool IsCompoundFile(string path)
+    {
+        try
+        {
+            using var f = File.OpenRead(path);
+            Span<byte> head = stackalloc byte[4];
+            return f.Read(head) == 4 && head[0] == 0xD0 && head[1] == 0xCF && head[2] == 0x11 && head[3] == 0xE0;
+        }
+        catch (IOException)
+        {
+            return false;
+        }
     }
 
     // ---------- Word ----------
@@ -333,7 +365,49 @@ public sealed class OfficePreviewProvider : ExtensionPreviewProvider
     }
 
     // ---------- PowerPoint ----------
-    private static PreviewDocument Slides(ZipArchive zip)
+    /// <summary>
+    /// 按版面画出每一页（Pptx/PptxRenderer），和 PowerPoint 里看到的一样；画不出来（缺 presentation.xml 等坏文件）
+    /// 才退回只列文字。
+    /// </summary>
+    private static PreviewDocument Slides(ZipArchive zip, CancellationToken ct)
+    {
+        Pptx.PptxDeck? deck = null;
+        try
+        {
+            deck = Pptx.PptxRenderer.Render(zip, MaxSections, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            deck = null;
+        }
+        if (deck is null || deck.Slides.Count == 0)
+        {
+            return TextSlides(zip);
+        }
+        var sections = deck.Slides.Select(s => new PreviewSection(
+            $"第 {s.Number} 页 · {(s.Title.Length > 0 ? s.Title : "（无标题）")}{(s.Hidden ? "（隐藏）" : "")}",
+            s.Notes.Length > 0 ? $"{s.Text}\n\n【备注】{s.Notes}" : s.Text,
+            Html: s.Html,
+            Notes: s.Notes.Length > 0 ? s.Notes : null)).ToList();
+        var notices = new List<string>();
+        if (deck.Truncated)
+        {
+            notices.Add($"只显示前 {MaxSections} 页");
+        }
+        if (deck.ImagesSkipped)
+        {
+            notices.Add("有些图片太大或格式不支持（如 EMF），显示为灰框，完整效果请用 PowerPoint / WPS 打开");
+        }
+        return new PreviewDocument(PreviewKind.Slides)
+        {
+            Sections = sections,
+            Aspect = deck.Width / deck.Height,
+            Images = deck.Images,
+            Notice = notices.Count > 0 ? string.Join("；", notices) : null,
+        };
+    }
+
+    private static PreviewDocument TextSlides(ZipArchive zip)
     {
         var slides = zip.Entries
             .Where(e => e.FullName.StartsWith("ppt/slides/slide", StringComparison.OrdinalIgnoreCase)
@@ -398,99 +472,7 @@ public sealed class OfficePreviewProvider : ExtensionPreviewProvider
     }
 
     // ---------- Excel ----------
-    private static PreviewDocument Excel(ZipArchive zip, CancellationToken ct)
-    {
-        var shared = SharedStrings(zip);
-        var names = SheetNames(zip);
-        var sheets = zip.Entries
-            .Where(e => e.FullName.StartsWith("xl/worksheets/sheet", StringComparison.OrdinalIgnoreCase)
-                        && e.FullName.EndsWith(".xml", StringComparison.OrdinalIgnoreCase))
-            .OrderBy(e => SlideNumber(e.Name))
-            .ToList();
-        if (sheets.Count == 0)
-        {
-            return PreviewDocument.Unavailable("这个工作簿里没有工作表");
-        }
-
-        var sections = new List<PreviewSection>();
-        var truncated = false;
-        foreach (var entry in sheets)
-        {
-            ct.ThrowIfCancellationRequested();
-            var xml = XDocument.Load(entry.Open());
-            var rows = new List<IReadOnlyList<string>>();
-            foreach (var row in xml.Descendants(S + "row"))
-            {
-                if (rows.Count >= MaxRowsPerSheet)
-                {
-                    truncated = true;
-                    break;
-                }
-                var cells = new List<string>();
-                var expected = 1;
-                foreach (var c in row.Elements(S + "c"))
-                {
-                    // 空单元格在 XML 里直接省略，要按 A1/B1 的列号补齐，否则列会错位
-                    var column = ColumnIndex(c.Attribute("r")?.Value ?? "");
-                    while (column > expected)
-                    {
-                        cells.Add("");
-                        expected++;
-                    }
-                    cells.Add(CellText(c, shared));
-                    expected++;
-                }
-                rows.Add(cells);
-            }
-            var index = SlideNumber(entry.Name);
-            var name = names.Count >= index && index >= 1 ? names[index - 1] : $"工作表 {index}";
-            sections.Add(new PreviewSection(name, Rows: rows));
-        }
-        return new PreviewDocument(PreviewKind.Table)
-        {
-            Sections = sections,
-            Notice = truncated ? $"每张表只显示前 {MaxRowsPerSheet} 行" : null,
-        };
-    }
-
-    private static string CellText(XElement c, IReadOnlyList<string> shared)
-    {
-        var type = c.Attribute("t")?.Value;
-        if (type == "inlineStr")
-        {
-            return string.Concat(c.Descendants(S + "t").Select(t => t.Value));
-        }
-        var v = c.Element(S + "v")?.Value ?? "";
-        if (type == "s" && int.TryParse(v, out var i) && i >= 0 && i < shared.Count)
-        {
-            return shared[i];
-        }
-        return v;
-    }
-
-    private static List<string> SharedStrings(ZipArchive zip)
-    {
-        var entry = zip.GetEntry("xl/sharedStrings.xml");
-        if (entry is null)
-        {
-            return new List<string>();
-        }
-        var xml = XDocument.Load(entry.Open());
-        return xml.Descendants(S + "si")
-            .Select(si => string.Concat(si.Descendants(S + "t").Select(t => t.Value)))
-            .ToList();
-    }
-
-    private static List<string> SheetNames(ZipArchive zip)
-    {
-        var entry = zip.GetEntry("xl/workbook.xml");
-        if (entry is null)
-        {
-            return new List<string>();
-        }
-        var xml = XDocument.Load(entry.Open());
-        return xml.Descendants(S + "sheet").Select(s => s.Attribute("name")?.Value ?? "").ToList();
-    }
+    private static PreviewDocument Excel(ZipArchive zip, CancellationToken ct) => XlsxPreview.Read(zip, MaxRowsPerSheet, ct);
 
     /// <summary>"B7" → 2。</summary>
     public static int ColumnIndex(string reference)
@@ -546,7 +528,19 @@ public sealed class FileInfoPreviewProvider : IPreviewProvider
         return Task.FromResult(new PreviewDocument(PreviewKind.None)
         {
             Notice = $"{PreviewRegistry.Format(info.Length)} · {info.LastWriteTime:yyyy-MM-dd HH:mm}",
-            Error = "这种格式不能在这里预览，可以用默认应用打开",
+            Error = OldOffice(Path.GetExtension(path).TrimStart('.').ToLowerInvariant()) ?? "这种格式不能在这里预览，可以用默认应用打开",
         });
     }
+
+    /// <summary>
+    /// 97-2003 的老格式（.ppt / .doc / .xls）是二进制复合文档，要解析得引入很重的库，这里不做；
+    /// 告诉员工怎么看：用默认应用打开，或另存为新格式后就能在这里预览。
+    /// </summary>
+    private static string? OldOffice(string ext) => ext switch
+    {
+        "ppt" or "pps" or "pot" => "这是旧版 PowerPoint 格式（.ppt），这里画不出来。可以点「用默认应用打开」，或在 PowerPoint / WPS 里另存为 .pptx 后在这里预览",
+        "doc" or "dot" => "这是旧版 Word 格式（.doc），这里显示不了。可以点「用默认应用打开」，或在 Word / WPS 里另存为 .docx 后在这里预览",
+        "xls" or "xlt" => "这是旧版 Excel 格式（.xls），这里显示不了。可以点「用默认应用打开」，或在 Excel / WPS 里另存为 .xlsx 后在这里预览",
+        _ => null,
+    };
 }

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * 语音对话浮层（docs/voice-chat.md）：中间是「星尘」——五百多颗光点组成的球，
- * 听的时候随员工的声音起伏，思考时转快、变紫，念回答时随朗读起伏。下面是字幕：员工说的、AI 念的、正在做的那一步。
+ * 听的时候随员工的声音起伏，思考时转快、变紫，念回答时随朗读起伏。下面是一排声波，跟着同一个音量起伏。
+ * 不显示字幕：说的和念的都写进了对话，浮层只管「像打电话一样聊」。只留要员工看的字：确认、出错、正在做的那一步。
  * 要员工点确认时收成右下角的小球，让出对话里的确认卡片。
  * 第二期：能用嘴确认的那一步不收起，显示要做的事和「确认 / 取消」按钮；右上角齿轮里开关唤醒词、说话打断。
  */
@@ -13,6 +14,7 @@ import { closeVoice, confirmByButton, currentStep, setVoicePrefs, tapOrb, voice,
 const { t } = useI18n()
 
 const canvas = ref<HTMLCanvasElement>()
+const wave = ref<HTMLCanvasElement>()
 const mini = ref<HTMLCanvasElement>()
 
 type Rgb = [number, number, number]
@@ -103,6 +105,30 @@ function draw(el: HTMLCanvasElement, t: number, scale: number, small: boolean) {
   ctx.globalCompositeOperation = 'source-over'
 }
 
+// 声波：左右对称的一排竖条，中间高两边低；每根有自己的起伏，没声音时收成一排小点
+const BARS = 56
+function drawWave(el: HTMLCanvasElement, t: number) {
+  const { ctx, w, h } = fit(el)
+  ctx.clearRect(0, 0, w, h)
+  const cy = h / 2
+  const gap = w / BARS
+  const bw = Math.max(1.5, gap * 0.38)
+  const quiet = voice.phase === 'idle' || voice.phase === 'confirm'
+  for (let i = 0; i < BARS; i++) {
+    const u = (i + 0.5) / BARS
+    const env = Math.pow(Math.sin(Math.PI * u), 1.6)
+    const jitter = reduced ? 0.6 : 0.55 + 0.45 * Math.sin(t * (5 + (i % 7)) + i * 1.3) * Math.sin(t * 2.3 + i * 0.7)
+    const amp = quiet ? 0 : voice.phase === 'thinking' ? 0.12 + 0.06 * Math.sin(t * 3) : Math.min(1, Math.sqrt(level) * 1.3)
+    const bh = Math.max(bw, h * 0.92 * env * amp * Math.abs(jitter))
+    const col = pal[0].map((v, j) => v + (pal[2][j] - v) * env * 0.6)
+    ctx.fillStyle = rgba(col, 0.35 + 0.6 * env)
+    const x = i * gap + (gap - bw) / 2
+    ctx.beginPath()
+    ctx.roundRect(x, cy - bh / 2, bw, bh, bw / 2)
+    ctx.fill()
+  }
+}
+
 function frame(now: number) {
   const dt = Math.min(0.1, (now - last) / 1000)
   last = now
@@ -116,6 +142,7 @@ function frame(now: number) {
     if (mini.value) draw(mini.value, t, 0.36, true)
   } else if (canvas.value) {
     draw(canvas.value, t, 0.3, false)
+    if (wave.value) drawWave(wave.value, t)
   }
   raf = requestAnimationFrame(frame)
 }
@@ -183,9 +210,6 @@ const ttsNote = computed(() => {
   if (src.reason === 'noVoice') return t('ui.voice.ttsLocal.noVoice', { lang: t(`ui.readAloud.lang.${src.lang}`) })
   return t('ui.voice.ttsLocal.failed', { message: src.message || '-' })
 })
-const userLine = computed(() => (voice.phase === 'listening' ? voice.partial : voice.heard))
-/** 字幕只留最后一段，太长了看不住 */
-const replyLine = computed(() => (voice.reply.length > 160 ? '…' + voice.reply.slice(-160) : voice.reply))
 
 const orbButton = ref<HTMLButtonElement>()
 watch(
@@ -228,8 +252,8 @@ onMounted(() => nextTick(() => orbButton.value?.focus()))
     <button ref="orbButton" type="button" class="orb" :aria-label="hint" @click="tapOrb()">
       <canvas ref="canvas" />
     </button>
+    <canvas ref="wave" class="wave" aria-hidden="true" />
     <div class="cap" aria-live="polite">
-      <div class="u">{{ userLine }}</div>
       <div v-if="voice.checking" class="a">{{ t('ui.voice.checking') }}</div>
       <div v-else-if="voice.error" class="err">{{ voice.error }}</div>
       <div v-else-if="voice.confirm" class="ask">
@@ -241,7 +265,6 @@ onMounted(() => nextTick(() => orbButton.value?.focus()))
           <button type="button" class="no" @click="confirmByButton(false)">{{ t('ui.voice.confirmNo') }}</button>
         </div>
       </div>
-      <div v-else class="a">{{ replyLine }}</div>
       <div v-if="currentStep && voice.phase === 'thinking'" class="step">{{ currentStep }}…</div>
     </div>
     <div v-if="ttsNote" class="tts-note" :title="ttsNote">{{ ttsNote }}</div>
@@ -457,15 +480,16 @@ onMounted(() => nextTick(() => orbButton.value?.focus()))
   width: 100%;
   height: 100%;
 }
+.wave {
+  display: block;
+  width: min(360px, calc(100% - 64px));
+  height: 64px;
+  margin-bottom: 18px;
+}
 .cap {
   width: min(720px, calc(100% - 32px));
-  min-height: 120px;
+  min-height: 72px;
   text-align: center;
-}
-.cap .u {
-  min-height: 24px;
-  color: #8ea0c8;
-  font-size: calc(15px * var(--font-scale, 1));
 }
 .cap .a {
   min-height: 32px;

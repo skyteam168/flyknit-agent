@@ -728,18 +728,19 @@ tool call ID 找回来），每组列出最大的 `LargestOutputs`（5）次结�
 | Provider | 格式 | 产出 |
 | --- | --- | --- |
 | Image | png/jpg/gif/bmp/webp/svg/ico/avif | data URL |
-| Pdf | pdf | data URL，交给 WebView2 自带阅读器 |
-| Office | docx/xlsx/pptx | 解 OOXML：Word → Markdown（标题样式转 `#`），Excel → 每张表一个表格，PPT → 每页一节 |
+| Pdf | pdf | 20 MB 内 data URL，更大的走媒体令牌地址流式读；界面用 pdf.js 画 |
+| Office | docx/xlsx/pptx | 解 OOXML：Word → Markdown（标题样式转 `#`），Excel → 每张表一个表格（按数字格式显示），PPT → 每页画成一份 HTML（`kind: slides`，见 [office-preview.md](office-preview.md)） |
 | Archive | zip | 条目列表，不解压 |
 | Table | csv/tsv | 表格，支持 `""` 转义的引号字段 |
 | Text | 40+ 种文本与代码 | 文本 + 语言提示；md 标为 Markdown，mmd/dot/puml 标为流程图，html/htm 标为网页（太大被截断的按源码） |
 | FileInfo | 其余所有 | 只给文件信息，界面显示「用默认应用打开」 |
 
 Office 三件套本质是 zip 里的 XML，所以直接用 `System.IO.Compression` + `XDocument` 解析，**不引第三方库**——
-工厂电脑上不该为了预览去装东西。只取文字和表格，样式一律不管；要排版还是用 Office 打开。
+工厂电脑上不该为了预览去装东西。Word 只取文字和表格；Excel 按单元格的数字格式显示；
+PPT 按版式、母版、主题把每页画出来（形状、图片、表格、图表），放进不给任何权限的 sandbox iframe，细节见 [office-preview.md](office-preview.md)。
 Excel 的空单元格在 XML 里会被省略，按 `A1`/`B1` 的列号补齐，否则列会错位。
 
-界面只认宿主返回的 `kind`（text/markdown/table/sections/image/pdf/diagram/listing/html/none），
+界面只认宿主返回的 `kind`（text/markdown/table/sections/slides/image/pdf/diagram/listing/html/none），
 不自己再判断一次扩展名。**加一种格式 = 加一个 Provider 并注册**，界面和调度逻辑都不用动。
 
 **网页**（`HtmlFrame.vue`）放进 `srcdoc` 的 iframe 渲染，右上角可切回源码。`sandbox` 只开

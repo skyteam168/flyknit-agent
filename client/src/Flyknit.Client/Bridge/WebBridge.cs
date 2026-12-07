@@ -2624,7 +2624,9 @@ public sealed class WebBridge : IHostEvents, IConfirmationHandler, IBatchConfirm
                     dataUrl = doc.Kind.ToString() == "Image" ? null : doc.DataUrl,
                     notice = doc.Notice,
                     error = doc.Error,
-                    sections = doc.Sections.Select(x => new { title = x.Title, text = x.Text, rows = x.Rows }).ToList(),
+                    sections = doc.Sections.Select(x => new { title = x.Title, text = x.Text, rows = x.Rows, html = x.Html, notes = x.Notes }).ToList(),
+                    aspect = doc.Aspect,
+                    images = doc.Images,
                 };
             }
 
@@ -2691,7 +2693,9 @@ public sealed class WebBridge : IHostEvents, IConfirmationHandler, IBatchConfirm
                     mime = doc.Mime,
                     notice = doc.Notice,
                     error = doc.Error,
-                    sections = doc.Sections.Select(x => new { title = x.Title, text = x.Text, rows = x.Rows }).ToList(),
+                    sections = doc.Sections.Select(x => new { title = x.Title, text = x.Text, rows = x.Rows, html = x.Html, notes = x.Notes }).ToList(),
+                    aspect = doc.Aspect,
+                    images = doc.Images,
                 };
             }
 

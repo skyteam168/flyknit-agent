@@ -90,6 +90,22 @@ const MOCK_DOC_TEXT = `# CFT 会议发言稿：AI 数据治理与落地
   ])
   mockReportOriginal = mockCode.get('src\\report.py') ?? ''
   const mockDocs = new Map<string, string>()
+/** 模拟宿主画好的一页 PPT（真宿主由 Flyknit.Core/Preview/Pptx 生成，结构相同：完整 HTML + CSP + cqw 排版） */
+function mockSlide(n: number, title: string, lines: string[], cover = false, notes = '') {
+  const esc = (x: string) => x.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  const head =
+    '<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; style-src \'unsafe-inline\'">' +
+    '<style>html,body{margin:0;overflow:hidden;background:#fff}.slide{position:relative;width:100vw;aspect-ratio:16/9;container-type:inline-size;overflow:hidden;font-family:\'Microsoft YaHei\',sans-serif}</style></head><body>'
+  const body = cover
+    ? `<div class="slide" style="background:#1F4E79;color:#fff"><div style="position:absolute;left:8cqw;top:18cqw;font-size:4.4cqw;font-weight:700">${esc(title)}</div>` +
+      `<div style="position:absolute;left:8cqw;top:27cqw;font-size:1.9cqw;line-height:1.6;opacity:.85">${lines.map(esc).join('<br>')}</div></div>`
+    : `<div class="slide"><div style="position:absolute;left:0;top:0;width:1.2cqw;height:100%;background:#1F4E79"></div>` +
+      `<div style="position:absolute;left:6cqw;top:4cqw;font-size:3.3cqw;font-weight:700;color:#1F2937">${esc(title)}</div>` +
+      `<ul style="position:absolute;left:6cqw;top:12cqw;margin:0;padding-left:2.4cqw;font-size:2.2cqw;line-height:1.7;color:#1F2937">${lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` +
+      `<div style="position:absolute;right:3cqw;bottom:2cqw;font-size:1.1cqw;color:#6B7280">${n}</div></div>`
+  return { title: `第 ${n} 页 · ${title}`, text: [title, ...lines].join('\n') + (notes ? `\n【备注】${notes}` : ''), html: head + body + '</body></html>', notes: notes || null }
+}
+
 function docVersion(text: string): string {
   let h = 0
   for (let i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) | 0
@@ -596,11 +612,12 @@ const mockMigrationHistory: Record<string, unknown>[] = []
       ].join('\n'),
     },
     'D:\\工作区\\日报\\营业部Q3需求沟通会.pptx': {
-      kind: 'sections',
+      kind: 'slides',
+      aspect: 16 / 9,
       sections: [
-        { title: '第 1 页 · 营业部 Q3 需求沟通会', text: '时间：9 月 30 日 15:25\n地点：三楼会议室\n参会：营业部、IT、生产计划' },
-        { title: '第 2 页 · 本季度待解决的三件事', text: '1. 排班表翻译成越南语的时效\n2. 质检数据周报自动化\n3. 共享盘权限梳理' },
-        { title: '第 3 页 · 下一步', text: '10 月 8 日前出方案，10 月 20 日试点一条产线。' },
+        mockSlide(1, '营业部 Q3 需求沟通会', ['时间：9 月 30 日 15:25', '地点：三楼会议室', '参会：营业部、IT、生产计划'], true, '开场先感谢各部门配合。'),
+        mockSlide(2, '本季度待解决的三件事', ['排班表翻译成越南语的时效', '质检数据周报自动化', '共享盘权限梳理']),
+        mockSlide(3, '下一步', ['10 月 8 日前出方案', '10 月 20 日试点一条产线']),
       ],
     },
     'D:\\工作区\\日报\\九月产量汇总.xlsx': {
@@ -1915,7 +1932,9 @@ const mockMigrationHistory: Record<string, unknown>[] = []
         await sleep(250)
         const base = { path: p.path, name: String(p.path).split('\\').pop(), sections: [], text: null, language: null, dataUrl: null, notice: null, error: null }
         if (String(p.path).includes('\\meetings\\') && String(p.path).endsWith('audio.wav')) return { ...base, kind: 'audio', url: silentWavUrl }
-        return { ...base, ...((changePreviews[p.path] as object | undefined) ?? mockPreviews[p.path] ?? { kind: 'none', error: '这种格式不能在这里预览' }) }
+        // 工作区里其它 .pptx 也用同一份示例幻灯片，方便看 PPT 预览
+        const fallback = /\.pptx$/i.test(String(p.path)) ? mockPreviews['D:\\工作区\\日报\\营业部Q3需求沟通会.pptx'] : null
+        return { ...base, ...((changePreviews[p.path] as object | undefined) ?? mockPreviews[p.path] ?? fallback ?? { kind: 'none', error: '这种格式不能在这里预览' }) }
       }
       case 'files.launch':
       case 'files.reveal':

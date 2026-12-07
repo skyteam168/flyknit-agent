@@ -89,7 +89,7 @@ async function preview(path: string | null | undefined): Promise<PreviewDoc | nu
 function asText(doc: PreviewDoc | null): string[] | null {
   if (!doc || doc.error) return null
   if (textKinds.has(doc.kind)) return (doc.text ?? '').split(/\r?\n/)
-  if (doc.kind === 'sections') return doc.sections.flatMap((s) => [`## ${s.title}`, ...(s.text ?? '').split(/\r?\n/)])
+  if (doc.kind === 'sections' || doc.kind === 'slides') return doc.sections.flatMap((s) => [`## ${s.title}`, ...(s.text ?? '').split(/\r?\n/)])
   return null
 }
 

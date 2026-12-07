@@ -14,8 +14,11 @@ public enum PreviewKind
     /// <summary>表格（CSV / Excel 工作表）。</summary>
     Table,
 
-    /// <summary>分节文档（Word 段落、PPT 每页）。</summary>
+    /// <summary>分节文档（只取得出文字的老办法；现在 PPT 走 Slides）。</summary>
     Sections,
+
+    /// <summary>幻灯片：每页一份画好版面的网页（PreviewSection.Html），界面放进没有脚本的沙箱 iframe，宽高比是 Aspect。</summary>
+    Slides,
 
     /// <summary>图片，内容在 DataUrl 里。</summary>
     Image,
@@ -42,8 +45,9 @@ public enum PreviewKind
     None,
 }
 
-/// <summary>文档中的一节：Word 的一段、PPT 的一页、Excel 的一张表。</summary>
-public sealed record PreviewSection(string Title, string? Text = null, IReadOnlyList<IReadOnlyList<string>>? Rows = null);
+/// <summary>文档中的一节：Word 的一段、PPT 的一页、Excel 的一张表。Html / Notes 只有幻灯片有。</summary>
+public sealed record PreviewSection(string Title, string? Text = null, IReadOnlyList<IReadOnlyList<string>>? Rows = null,
+    string? Html = null, string? Notes = null);
 
 public sealed record PreviewDocument(PreviewKind Kind)
 {
@@ -58,6 +62,13 @@ public sealed record PreviewDocument(PreviewKind Kind)
     public string? MediaPath { get; init; }
 
     public string? Mime { get; init; }
+
+    /// <summary>幻灯片的宽高比（宽 / 高），界面按它定 iframe 的高度。</summary>
+    public double? Aspect { get; init; }
+
+    /// <summary>幻灯片里的图片：页面 HTML 只写占位符 fkimg-N-，界面放进 iframe 前换成这里的 data URI（每张图只传一份）。</summary>
+    public IReadOnlyDictionary<string, string>? Images { get; init; }
+
     public IReadOnlyList<PreviewSection> Sections { get; init; } = Array.Empty<PreviewSection>();
 
     /// <summary>内容被截断时给用户的说明（大文件只读前面一部分）。</summary>
