@@ -47,6 +47,10 @@ import { uploadDropped } from './library'
 import CodeWorkspace from './features/code/CodeWorkspace.vue'
 import AgentTabs from './features/code/AgentTabs.vue'
 import ProjectsPage from './features/projects/ProjectsPage.vue'
+// 「我的」页面、存为我的模板（features/assets，IT 没开时不出现）
+import AssetsPage from './features/assets/AssetsPage.vue'
+import SaveTemplateDialog from './features/assets/SaveTemplateDialog.vue'
+import { assets } from './features/assets/store'
 import SharesPage from './features/share/SharesPage.vue'
 import ShareLayer from './features/share/ShareLayer.vue'
 import IdeWelcome from './features/code/IdeWelcome.vue'
@@ -384,6 +388,7 @@ onBeforeUnmount(() => {
         <SchedulesPage v-else-if="state.view === 'schedules'" />
         <!-- 左侧「项目」（features/projects） -->
         <ProjectsPage v-else-if="state.view === 'projects'" />
+        <AssetsPage v-else-if="state.view === 'assets'" />
         <SharesPage v-else-if="state.view === 'shares'" />
         <!-- 录音纪要（features/meeting） -->
         <MeetingPage v-else-if="state.view === 'meeting'" />
@@ -450,6 +455,7 @@ onBeforeUnmount(() => {
     <CommandInfoDialog v-if="state.commandInfo" />
     <FeedbackDialog v-if="state.feedbackOpen" :prefill="state.feedbackPrefill" @close="state.feedbackOpen = false" />
     <ExpertDetail v-if="state.expertDetail" />
+    <SaveTemplateDialog v-if="assets.saving" />
     <div v-if="state.toast" class="toast" role="status">{{ state.toast }}</div>
     <ResizeEdges />
   </div>

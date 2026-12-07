@@ -20,7 +20,7 @@ const departments = ref<Department[]>([])
 const devices = ref<Device[]>([])
 const experts = ref<Expert[]>([])
 const enabled = ref(false)
-const insights = ref({ weekly_report: false, workflow_hints: false })
+const insights = ref({ weekly_report: false, workflow_hints: false, personal_assets: false })
 const loading = ref(false)
 const category = ref('all')
 
@@ -32,7 +32,7 @@ async function load() {
     ])
     experts.value = e
     enabled.value = s.enabled
-    insights.value = { weekly_report: s.weekly_report, workflow_hints: s.workflow_hints }
+    insights.value = { weekly_report: s.weekly_report, workflow_hints: s.workflow_hints, personal_assets: s.personal_assets }
     list.value = l
     meta.value = m
     departments.value = d
@@ -80,11 +80,11 @@ async function toggle(v: boolean | string | number) {
   }
 }
 
-async function toggleInsight(key: 'weekly_report' | 'workflow_hints', v: boolean | string | number) {
+async function toggleInsight(key: 'weekly_report' | 'workflow_hints' | 'personal_assets', v: boolean | string | number) {
   const on = !!v
   try {
     const s = await api.setHomeSceneSettings({ [key]: on })
-    insights.value = { weekly_report: s.weekly_report, workflow_hints: s.workflow_hints }
+    insights.value = { weekly_report: s.weekly_report, workflow_hints: s.workflow_hints, personal_assets: s.personal_assets }
     ElMessage.success(on ? '已打开，员工端几秒内生效' : '已关闭')
   } catch {
     /* 失败时开关保持原样 */
@@ -213,6 +213,15 @@ const placeholders = computed(() => [...text.value.prompt.matchAll(/\[[^[\]\n]{1
           <b>做完后提示存成常用流程{{ insights.workflow_hints ? '' : '（默认关）' }}</b>
           <p class="muted">
             同一类事做过几次（同一个技能用了 2 次以上，或说法很像的做了 3 次以上），或者本来就是日报 / 周报这类定期的事，做完后回答下面出一行小提示：「存成我的快捷指令」「每周自动做」。每个对话最多提示一次，员工可以点「不再提示」。只是打开编辑框，员工看过、点保存才会建。
+          </p>
+        </div>
+      </div>
+      <div class="switch-row">
+        <el-switch :model-value="insights.personal_assets" @change="(v) => toggleInsight('personal_assets', v)" />
+        <div>
+          <b>个人资产（「我的」页面、存为模板）{{ insights.personal_assets ? '' : '（默认关）' }}</b>
+          <p class="muted">
+            员工端左侧多一个「我的」：快捷指令、我的模板、AI 学会的技能、AI 记住的偏好、收藏的文件、定时任务放在一起看、改、删。AI 做出来的文件下面多一个「存为我的模板」，以后选「按模板做」时模板作为附件发出，和员工自己附文件一样，不多给权限。都只存在员工自己电脑上，不上传；换电脑时迁移包会一起带走（要先打开安全中心的「数据迁移」）。
           </p>
         </div>
       </div>

@@ -429,7 +429,7 @@ public sealed class LearnedSkills
         File.WriteAllText(file, content.Replace("\r\n", "\n"), new UTF8Encoding(false));
     }
 
-    private static void SetStatus(string file, string status)
+    internal static void SetStatus(string file, string status)
     {
         var text = File.ReadAllText(file).Replace("\r\n", "\n");
         var end = text.StartsWith("---\n", StringComparison.Ordinal) ? text.IndexOf("\n---", 4, StringComparison.Ordinal) : -1;

@@ -1778,6 +1778,33 @@ export interface HomeSceneList {
   weekly_report?: boolean
   /** 做完后提示存成快捷指令 / 定时任务，默认关 */
   workflow_hints?: boolean
+  /** 「我的」页面、存为我的模板（docs/personal-assets.md），默认关 */
+  personal_assets?: boolean
+}
+
+/** 我的模板：资料库里的一份副本 + 一句什么时候用（只在本机） */
+export interface AssetTemplate {
+  id: string
+  name: string
+  usage: string
+  fileName: string
+  kind: LibraryKind
+  size: number
+  libraryItemId: string
+  createdAt: string
+  usedCount: number
+  lastUsedAt: string | null
+  /** 资料库里那份还在（员工在资料库里删了就是 false） */
+  exists: boolean
+}
+
+/** 这一周新攒下的（个人周报里的「本周新存了…」） */
+export interface NewAssets {
+  commands: number
+  templates: number
+  skills: number
+  memories: number
+  total: number
 }
 
 /** 个人周报：一周（周一到周日）里 AI 帮员工做了什么，全在本机算。省下的时间是按经验值估算的 */
@@ -1795,6 +1822,8 @@ export interface WeeklyReport {
   estimatedMinutes: number
   files: number
   empty: boolean
+  /** 老宿主没有 */
+  saved?: NewAssets | null
 }
 
 /** 做完一件事后的提示：同类事做过好几次（repeat），或本来就是定期的事（periodic） */

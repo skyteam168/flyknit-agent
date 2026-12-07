@@ -44,6 +44,9 @@ public sealed class HomeSceneList
 
     /// <summary>做完一件事后提示「存成快捷指令 / 每周自动做」。默认关。</summary>
     [JsonPropertyName("workflow_hints")] public bool WorkflowHints { get; set; }
+
+    /// <summary>「我的」页面、存为我的模板（docs/personal-assets.md）。默认关。</summary>
+    [JsonPropertyName("personal_assets")] public bool PersonalAssets { get; set; }
 }
 
 /// <summary>首页场景卡片的服务端接口（由 <see cref="Gateway.FlyknitServerClient"/> 实现；范围、开关都在服务端）。</summary>
@@ -120,7 +123,7 @@ public sealed class HomeSceneFeature : IBridgeModule
     public async Task<HomeSceneList> ListAsync(CancellationToken ct)
     {
         var list = await FetchAsync(ct);
-        Last = new HomeSceneList { Enabled = list.Enabled, WeeklyReport = list.WeeklyReport, WorkflowHints = list.WorkflowHints };
+        Last = new HomeSceneList { Enabled = list.Enabled, WeeklyReport = list.WeeklyReport, WorkflowHints = list.WorkflowHints, PersonalAssets = list.PersonalAssets };
         return list;
     }
 
@@ -136,7 +139,7 @@ public sealed class HomeSceneFeature : IBridgeModule
             if (!list.Enabled)
             {
                 // 卡片没开：不给卡片，但周报、流程提示这两个开关是分开的
-                return new HomeSceneList { WeeklyReport = list.WeeklyReport, WorkflowHints = list.WorkflowHints };
+                return new HomeSceneList { WeeklyReport = list.WeeklyReport, WorkflowHints = list.WorkflowHints, PersonalAssets = list.PersonalAssets };
             }
             list.Scenes.RemoveAll(s => !SceneId.IsMatch(s.Id) || string.IsNullOrWhiteSpace(s.Prompt));
             foreach (var s in list.Scenes.Where(s => s.ExpertId.Length > 0 && !ExpertId.IsMatch(s.ExpertId)))

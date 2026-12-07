@@ -136,6 +136,8 @@ public sealed partial class AgentHost : IDisposable
     /// <summary>个人周报、做完后的流程提示（docs/personal-insights.md），开关跟着服务端首页设置。</summary>
     public Flyknit.Core.Insights.InsightsFeature Insights { get; }
 
+    public Flyknit.Core.Assets.AssetsFeature Assets { get; }
+
     /// <summary>品牌素材库（docs/brand-kits.md）：IT 配的 Logo、标准色、字体、规范，缓存在本机，办事时放进提示词。</summary>
     public Flyknit.Core.Brand.BrandLibrary Brand { get; }
 
@@ -572,6 +574,10 @@ public sealed partial class AgentHost : IDisposable
         HomeScenes = new Flyknit.Core.Home.HomeSceneFeature(Server, evt => Events?.Post(evt), message => Log.Warn(message));
         Insights = new Flyknit.Core.Insights.InsightsFeature(Store.ConnectionFactory,
             () => new Flyknit.Core.Insights.InsightsSwitches(HomeScenes.Last.WeeklyReport, HomeScenes.Last.WorkflowHints));
+        // 「我的」页面里的模板（docs/personal-assets.md）：IT 在首页场景里打开「个人资产」才有
+        Assets = new Flyknit.Core.Assets.AssetsFeature(
+            new Flyknit.Core.Assets.TemplateStore(Store.ConnectionFactory, Library.Store),
+            () => HomeScenes.Last.PersonalAssets);
         Migration = new Flyknit.Core.Migration.MigrationFeature(Store.ConnectionFactory, Projects.Store,
             () => Security.On(Flyknit.Core.Security.SecuritySettings.DataMigration, fallback: false),
             Path.Combine(AppPaths.Root, "migration-history.json"))
@@ -589,6 +595,18 @@ public sealed partial class AgentHost : IDisposable
                 return true;
             },
             Audit = RecordMigration,
+            // 我的快捷指令、模板、AI 学会的技能一起带走（docs/personal-assets.md）
+            CollectAssets = () => Flyknit.Core.Assets.AssetsBundles.Collect(CommandStore, AppPaths.LearnedSkills, Assets.Templates, Library.Store),
+            ImportAssets = bundle =>
+            {
+                var added = Flyknit.Core.Assets.AssetsBundles.Import(bundle, CommandStore, AppPaths.LearnedSkills, Assets.Templates, Library.Store,
+                    Path.Combine(AppPaths.Temp, "migration-templates"));
+                if (added.Skills > 0)
+                {
+                    SkillManager.Refresh();
+                }
+                return added;
+            },
         };
         TrustedFolders = new Flyknit.Core.Security.TrustedFolderFeature(
             new Flyknit.Core.Security.TrustedFolders(Path.Combine(AppPaths.Root, "trusted-folders.json")),
@@ -605,7 +623,7 @@ public sealed partial class AgentHost : IDisposable
         };
         Shares = new Flyknit.Core.Sharing.ShareFeature(Server, Store);
         var meetingStore = new Flyknit.Core.Meetings.MeetingStore(AppPaths.Meetings);
-        BridgeModules = new Flyknit.Core.Hosting.BridgeModuleRegistry().Register(Teams).Register(Notices).Register(HomeScenes).Register(Insights).Register(Code).Register(UserTerminals).Register(Projects).Register(SourceControl).Register(Lsp).Register(TrustedFolders).Register(Migration)
+        BridgeModules = new Flyknit.Core.Hosting.BridgeModuleRegistry().Register(Teams).Register(Notices).Register(HomeScenes).Register(Insights).Register(Assets).Register(Code).Register(UserTerminals).Register(Projects).Register(SourceControl).Register(Lsp).Register(TrustedFolders).Register(Migration)
             .Register(Shares).Register(new Flyknit.Core.Dlp.DlpFeature(Server.SendShareAsync))
             .Register(new Flyknit.Core.Speech.ReadAloudFeature(Server))
             .Register(Voice)
@@ -1700,6 +1718,15 @@ public sealed partial class AgentHost : IDisposable
             if (report.SkillName is not null)
             {
                 SkillManager.Refresh();
+                // 个人周报「本周 AI 学会了几个技能」（docs/personal-assets.md）
+                try
+                {
+                    Flyknit.Core.Assets.AssetsLog.Record(Store.ConnectionFactory, Flyknit.Core.Assets.AssetsLog.Skill, new[] { report.SkillName });
+                }
+                catch (Microsoft.Data.Sqlite.SqliteException ex)
+                {
+                    Log.Warn("记录新学会的技能失败", ex);
+                }
             }
             if (report.Added.Count > 0 || report.SkillName is not null)
             {

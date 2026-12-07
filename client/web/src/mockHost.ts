@@ -3,11 +3,16 @@
  * 模拟会话存储、流式回复、工具调用与确认流程，便于在没有 Windows 的情况下开发界面。
  */
 import type { HostTransport } from './bridge'
-import type { AttachmentRef, Conversation, Expert, HostEvent, McpVendor, MemoryItem, Notice, Mode, SubtaskDto, Team, TeamInput, TeamNote, TeamRunRecord, TerminalRun, UiMessage, WeeklyReport } from './types'
+import type { AttachmentRef, Conversation, Expert, HostEvent, McpVendor, MemoryItem, Notice, Mode, SubtaskDto, Team, TeamInput, TeamNote, TeamRunRecord, TerminalRun, UiMessage, WeeklyReport, AssetTemplate } from './types'
 import { mockHomeScenes } from './mockHomeScenes'
 
 // 个人周报、流程提示（features/insights）的模拟数据
 let mockWeeklySeen = false
+// 我的模板（features/assets）
+const mockTemplates: AssetTemplate[] = [
+  { id: 'tpl_1', name: '外贸报价单', usage: '换客户名、单价和交期', fileName: '报价单-ACME.xlsx', kind: 'sheet', size: 48211, libraryItemId: 'lib1', createdAt: new Date(Date.now() - 6 * 86400000).toISOString(), usedCount: 4, lastUsedAt: new Date(Date.now() - 86400000).toISOString(), exists: true },
+  { id: 'tpl_2', name: '质检周报', usage: '', fileName: '质检周报-第48周.docx', kind: 'document', size: 31200, libraryItemId: 'lib2', createdAt: new Date(Date.now() - 20 * 86400000).toISOString(), usedCount: 2, lastUsedAt: null, exists: true },
+]
 let mockHintsOff = false
 const mockHinted = new Set<string>()
 function mockWeekly(offset: number): WeeklyReport {
@@ -27,6 +32,7 @@ function mockWeekly(offset: number): WeeklyReport {
     outputs, skills: [{ name: '表格整理', count: 4 }, { name: '会议纪要', count: 3 }, { name: '外贸邮件', count: 2 }],
     days: [3, 2, 4, 1, 2 + k, 0, 0], estimatedMinutes: outputs.reduce((a, o) => a + o.minutes, 0) + 2 * 10 + 9 * 3 + 18 * 2,
     files: outputs.reduce((a, o) => a + o.count, 0), empty: false,
+    saved: { commands: 2, templates: 1, skills: 1, memories: 3, total: 7 },
   }
 }
 
@@ -2900,7 +2906,7 @@ const mockMigrationHistory: Record<string, unknown>[] = []
         mockNotes[p.teamId] = (mockNotes[p.teamId] ?? []).filter((n) => n.id !== p.noteId)
         return
       case 'homeScenes.list':
-        return { enabled: true, scenes: mockHomeScenes.map((x) => ({ ...x })), weekly_report: true, workflow_hints: true }
+        return { enabled: true, scenes: mockHomeScenes.map((x) => ({ ...x })), weekly_report: true, workflow_hints: true, personal_assets: true }
       case 'insights.weekly':
         return { report: mockWeekly(Number(p.offset ?? -1)), seen: Number(p.offset ?? -1) === -1 && mockWeeklySeen }
       case 'insights.weeklySeen':
@@ -2910,6 +2916,30 @@ const mockMigrationHistory: Record<string, unknown>[] = []
         if (mockHintsOff || mockHinted.has(p.conversationId)) return null
         mockHinted.add(p.conversationId)
         return { reason: 'repeat', times: 3, title: '整理本周出货表', prompt: '把这周的出货明细整理成汇总表，按客户分组', cadence: 'weekly', skill: '表格整理', canSchedule: true }
+      case 'assets.templates':
+        return mockTemplates.map((x) => ({ ...x }))
+      case 'assets.saveTemplate': {
+        const fileName = String(p.path).split(/[\\/]/).pop() ?? 'file'
+        const tpl: AssetTemplate = { id: 'tpl_' + uid().slice(0, 6), name: p.name || fileName, usage: p.usage ?? '', fileName, kind: 'document', size: 20000, libraryItemId: 'lib_' + uid().slice(0, 4), createdAt: now(), usedCount: 0, lastUsedAt: null, exists: true }
+        mockTemplates.unshift(tpl)
+        return { ok: true, message: '', template: tpl }
+      }
+      case 'assets.updateTemplate': {
+        const x = mockTemplates.find((y) => y.id === p.id)
+        if (x) Object.assign(x, { name: p.name, usage: p.usage })
+        return !!x
+      }
+      case 'assets.deleteTemplate': {
+        const i = mockTemplates.findIndex((y) => y.id === p.id)
+        if (i >= 0) mockTemplates.splice(i, 1)
+        return i >= 0
+      }
+      case 'assets.useTemplate': {
+        const x = mockTemplates.find((y) => y.id === p.id)
+        if (!x) return null
+        x.usedCount++
+        return { template: { ...x }, attachment: { fileName: x.fileName, localPath: `C:\\Users\\demo\\AppData\\Roaming\\Flyknit\\library\\files\\${x.fileName}`, mime: 'application/octet-stream', size: x.size } }
+      }
       case 'insights.hintsOff':
         mockHintsOff = true
         return true

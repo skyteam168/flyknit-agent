@@ -24,7 +24,8 @@ public sealed record WeeklyReport(
     IReadOnlyList<OutputCount> Outputs,
     IReadOnlyList<NamedCount> Skills,
     IReadOnlyList<int> Days,
-    int EstimatedMinutes)
+    int EstimatedMinutes,
+    Assets.NewAssets? Saved = null)
 {
     public int Files => Outputs.Sum(o => o.Count);
 
@@ -211,7 +212,9 @@ public static class WeeklyReports
             from.AddDays(6).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             tasks, completed, chats, translations, outputs,
             skills.OrderByDescending(kv => kv.Value).ThenBy(kv => kv.Key, StringComparer.Ordinal).Take(5).Select(kv => new NamedCount(kv.Key, kv.Value)).ToList(),
-            days, minutes);
+            days, minutes,
+            // 这一周新攒下的快捷指令、模板、技能、偏好（「我的」页面，docs/personal-assets.md）
+            Assets.AssetsLog.Between(c, from, to));
     }
 
     internal static IEnumerable<string> ReadPaths(string json)
