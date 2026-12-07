@@ -31,6 +31,8 @@ import HomeIdeas from './HomeIdeas.vue'
 // 首页场景卡片 + 新手引导（features/home，docs/home-scenes.md）：IT 没开时 home.enabled=false，首页照旧
 import HomeScenes from '../features/home/HomeScenes.vue'
 import TodayCards from '../features/home/TodayCards.vue'
+// 个人周报卡片（features/insights）：和场景卡片分开开关
+import WeeklyCard from '../features/insights/WeeklyCard.vue'
 import FileSuggestions from '../features/home/FileSuggestions.vue'
 import Onboarding from '../features/home/Onboarding.vue'
 import SceneIcon from '../features/home/SceneIcon.vue'
@@ -285,6 +287,7 @@ async function pick(key: string) {
         <FileSuggestions v-if="draftMode.mode === 'agent'" @pick="(v) => composer?.fill(v)" />
         <TodayCards />
       </template>
+      <WeeklyCard />
       <HomeScenes v-if="scenesOn" @preview="(v) => composer?.preview(v)" @pick="pickScene" />
       <!-- 示例任务：移上去在输入框里预览整段，点了才填进去 -->
       <HomeIdeas

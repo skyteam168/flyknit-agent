@@ -1335,6 +1335,12 @@ export interface HomeScene extends HomeSceneIn {
   created_at: string
   updated_at: string
 }
+/** 首页场景设置；个人周报、流程提示和卡片分开开关（docs/personal-insights.md），都默认关 */
+export interface HomeSceneSettings {
+  enabled: boolean
+  weekly_report: boolean
+  workflow_hints: boolean
+}
 export interface HomeSceneMeta {
   categories: { value: string; label: string }[]
   kinds: { value: string; label: string }[]

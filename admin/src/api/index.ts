@@ -13,6 +13,7 @@ import type { ObservabilityConfig, ObservabilityIn, EvalRunDetail, EvalRunSummar
   HomeScene,
   HomeSceneIn,
   HomeSceneMeta,
+  HomeSceneSettings,
   NoticeMedia,
   NoticeReader,
   Team,
@@ -362,8 +363,8 @@ export const api = {
   // 部门与隔离：部门清单、部门 / 单台电脑的安全设置、技能 / 专家 / 连接器的使用范围
   departments: () => get<Department[]>('/departments'),
   // 首页场景卡片（docs/home-scenes.md）
-  homeSceneSettings: () => get<{ enabled: boolean }>('/home-scenes/settings'),
-  setHomeSceneSettings: (enabled: boolean) => put<{ enabled: boolean }>('/home-scenes/settings', { enabled }),
+  homeSceneSettings: () => get<HomeSceneSettings>('/home-scenes/settings'),
+  setHomeSceneSettings: (body: Partial<HomeSceneSettings>) => put<HomeSceneSettings>('/home-scenes/settings', body),
   homeSceneMeta: () => get<HomeSceneMeta>('/home-scenes/meta'),
   homeScenes: () => get<HomeScene[]>('/home-scenes'),
   createHomeScene: (body: HomeSceneIn) => post<HomeScene>('/home-scenes', body),

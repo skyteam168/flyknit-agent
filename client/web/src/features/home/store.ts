@@ -19,6 +19,9 @@ export const home = reactive({
   loaded: false,
   /** 新手引导开着 */
   onboarding: false,
+  /** 个人周报、做完后的流程提示（features/insights）：和卡片分开开关，跟着同一个列表下发 */
+  weeklyReport: false,
+  workflowHints: false,
 })
 
 export const CATEGORIES = ['office', 'write', 'design', 'shop', 'trade', 'factory'] as const
@@ -91,10 +94,14 @@ export async function loadHomeScenes() {
     const r = await bridge.listHomeScenes()
     home.enabled = !!r.enabled && r.scenes.length > 0
     home.scenes = r.enabled ? r.scenes : []
+    home.weeklyReport = !!r.weekly_report
+    home.workflowHints = !!r.workflow_hints
   } catch {
     // 老宿主没有这个接口：首页照旧
     home.enabled = false
     home.scenes = []
+    home.weeklyReport = false
+    home.workflowHints = false
   }
   home.loaded = true
   if (home.enabled && !prefs.onboarded) home.onboarding = true

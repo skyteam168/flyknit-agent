@@ -1,6 +1,8 @@
 """首页场景卡片（docs/home-scenes.md）：校验、导入内置模板、员工端列表、「本部门 N 人在用」。
 
 总开关在 settings 表的 home_scenes（默认关）：关着时员工端照旧显示原来的「试试这些」。
+同一份设置里还有两个独立开关（默认都关，docs/personal-insights.md）：weekly_report 个人周报、
+workflow_hints 做完后提示「存成快捷指令 / 每周自动做」。数据都在员工电脑本机算，服务端只管开不开。
 范围在服务端执行（item_scope）：员工端拿不到范围外卡片的任何内容。
 """
 
@@ -20,7 +22,8 @@ from .department_store import key as dept_key
 from .home_scene_templates import TEMPLATES
 
 SETTINGS_KEY = "home_scenes"
-DEFAULT_SETTINGS = {"enabled": False}
+DEFAULT_SETTINGS = {"enabled": False, "weekly_report": False, "workflow_hints": False}
+FLAGS = ("enabled", "weekly_report", "workflow_hints")
 
 CATEGORIES = ("office", "write", "design", "shop", "trade", "factory", "other")
 CATEGORY_LABELS = {
@@ -56,12 +59,18 @@ def _aware(dt: datetime | None) -> datetime | None:
 
 async def get_settings(session: AsyncSession) -> dict:
     value = await settings_store.get_value(session, SETTINGS_KEY, DEFAULT_SETTINGS)
-    return {"enabled": bool(value.get("enabled", False))}
+    return {k: bool(value.get(k, False)) for k in FLAGS}
 
 
-async def set_settings(session: AsyncSession, enabled: bool) -> dict:
-    await settings_store.set_value(session, SETTINGS_KEY, {"enabled": bool(enabled)})
-    return {"enabled": bool(enabled)}
+async def set_settings(session: AsyncSession, enabled: bool | None = None, **flags: bool | None) -> dict:
+    """只改传了的开关（老后台只传 enabled，不能把另外两个冲掉）。"""
+    current = await get_settings(session)
+    changes = {"enabled": enabled, **flags}
+    for k, v in changes.items():
+        if k in FLAGS and v is not None:
+            current[k] = bool(v)
+    await settings_store.set_value(session, SETTINGS_KEY, current)
+    return current
 
 
 def usage_since() -> str:

@@ -38,6 +38,12 @@ public sealed class HomeSceneList
     /// <summary>IT 的总开关（默认关）。关着时界面照旧显示原来的「试试这些」。</summary>
     [JsonPropertyName("enabled")] public bool Enabled { get; set; }
     [JsonPropertyName("scenes")] public List<HomeScene> Scenes { get; set; } = new();
+
+    /// <summary>个人周报（首页卡片）。和首页卡片总开关分开，默认关。</summary>
+    [JsonPropertyName("weekly_report")] public bool WeeklyReport { get; set; }
+
+    /// <summary>做完一件事后提示「存成快捷指令 / 每周自动做」。默认关。</summary>
+    [JsonPropertyName("workflow_hints")] public bool WorkflowHints { get; set; }
 }
 
 /// <summary>首页场景卡片的服务端接口（由 <see cref="Gateway.FlyknitServerClient"/> 实现；范围、开关都在服务端）。</summary>
@@ -108,14 +114,29 @@ public sealed class HomeSceneFeature : IBridgeModule
         }
     }
 
+    /// <summary>最近一次从服务端拿到的开关（个人周报、流程提示用）；还没拉过、拉失败都算关。</summary>
+    public HomeSceneList Last { get; private set; } = new();
+
     public async Task<HomeSceneList> ListAsync(CancellationToken ct)
+    {
+        var list = await FetchAsync(ct);
+        Last = new HomeSceneList { Enabled = list.Enabled, WeeklyReport = list.WeeklyReport, WorkflowHints = list.WorkflowHints };
+        return list;
+    }
+
+    private async Task<HomeSceneList> FetchAsync(CancellationToken ct)
     {
         try
         {
             var list = await _server.GetHomeScenesAsync(ct);
-            if (list is null || !list.Enabled)
+            if (list is null)
             {
-                return new HomeSceneList(); // 老服务端或 IT 没开：界面照旧
+                return new HomeSceneList(); // 老服务端：界面照旧
+            }
+            if (!list.Enabled)
+            {
+                // 卡片没开：不给卡片，但周报、流程提示这两个开关是分开的
+                return new HomeSceneList { WeeklyReport = list.WeeklyReport, WorkflowHints = list.WorkflowHints };
             }
             list.Scenes.RemoveAll(s => !SceneId.IsMatch(s.Id) || string.IsNullOrWhiteSpace(s.Prompt));
             foreach (var s in list.Scenes.Where(s => s.ExpertId.Length > 0 && !ExpertId.IsMatch(s.ExpertId)))

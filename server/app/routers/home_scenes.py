@@ -78,7 +78,9 @@ class SceneAdminOut(BaseModel):
 
 
 class SettingsIn(BaseModel):
-    enabled: bool
+    enabled: bool | None = None
+    weekly_report: bool | None = None
+    workflow_hints: bool | None = None
 
 
 class ImportIn(BaseModel):
@@ -141,8 +143,10 @@ async def admin_settings(session: AsyncSession = Depends(get_session)):
 
 @admin_router.put("/settings")
 async def admin_set_settings(body: SettingsIn, session: AsyncSession = Depends(get_session), who: str = Depends(admin_name)):
-    out = await svc.set_settings(session, body.enabled)  # set_value 里已经推「配置变了」
-    log.info("首页场景卡片总开关：%s by %s", "开" if body.enabled else "关", who)
+    # set_value 里已经推「配置变了」
+    out = await svc.set_settings(session, body.enabled, weekly_report=body.weekly_report, workflow_hints=body.workflow_hints)
+    log.info("首页设置：卡片 %s、个人周报 %s、流程提示 %s by %s",
+             *("开" if out[k] else "关" for k in svc.FLAGS), who)
     return out
 
 
@@ -223,12 +227,13 @@ async def admin_import(body: ImportIn, session: AsyncSession = Depends(get_sessi
 @client_router.get("/scenes")
 async def client_scenes(device: Device = Depends(require_device), session: AsyncSession = Depends(get_session)):
     settings = await svc.get_settings(session)
+    flags = {"weekly_report": settings["weekly_report"], "workflow_hints": settings["workflow_hints"]}
     if not settings["enabled"]:
-        return {"enabled": False, "scenes": []}
+        return {"enabled": False, "scenes": [], **flags}
     scenes = await svc.visible_scenes(session, device)
     users = await svc.department_users(session, device, [s.id for s in scenes])
     experts = await svc.visible_expert_ids(session, device) if any(s.expert_id for s in scenes) else set()
-    return {"enabled": True, "scenes": [svc.client_view(s, users.get(s.id, 0), experts) for s in scenes]}
+    return {"enabled": True, "scenes": [svc.client_view(s, users.get(s.id, 0), experts) for s in scenes], **flags}
 
 
 @client_router.post("/scenes/{scene_id}/use", status_code=204)
