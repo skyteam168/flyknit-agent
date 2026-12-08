@@ -2767,6 +2767,10 @@ const mockMigrationHistory: Record<string, unknown>[] = []
           .filter((c) => !c.deletedAt && c.title.toLowerCase().includes(q))
           .map((c) => ({ id: c.id, title: c.title, mode: c.mode, workspace: c.workspace, expertId: c.expertId ?? null, updatedAt: c.updatedAt, snippet: '' }))
       }
+      case 'outcomes.status':
+        return { enabled: true, reasons: ['wrong', 'incomplete', 'misunderstood', 'slow', 'unsafe', 'other'] }
+      case 'outcomes.rate':
+        return null
       case 'readAloud.status':
         return { enabled: new URLSearchParams(location.search).has('tts'), languages: ['zh', 'en'] }
       case 'readAloud.synthesize': {

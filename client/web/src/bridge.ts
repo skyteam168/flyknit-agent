@@ -454,6 +454,11 @@ class Bridge {
     this.call<void>('chat.edit', { conversationId, messageId, text, newMessageId })
   feedback = (conversationId: string, id: string, value: number | null) =>
     this.call<void>('message.feedback', { conversationId, id, value })
+  /** 效果排行（docs/run-outcomes.md）：IT 开没开、点踩原因有哪些 */
+  outcomesStatus = () => this.call<{ enabled: boolean; reasons: string[] }>('outcomes.status')
+  /** 点踩时选的原因和一句话（👍 / 取消评价由 message.feedback 记） */
+  outcomesRate = (messageId: string, rating: number, reason: string, comment: string) =>
+    this.call<void>('outcomes.rate', { messageId, rating, reason, comment })
   stop = (conversationId: string) => this.call<void>('chat.stop', { conversationId })
   /** 运行中又发一句。返回 false：已经不在运行了，照常发送 */
   interject = (conversationId: string, text: string, mode: InterjectMode, messageId: string) =>

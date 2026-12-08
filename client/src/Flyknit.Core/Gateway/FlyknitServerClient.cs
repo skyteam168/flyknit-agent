@@ -304,7 +304,7 @@ public sealed class ChannelBindCode
 public sealed class FlyknitServerClient : IChatGateway, IEmbeddingGateway, Flyknit.Core.Mcp.IMcpRuntimeSource, Flyknit.Core.Experts.Delegation.ISubtaskRegistry,
     Flyknit.Core.Teams.ITeamService, Flyknit.Core.Notices.INoticeService, Flyknit.Core.Security.IHookClient, Flyknit.Core.Sharing.IShareServer,
     Flyknit.Core.Speech.ISpeechSynthesisService, Flyknit.Core.Meetings.IPhoneMeetingServer, Flyknit.Core.Home.IHomeSceneService,
-    Flyknit.Core.Brand.IBrandService
+    Flyknit.Core.Brand.IBrandService, Flyknit.Core.Outcomes.IRunOutcomeService
 {
     private HttpClient _http;
     private string? _token;
@@ -1154,6 +1154,34 @@ public sealed class FlyknitServerClient : IChatGateway, IEmbeddingGateway, Flykn
         {
             await EnsureOk(resp, ct); // 404 = 卡片下架了或总开关关了，不算错
         }
+    }
+
+    public async Task<Flyknit.Core.Outcomes.RunOutcomeSettings?> GetRunOutcomeSettingsAsync(CancellationToken ct)
+    {
+        using var req = Authorized(HttpMethod.Get, "api/v1/client/outcomes/settings");
+        using var resp = await SendAsync(req, ct);
+        if (resp.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return null; // 老服务端没有效果排行
+        }
+        await EnsureOk(resp, ct);
+        return await resp.Content.ReadFromJsonAsync<Flyknit.Core.Outcomes.RunOutcomeSettings>(cancellationToken: ct);
+    }
+
+    public async Task ReportRunOutcomeAsync(Flyknit.Core.Outcomes.RunOutcomeReport report, CancellationToken ct)
+    {
+        using var req = Authorized(HttpMethod.Post, "api/v1/client/outcomes");
+        req.Content = JsonContent.Create(report);
+        using var resp = await SendAsync(req, ct);
+        await EnsureOk(resp, ct);
+    }
+
+    public async Task RateRunOutcomeAsync(string messageId, int rating, string reason, string comment, CancellationToken ct)
+    {
+        using var req = Authorized(HttpMethod.Post, $"api/v1/client/outcomes/{Uri.EscapeDataString(messageId)}/rating");
+        req.Content = JsonContent.Create(new { rating, reason, comment });
+        using var resp = await SendAsync(req, ct);
+        await EnsureOk(resp, ct);
     }
 
     public async Task<Flyknit.Core.Brand.BrandKitList?> GetBrandKitsAsync(CancellationToken ct)

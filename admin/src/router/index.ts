@@ -1,6 +1,6 @@
 import { createRouter, createWebHashHistory, type RouteRecordRaw } from 'vue-router'
 import type { Component } from 'vue'
-import { Avatar, Bell, DataLine, Brush, House, Box, Grid, Lightning, ChatDotRound, Operation, Filter, ChatDotSquare, ChatLineSquare, Coin, Collection, Connection, Document, Iphone, Link, Lock, MagicStick, Microphone, Monitor, OfficeBuilding, Odometer, Promotion, Tickets, Upload, UserFilled } from '@element-plus/icons-vue'
+import { Avatar, Bell, DataLine, TrendCharts, Brush, House, Box, Grid, Lightning, ChatDotRound, Operation, Filter, ChatDotSquare, ChatLineSquare, Coin, Collection, Connection, Document, Iphone, Link, Lock, MagicStick, Microphone, Monitor, OfficeBuilding, Odometer, Promotion, Tickets, Upload, UserFilled } from '@element-plus/icons-vue'
 import { auth } from '@/store/auth'
 import AdminLayout from '@/layout/AdminLayout.vue'
 
@@ -32,6 +32,7 @@ export const menuRoutes: RouteRecordRaw[] = [
   { path: 'devices', name: 'devices', component: () => import('@/views/Devices.vue'), meta: { title: '设备列表', icon: Monitor, group: '运维' } },
   { path: 'departments', name: 'departments', component: () => import('@/views/Departments.vue'), meta: { title: '部门', icon: OfficeBuilding, group: '运维' } },
   { path: 'tool-rules', name: 'tool-rules', component: () => import('@/views/ToolRules.vue'), meta: { title: '工具规则', icon: Filter, group: '运维' } },
+  { path: 'outcomes', name: 'outcomes', component: () => import('@/views/Outcomes.vue'), meta: { title: '效果排行', icon: TrendCharts, group: '运维' } },
   { path: 'evals', name: 'evals', component: () => import('@/views/Evals.vue'), meta: { title: '回归评测', icon: Tickets, group: '运维' } },
   { path: 'observability', name: 'observability', component: () => import('@/views/Observability.vue'), meta: { title: '可观测性', icon: Monitor, group: '运维' } },
   { path: 'hooks', name: 'hooks', component: () => import('@/views/Hooks.vue'), meta: { title: '钩子', icon: Link, group: '运维' } },

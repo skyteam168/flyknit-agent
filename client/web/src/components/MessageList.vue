@@ -4,6 +4,8 @@ import { useI18n } from 'vue-i18n'
 import { Activity, Archive, ArrowDown, Brain, Info, Check, ChevronRight, ChevronUp, Clock, FilePen, GitBranch, ListChecks, Copy, Cpu, FileText, ImageIcon, Loader2, OctagonAlert, Pencil, RefreshCw, RotateCcw, Share2, Square, ThumbsDown, ThumbsUp, Volume2 } from '@lucide/vue'
 import { share, startShare } from '../features/share/store'
 import { readAloud, readAloudSupported, toggleReading } from '../features/readaloud/store'
+import { afterThumbsDown, outcomes } from '../features/outcomes/store'
+import OutcomeReasons from '../features/outcomes/OutcomeReasons.vue'
 import { renderMarkdown, stripToolMarkup } from '../markdown'
 import { useRichBlocks } from '../render/useRichBlocks'
 import { changesForAnswer, current, currentState, editAndResend, forkConversation, mcpToolLabel, openChanges, openAttachment, openConversation, openTrace, regenerate, setFeedback, state } from '../store'
@@ -388,6 +390,12 @@ watch(
   },
 )
 
+/** 👎：照常记评价；IT 打开了效果排行时再问一句哪里不好（features/outcomes） */
+async function onThumbsDown(m: UiMessage) {
+  await setFeedback(m, -1)
+  void afterThumbsDown(m.id, m.feedback === -1)
+}
+
 async function copy(m: UiMessage | { id: string; content: string }) {
   await navigator.clipboard.writeText(stripToolMarkup(m.content))
   copiedId.value = m.id
@@ -601,7 +609,7 @@ const isImage = (mime: string) => mime.startsWith('image/')
               :class="{ on: m.feedback === -1 }"
               :title="t('ui.feedback.down')"
               :aria-pressed="m.feedback === -1"
-              @click.stop="setFeedback(m, -1)"
+              @click.stop="onThumbsDown(m)"
             >
               <ThumbsDown :size="15" />
             </button>
@@ -656,6 +664,8 @@ const isImage = (mime: string) => mime.startsWith('image/')
               </span>
             </template>
           </div>
+          <!-- 效果排行（features/outcomes）：点 👎 后问一句哪里不好；IT 没打开时不出现 -->
+          <OutcomeReasons v-if="outcomes.askingFor === m.id" :message-id="m.id" />
         </div>
         <div v-if="compactedAfter(m, start + j)" class="compacted" role="separator">
           <Archive :size="13" />
