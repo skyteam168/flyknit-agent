@@ -61,7 +61,7 @@ class IndustryImportIn(BaseModel):
 
 @router.get("/industry")
 async def industry_overview(session: AsyncSession = Depends(get_session)):
-    """随服务端发布的行业套件（电商 / 外贸 / 设计）：有哪些技能、导入过没有。"""
+    """随服务端发布的行业套件（通用办公、电商、外贸、设计、编程、数据、人事、财务、法务、项目质量、生产、培训、内容）：有哪些技能、导入过没有。"""
     return await industry_suite_service.overview(session)
 
 

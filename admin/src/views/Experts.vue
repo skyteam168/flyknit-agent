@@ -2,13 +2,14 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { UploadRequestOptions } from 'element-plus'
-import { Clock, Delete, Edit, MagicStick, Plus, Promotion, Refresh, Search, SwitchButton } from '@element-plus/icons-vue'
+import { Clock, Delete, Download, Edit, MagicStick, Plus, Promotion, Refresh, Search, SwitchButton } from '@element-plus/icons-vue'
 import { api } from '@/api'
 import type { Expert, ExpertFields, ExpertOptions, ExpertVersion, ItemScope, Subtask, SubtaskStatus } from '@/api/types'
 import { auth } from '@/store/auth'
 import { dateTime, num } from '@/utils/format'
 import { toSquareDataUrl } from '@/utils/image'
 import ScopeTag from '@/components/ScopeTag.vue'
+import LibraryDialog from './experts/LibraryDialog.vue'
 
 /**
  * 专家：在这里建好、发布，员工端「专家」里就能看到，点一下呼叫。
@@ -18,6 +19,8 @@ const experts = ref<Expert[]>([])
 const options = ref<ExpertOptions>({ tools: [], skills: [], mcp: [], models: [] })
 const loading = ref(false)
 const keyword = ref('')
+/** 导入内置专家库（docs/expert-library.md） */
+const libraryOpen = ref(false)
 
 const KIND = 'expert' as const
 // 使用范围（哪些部门 / 电脑能用），和列表一起拉
@@ -363,6 +366,7 @@ const readOnlyBlocked = computed(() => (form.read_only ? WRITE_TOOLS.map(toolLab
 
 <template>
   <div class="page">
+    <LibraryDialog v-model="libraryOpen" @imported="load" />
     <div class="page-head">
       <div>
         <h1>专家</h1>
@@ -374,6 +378,7 @@ const readOnlyBlocked = computed(() => (form.read_only ? WRITE_TOOLS.map(toolLab
       <div class="toolbar">
         <el-input v-model="keyword" :prefix-icon="Search" placeholder="搜索专家" clearable style="width: 200px" />
         <el-button :icon="Refresh" :loading="loading" @click="load" />
+        <el-button :icon="Download" @click="libraryOpen = true">导入专家库</el-button>
         <el-button :icon="MagicStick" @click="draftOpen = true">AI 帮我创建</el-button>
         <el-button type="primary" :icon="Plus" @click="openNew">新建专家</el-button>
       </div>
@@ -395,7 +400,7 @@ const readOnlyBlocked = computed(() => (form.read_only ? WRITE_TOOLS.map(toolLab
       <div class="panel-title">
         <h3>全部专家 <small>共 {{ experts.length }} 个，其中 {{ liveCount }} 个已发布</small></h3>
       </div>
-      <el-empty v-if="!loading && experts.length === 0" description="还没有专家。点「AI 帮我创建」，用一句话说想要什么专家就行。" />
+      <el-empty v-if="!loading && experts.length === 0" description="还没有专家。可以点「导入专家库」挑现成的，或者点「AI 帮我创建」用一句话说想要什么专家。" />
       <div v-loading="loading" class="grid">
         <div v-for="e in filtered" :key="e.id" class="card" :class="{ off: e.status === 'offline' }">
           <div class="top">

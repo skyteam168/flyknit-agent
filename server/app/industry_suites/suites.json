@@ -6,8 +6,20 @@
       "description": "标题卖点、详情页、多平台尺寸主图、评价分析、竞品对比、直播脚本、客服话术",
       "theme": "amber",
       "icon": "package",
-      "skills": ["ecom-listing", "ecom-detail-page", "image-processing", "ecom-review-analysis", "ecom-competitor", "ecom-live-script", "ecom-service-replies"],
-      "scenes": ["listing-title", "detail-page", "review-analysis"]
+      "skills": [
+        "ecom-listing",
+        "ecom-detail-page",
+        "image-processing",
+        "ecom-review-analysis",
+        "ecom-competitor",
+        "ecom-live-script",
+        "ecom-service-replies"
+      ],
+      "scenes": [
+        "listing-title",
+        "detail-page",
+        "review-analysis"
+      ]
     },
     {
       "id": "foreign-trade",
@@ -15,8 +27,19 @@
       "description": "多语种开发信、询盘分析回复、报价单与 PI/CI/PL、客户背调、按时区跟进、展会名片整理",
       "theme": "sky",
       "icon": "truck",
-      "skills": ["trade-cold-email", "trade-inquiry", "trade-documents", "trade-customer-research", "trade-follow-up", "trade-business-cards"],
-      "scenes": ["cold-email", "inquiry-reply", "proforma"]
+      "skills": [
+        "trade-cold-email",
+        "trade-inquiry",
+        "trade-documents",
+        "trade-customer-research",
+        "trade-follow-up",
+        "trade-business-cards"
+      ],
+      "scenes": [
+        "cold-email",
+        "inquiry-reply",
+        "proforma"
+      ]
     },
     {
       "id": "design",
@@ -24,8 +47,18 @@
       "description": "海报 Banner、一图多尺寸、按品牌规范出图、AI 改图换背景、线框图",
       "theme": "violet",
       "icon": "palette",
-      "skills": ["design-poster", "image-processing", "design-brand-check", "design-image-edit", "design-wireframe"],
-      "scenes": ["event-poster", "multi-size", "swap-background"]
+      "skills": [
+        "design-poster",
+        "image-processing",
+        "design-brand-check",
+        "design-image-edit",
+        "design-wireframe"
+      ],
+      "scenes": [
+        "event-poster",
+        "multi-size",
+        "swap-background"
+      ]
     },
     {
       "id": "office",
@@ -33,8 +66,151 @@
       "description": "周报总结、表格汇总报表、汇报 PPT、会议纪要、通知制度、表格整理、工作邮件、校对润色、SOP、计划排期，直接出 Word / Excel / PPT",
       "theme": "indigo",
       "icon": "briefcase",
-      "skills": ["office-weekly-report", "office-excel-report", "office-ppt-deck", "office-meeting-notes", "office-notice", "office-data-cleanup", "office-email", "office-proofread", "office-sop", "office-schedule"],
-      "scenes": ["weekly-report", "excel-insight", "outline-to-ppt", "meeting-minutes", "official-notice"]
+      "skills": [
+        "office-weekly-report",
+        "office-excel-report",
+        "office-ppt-deck",
+        "office-meeting-notes",
+        "office-notice",
+        "office-data-cleanup",
+        "office-email",
+        "office-proofread",
+        "office-sop",
+        "office-schedule"
+      ],
+      "scenes": [
+        "weekly-report",
+        "excel-insight",
+        "outline-to-ppt",
+        "meeting-minutes",
+        "official-notice"
+      ]
+    },
+    {
+      "id": "dev",
+      "name": "编程开发",
+      "description": "代码审查、排查修 bug、写和优化 SQL、办公自动化脚本（批量处理文件 / 合并 Excel）、技术文档",
+      "theme": "slate",
+      "icon": "code",
+      "skills": [
+        "dev-code-review",
+        "dev-bug-fix",
+        "dev-sql-query",
+        "dev-office-automation",
+        "dev-tech-doc"
+      ]
+    },
+    {
+      "id": "data",
+      "name": "数据分析",
+      "description": "数据探索、看板图表、异常波动、预测测算，配合表格整理和汇总报表直接出 Excel",
+      "theme": "teal",
+      "icon": "chart",
+      "skills": [
+        "data-explore",
+        "data-dashboard",
+        "data-anomaly",
+        "data-forecast",
+        "office-excel-report",
+        "office-data-cleanup"
+      ]
+    },
+    {
+      "id": "hr-admin",
+      "name": "人事行政",
+      "description": "招聘 JD、面试题和评分表、新员工入职、绩效考核，通知和制度",
+      "theme": "rose",
+      "icon": "users",
+      "skills": [
+        "hr-job-post",
+        "hr-interview",
+        "hr-onboarding",
+        "hr-performance",
+        "office-notice"
+      ]
+    },
+    {
+      "id": "finance",
+      "name": "财务会计",
+      "description": "报销审核、对账、预算编制和执行分析、成本和毛利分析",
+      "theme": "emerald",
+      "icon": "briefcase",
+      "skills": [
+        "fin-expense-audit",
+        "fin-reconcile",
+        "fin-budget",
+        "fin-cost-analysis",
+        "office-excel-report"
+      ]
+    },
+    {
+      "id": "legal",
+      "name": "法务合规",
+      "description": "合同审查、合同起草、合规检查、个人信息和数据脱敏（AI 辅助意见，重大事项请法务确认）",
+      "theme": "slate",
+      "icon": "shield",
+      "skills": [
+        "legal-contract-review",
+        "legal-contract-draft",
+        "legal-compliance-check",
+        "legal-privacy-check"
+      ]
+    },
+    {
+      "id": "project-quality",
+      "name": "项目质量",
+      "description": "项目计划和甘特表、项目周报、8D 报告、FMEA、检验标准和检查表",
+      "theme": "indigo",
+      "icon": "search",
+      "skills": [
+        "pm-project-plan",
+        "pm-status-report",
+        "qa-8d-report",
+        "qa-fmea",
+        "qa-inspection-sheet"
+      ]
+    },
+    {
+      "id": "manufacturing",
+      "name": "生产制造",
+      "description": "生产日报、精益改善和 A3、安全巡检和隐患整改、设备点检保养、作业指导书",
+      "theme": "emerald",
+      "icon": "factory",
+      "skills": [
+        "mfg-daily-report",
+        "mfg-kaizen",
+        "mfg-safety-check",
+        "mfg-maintenance-plan",
+        "office-sop"
+      ]
+    },
+    {
+      "id": "education",
+      "name": "教育培训",
+      "description": "课程设计和课件、出题考试、个人学习计划、通俗讲解和答疑",
+      "theme": "amber",
+      "icon": "book",
+      "skills": [
+        "edu-course-design",
+        "edu-quiz",
+        "edu-learning-plan",
+        "edu-explain",
+        "office-ppt-deck"
+      ]
+    },
+    {
+      "id": "content",
+      "name": "内容创作",
+      "description": "公众号文章、短视频脚本、社交媒体文案、新闻稿和对外通告，写完校对润色",
+      "theme": "violet",
+      "icon": "pen",
+      "skills": [
+        "content-article",
+        "content-short-video",
+        "content-social-post",
+        "content-press-release",
+        "office-proofread"
+      ]
     }
   ]
 }

@@ -7,7 +7,10 @@
 import logging
 from datetime import datetime, timezone
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -27,7 +30,7 @@ from ..schemas import (
     ExpertPublishIn,
     ExpertVersionOut,
 )
-from ..services import config_events, expert_registry, item_scope, plugin_scope, security_settings, settings_store
+from ..services import config_events, expert_library_service, expert_registry, item_scope, plugin_scope, security_settings, settings_store
 
 log = logging.getLogger("flyknit.experts")
 admin_router = APIRouter(prefix="/api/v1/admin/experts", tags=["experts"], dependencies=[Depends(require_admin)])
@@ -51,6 +54,35 @@ async def _get(session: AsyncSession, expert_id: str) -> Expert:
 
 
 # ---------- 管理端 ----------
+class LibraryImportIn(BaseModel):
+    experts: list[str] = Field(default_factory=list, max_length=200)
+    #: 专家团（会顺带导入用到的专家）
+    teams: list[str] = Field(default_factory=list, max_length=100)
+    #: publish 建好并发布；draft 只建草稿（草稿专家组不成团）
+    mode: Literal["publish", "draft"] = "publish"
+    scope_departments: list[str] = Field(default_factory=list, max_length=200)
+
+
+@admin_router.get("/library")
+async def library_overview(session: AsyncSession = Depends(get_session)):
+    """随服务端发布的内置专家库：有哪些专家和专家团、公司里有没有（docs/expert-library.md）。"""
+    return await expert_library_service.overview(session)
+
+
+@admin_router.post("/library/import")
+async def library_import(body: LibraryImportIn, who: str = Depends(admin_name), session: AsyncSession = Depends(get_session)):
+    """IT 点「导入」才建：已有的专家和同名团队都不覆盖；新建的只给选中的部门（空 = 全公司）。"""
+    if not body.experts and not body.teams:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "至少选一位专家或一个专家团")
+    try:
+        result = await expert_library_service.import_library(
+            session, body.experts, body.teams, body.mode, [d.strip() for d in body.scope_departments if d.strip()], who)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    log.info("%s 从专家库导入了专家 %s、专家团 %s", who, result["created_experts"], result["created_teams"])
+    return result
+
+
 @admin_router.get("", response_model=list[ExpertOut])
 async def list_experts(session: AsyncSession = Depends(get_session)):
     rows = await session.scalars(select(Expert).order_by(Expert.sort_order, Expert.created_at))

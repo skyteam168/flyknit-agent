@@ -81,6 +81,7 @@ export default defineConfig({
             { text: '安全中心', link: '/admin/security-center' },
             { text: '首页场景', link: '/admin/home-scenes' },
             { text: '行业套件', link: '/admin/industry-suites' },
+            { text: '专家库', link: '/admin/expert-library' },
             { text: '品牌素材', link: '/admin/brand-kits' },
             { text: '无人值守任务', link: '/admin/unattended' },
             { text: '回归评测', link: '/admin/evals' },
