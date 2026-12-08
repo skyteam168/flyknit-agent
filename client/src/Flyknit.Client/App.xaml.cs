@@ -210,6 +210,13 @@ public partial class App : Application
         _settings = AppSettings.Load();
         NativeStrings.Language = _settings.ResolveUiLanguage();
 
+        // 加密钥匙没了、库读不了：员工同意后把旧数据挪开再用空库启动；不同意就退出
+        if (!RecoverUnreadableData())
+        {
+            Shutdown();
+            return;
+        }
+
         if (_settings.IsRegistered && Flyknit.Core.Setup.Provisioning.ServerReplaced(AppContext.BaseDirectory, AppPaths.Root, _settings.ServerUrl))
         {
             Log.Info($"安装程序换了服务器地址（原来 {_settings.ServerUrl}），按新的重新登录");
@@ -228,6 +235,10 @@ public partial class App : Application
         }
 
         _host = new AgentHost(_settings);
+        if (_movedAside is { } movedAside)
+        {
+            _host.RecordUnreadableDataMoved(movedAside);
+        }
         _host.ReregistrationRequired += OnReregistrationRequired;
         _host.ExitRequested += () => Dispatcher.BeginInvoke(() => ExitApp(applyUpdate: false));
         _host.LogoutRequested += () => Dispatcher.BeginInvoke(() =>
@@ -1283,13 +1294,60 @@ public partial class App : Application
             DataProtection.ProtectExisting(dataDir);
             DataProtection.ProtectExisting(AppPaths.Memory);
             DataProtection.ProtectExisting(AppPaths.Library);
-            DataProtection.ProtectExisting(AppPaths.Root, "settings.json", "approval-rules.json");
+            // settings.json 不加 EFS：每次保存都是先写临时文件再换过去，换来的是新文件，下次启动又得加密一遍；
+            // 里面要保护的设备令牌、代理密码本来就单独用 DPAPI 包着。钥匙一旦没了，它也不会跟着读不了、把登录弄丢。
+            DataProtection.ProtectExisting(AppPaths.Root, "approval-rules.json");
         }
         catch (Exception ex)
         {
             // 这一步失败绝不能挡住启动
             Log.Warn($"本地数据加密未生效：{ex.Message}");
         }
+    }
+
+    private IReadOnlyList<(string From, string To)>? _movedAside;
+
+    /// <summary>
+    /// 本机记录是 EFS 加密的，这个 Windows 账号的钥匙变了（本地账号被管理员重置密码最常见）时，
+    /// history.db 读不了，以前只会一直「启动失败」。只认「加密 + 拒绝访问」这一种（见 UnreadableData），
+    /// 问过员工再把 data / memory / library 改名挪开（不删），重新标记加密后用空库启动；启动后记审计。
+    /// 返回 false = 员工选了先不打开。
+    /// </summary>
+    private bool RecoverUnreadableData()
+    {
+        if (!Flyknit.Core.Storage.UnreadableData.IsLockedOut(AppPaths.Database, DataProtection.IsEncrypted))
+        {
+            return true;
+        }
+        Log.Warn($"本机记录读不了（加密钥匙变了）：{AppPaths.Database}");
+        var answer = System.Windows.MessageBox.Show(NativeStrings.T("data.unreadable"), "FlyknitBuddy",
+            MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+        if (answer != MessageBoxResult.Yes)
+        {
+            Log.Info("员工选择先不打开，等 IT 处理");
+            return false;
+        }
+        try
+        {
+            var dirs = new[] { Path.GetDirectoryName(AppPaths.Database)!, AppPaths.Memory, AppPaths.Library };
+            var moved = Flyknit.Core.Storage.UnreadableData.MoveAside(dirs, DateTime.Now,
+                (dir, ex) => Log.Warn($"挪开 {dir} 失败，留在原处", ex));
+            foreach (var (from, to) in moved)
+            {
+                Log.Info($"读不了的记录已挪开：{from} → {to}");
+            }
+            _movedAside = moved;
+            // 新目录用现在的钥匙重新标记加密
+            ProtectDataAtRest();
+            System.Windows.MessageBox.Show(string.Format(NativeStrings.T("data.unreadable.moved"), moved.Count > 0 ? moved[0].To : ""),
+                "FlyknitBuddy", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            // 库所在目录挪不动：照旧往下走，打开库时报启动失败
+            Log.Error("挪开读不了的记录失败", ex);
+        }
+        return true;
     }
 
     // ---------- 单实例激活 ----------

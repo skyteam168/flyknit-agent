@@ -1030,4 +1030,16 @@ v0.4 给 `audit_logs` 加 `scene` 时踩过这个坑，老库升级上来后审�
    └─ <name>\         用户自己安装的
 ```
 
+### 本机加密与钥匙丢失
+
+`data\`、`memory\`、`library\` 启动时标记为 Windows EFS 加密（`Flyknit.Client/Services/DataProtection.cs`），只有当前 Windows 账号解得开；
+`settings.json` 不加 EFS（每次保存都换成新文件，里面的令牌本来就用 DPAPI 单独包着）。
+
+员工自己改密码、域策略定期换密码都不影响；**本地账号被管理员重置密码**、钥匙文件被清理软件删掉、用户配置重建时，
+这个账号会换一把新钥匙，旧的 `history.db` 读不了（SQLite 报 14 `unable to open database file`）。
+启动时 `Core/Storage/UnreadableData` 认出这种情况（库文件带加密属性 + 当前账号打开被拒绝；被占用、没加密的没权限都不算），
+问员工后把三个目录改名成 `原名.unreadable-时间`（不删，钥匙找回后先挪开新建的、再改回原名就能用），用空库启动，
+并上报审计（`tool_name = data_protection`，`status = unreadable_moved`，摘要只有目录名）。员工选「否」就退出等 IT。
+有域的话建议 IT 在组策略里配「加密文件恢复代理」，钥匙丢了也能解开。
+
 默认工作区是 `我的文档\Flyknit`（不是上面的数据目录），用户可以另外添加。
