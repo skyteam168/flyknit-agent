@@ -379,7 +379,9 @@ public sealed class OfficeDocumentTests : IDisposable
         var feature = new OfficeDocumentsRunExtension();
         var agent = await feature.PrepareAsync(Scope(ConversationMode.Agent), CancellationToken.None);
         Assert.NotNull(agent);
-        Assert.Equal("create_document", Assert.Single(agent!.Tools).Name);
+        Assert.Equal(new[] { "create_document", "read_document", "edit_document" }, agent!.Tools.Select(t => t.Name));
+        Assert.Null(ToolRegistry.CreateDefault().Get("edit_document"));
+        Assert.Contains("edit_document", agent.SystemPrompt);
         Assert.Contains("create_document", agent.SystemPrompt);
         Assert.Null(agent.AllowTool);       // 只加工具，不放宽、不收紧别的
         Assert.Null(agent.CapPermission);

@@ -397,9 +397,9 @@ public sealed class AcpServer
 
     public static string ToolKind(string name) => name switch
     {
-        "read_file" or "list_dir" or "load_skill" => "read",
+        "read_file" or "list_dir" or "load_skill" or "read_document" => "read",
         "search_files" or "grep" or "search_skills" => "search",
-        "write_file" or "edit_file" or "multi_edit" or "create_document" => "edit",
+        "write_file" or "edit_file" or "multi_edit" or "create_document" or "edit_document" => "edit",
         "delete_path" => "delete",
         "update_plan" => "think",
         _ when name == "run_shell" || name.StartsWith("git_", StringComparison.Ordinal) => "execute",
