@@ -1,5 +1,5 @@
 """
-行业套件（docs/skill-market.md「行业套件」）：随服务端发布的电商 / 外贸 / 设计 / 通用办公四套技能 + 套件模板（通用办公不带专家）。
+行业套件（docs/skill-market.md「行业套件」）：随服务端发布的十三套技能 + 套件模板（电商 / 外贸 / 设计带行业专家，其余不带；通用专家和专家团在 expert_library_service）。
 
 - **不自动导入**：启动时不碰（和内置技能不同），IT 在后台「技能套件 → 导入行业套件」点了才导入，保持向后兼容。
 - 导入 = 把套件用到的技能放进公司技能库（来源「行业套件」）+ 建套件（可选只给某些部门）。
@@ -50,10 +50,10 @@ def expert_templates() -> dict[str, dict[str, Any]]:
     return {e["suite"]: e for e in data["experts"]}
 
 
-def _expert_fields(t: dict[str, Any], library: set[str]) -> ExpertFields:
+def _expert_fields(t: dict[str, Any], library: set[str], origin: str = ORIGIN) -> ExpertFields:
     body = {k: v for k, v in t.items() if k not in ("id", "suite")}
     body["preferred_skills"] = [n for n in t.get("preferred_skills", []) if n in library]
-    body["author"] = ORIGIN
+    body["author"] = origin
     return ExpertFields.model_validate(body)
 
 
@@ -177,19 +177,19 @@ async def _create_scenes(session: AsyncSession, t: dict[str, Any], departments: 
 
 
 async def _create_expert(session: AsyncSession, t: dict[str, Any], library: set[str], departments: list[str],
-                         publish: bool, who: str) -> bool:
+                         publish: bool, who: str, origin: str = ORIGIN, note: str = "导入行业套件") -> bool:
     """建一位行业专家。已有同编号的不动（IT 可能改过），返回 False。和后台「新建 → 发布」走同一套字段和快照。"""
     if await session.get(Expert, t["id"]) is not None:
         return False
     e = Expert(id=t["id"], status="draft", version=0, published={}, updated_by=who,
                scope_departments=list(departments), scope_devices=[])
-    expert_registry.apply(e, _expert_fields(t, library))
+    expert_registry.apply(e, _expert_fields(t, library, origin))
     session.add(e)
     await session.flush()  # 先有专家这一行，再写版本（外键）
     if publish:
         snap = expert_registry.snapshot(e)
         now = datetime.now(timezone.utc)
         e.version, e.published, e.published_at, e.published_by, e.status = 1, snap, now, who, "published"
-        session.add(ExpertVersion(expert_id=e.id, version=1, snapshot=snap, note="导入行业套件", published_by=who, published_at=now))
+        session.add(ExpertVersion(expert_id=e.id, version=1, snapshot=snap, note=note, published_by=who, published_at=now))
         await session.flush()
     return True

@@ -183,7 +183,7 @@ const missing = (s: Suite) => s.skills.filter((n) => !skillNames.value.includes(
         <el-button type="primary" :icon="Plus" @click="open()">新建套件</el-button>
       </span>
     </div>
-    <p v-if="!loading && !suites.length" class="empty">还没有套件。可以先「导入行业套件」（电商运营、外贸业务、设计美工、通用办公），也可以自己建。比如「质检员」= 质检日报 + Excel 统计 + 图片处理，「跟单员」= 订单跟进 + 邮件 + 翻译。</p>
+    <p v-if="!loading && !suites.length" class="empty">还没有套件。可以先「导入行业套件」（通用办公、电商、外贸、设计、编程、数据、人事、财务、法务、项目质量、生产、培训、内容），也可以自己建。比如「质检员」= 质检日报 + Excel 统计 + 图片处理，「跟单员」= 订单跟进 + 邮件 + 翻译。</p>
     <div class="grid" v-loading="loading">
       <div v-for="s in suites" :key="s.id" class="suite" :class="{ off: !s.enabled }">
         <div class="cover" :style="{ background: THEME_COLORS[s.theme]?.[0], color: THEME_COLORS[s.theme]?.[1] }">
@@ -206,8 +206,8 @@ const missing = (s: Suite) => s.skills.filter((n) => !skillNames.value.includes(
     </div>
 
     <el-dialog :model-value="!!industry" title="导入行业套件" width="760px" top="5vh" class="industry-dialog" @close="industry = null">
-      <p class="hint-block">随服务端发布的电商、外贸、设计、通用办公四套现成能力：技能、套件、行业专家和首页卡片。点「导入」才会放进来，已有的都不覆盖；导入后可以像自己建的一样编辑、停用、删除。</p>
-      <el-alert v-if="allDone" type="success" :closable="false" show-icon class="mb" title="这几套都已经导入过了。要调整到「全部技能」「专家」「首页场景」里改；删掉某样后再打开这里，可以只补回删掉的。" />
+      <p class="hint-block">随服务端发布的现成能力：通用办公、电商、外贸、设计、编程开发、数据分析、人事行政、财务、法务合规、项目质量、生产制造、教育培训、内容创作，包括技能、套件，部分行业还带行业专家和首页卡片（更多通用专家和专家团在「专家 → 导入专家库」）。点「导入」才会放进来，已有的都不覆盖；导入后可以像自己建的一样编辑、停用、删除。</p>
+      <el-alert v-if="allDone" type="success" :closable="false" show-icon class="mb" title="这些套件都已经导入过了。要调整到「全部技能」「专家」「首页场景」里改；删掉某样后再打开这里，可以只补回删掉的。" />
       <div class="industry">
         <div v-for="t in industry ?? []" :key="t.id" class="industry-item" :class="{ on: pick.includes(t.id), done: done(t) }"
              role="checkbox" :aria-checked="pick.includes(t.id)" :aria-disabled="done(t)" :tabindex="done(t) ? -1 : 0"
