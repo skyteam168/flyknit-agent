@@ -250,7 +250,8 @@ public sealed class OfficeEditTests : IDisposable
         Assert.Equal(before, File.ReadAllBytes(P("quote.docx")));
         Assert.Contains("交货期：60 天", await Read(P("out/quote-越南A厂.docx")));
         Assert.Equal(FileChange.Created, Assert.Single(_changes).Kind);
-        Assert.Contains(P("out/quote-越南A厂.docx"), r.Outputs!);
+        // 工具输出的是规范化后的完整路径（Windows 上是反斜杠）
+        Assert.Contains(Path.GetFullPath(P("out/quote-越南A厂.docx")), r.Outputs!);
 
         r = await Edit(P("quote.docx"), new object[] { new { op = "replace", find = "30", replace = "60" } }, saveAs: P("x.xlsx"));
         Assert.False(r.Ok);
