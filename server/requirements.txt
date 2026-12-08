@@ -10,3 +10,6 @@ pydantic>=2.7
 pydantic-settings>=2.3
 cryptography>=42
 python-multipart>=0.0.9
+# 业务数据库连接器（services/data_source_service.py）：MySQL / SQL Server 驱动，纯 Python，不用编译
+PyMySQL>=1.1
+python-tds>=1.15

@@ -83,6 +83,7 @@ export default defineConfig({
             { text: '行业套件', link: '/admin/industry-suites' },
             { text: '专家库', link: '/admin/expert-library' },
             { text: '品牌素材', link: '/admin/brand-kits' },
+            { text: '业务数据库', link: '/admin/data-sources' },
             { text: '无人值守任务', link: '/admin/unattended' },
             { text: '回归评测', link: '/admin/evals' },
             { text: '钩子', link: '/admin/hooks' },

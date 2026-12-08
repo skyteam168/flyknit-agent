@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..crypto import decrypt, encrypt, mask
 from ..db import get_session
 from ..deps import require_admin, require_device
-from ..models import Device, McpVendor
+from ..models import DataSource, Device, McpVendor
 from ..schemas import (
     McpClientVendorOut,
     McpDraftOut,
@@ -26,7 +26,7 @@ from ..schemas import (
     McpVendorOut,
     McpVendorPatch,
 )
-from ..services import config_events, item_scope, mcp_catalog, mcp_link, plugin_scope
+from ..services import config_events, data_source_service, item_scope, mcp_catalog, mcp_link, plugin_scope
 
 log = logging.getLogger("flyknit.mcp")
 
@@ -149,6 +149,8 @@ async def create_vendor(data: McpVendorIn, session: AsyncSession = Depends(get_s
     _check(data)
     if await session.get(McpVendor, data.id) is not None:
         raise HTTPException(status.HTTP_409_CONFLICT, f"标识 {data.id} 已经被占用了，换一个")
+    if data.id.startswith(data_source_service.VENDOR_PREFIX) and await session.get(DataSource, data.id[len(data_source_service.VENDOR_PREFIX):]):
+        raise HTTPException(status.HTTP_409_CONFLICT, f"标识 {data.id} 已经被业务数据库连接器占用了，换一个")
     v = McpVendor(id=data.id, preset_enc="")
     _apply(v, data)
     session.add(v)
@@ -251,11 +253,14 @@ async def test_vendor(vendor_id: str, data: McpTestIn, request: Request, session
 
 # ---------- 员工端 ----------
 @client_router.get("/vendors", response_model=list[McpClientVendorOut])
-async def client_vendors(device: Device = Depends(require_device), session: AsyncSession = Depends(get_session)):
+async def client_vendors(request: Request, device: Device = Depends(require_device), session: AsyncSession = Depends(get_session)):
     """上架的连接器。员工端据此画卡片；不在这个列表里的连接（被下架或删掉）员工端会自己断开。"""
     rows = await session.scalars(
         select(McpVendor).where(McpVendor.enabled.is_(True)).order_by(McpVendor.sort_order, McpVendor.name)
     )
     # 按使用范围（部门 / 电脑）和插件的下发范围过滤。管理员预填的公共账号只在这里下发，范围外的电脑拿不到
     visible = await plugin_scope.visible_ids(session, device)
-    return [_client_out(v) for v in rows.all() if item_scope.visible(v, device, visible)]
+    out = [_client_out(v) for v in rows.all() if item_scope.visible(v, device, visible)]
+    # 业务数据库连接器（docs/data-sources.md）：总开关开着时按范围加进来；查询在服务端执行，数据库密码不下发
+    out += [McpClientVendorOut(**v) for v in await data_source_service.client_vendors(session, device, str(request.base_url))]
+    return out
