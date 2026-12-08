@@ -10,7 +10,7 @@ category: data
 
 ## 读数据
 
-- .csv 可以直接 read_file；.xlsx / .xls 用命令读（电脑上有 Python 就用 pandas / openpyxl，没有就用 PowerShell 读 Excel 或先另存为 CSV）。只读，不要改员工的原文件。
+- .csv 可以直接 read_file；.xlsx 用 `read_document`（按表、按范围读，公式和结果都能看到，不需要 Python）；几万行以上的大表再用命令（有 Python 用 pandas）。旧的 .xls 请员工另存为 .xlsx 或 CSV。只读，不要改员工的原文件。
 - 先报告看到了什么：几张表、多少行、有哪些列、日期范围；表头不在第一行、合并单元格、单位不统一（万元 / 元）这些先说出来。
 - 不清楚的口径先问：按什么分组、看哪个指标、比较哪两个时间段、要不要剔除退货 / 作废单。
 

@@ -168,7 +168,7 @@ internal static class XlsxPreview
         return rows;
     }
 
-    private static string CellText(XElement c, IReadOnlyList<string> shared, NumberFormats formats)
+    internal static string CellText(XElement c, IReadOnlyList<string> shared, NumberFormats formats)
     {
         var type = (string?)c.Attribute("t");
         if (type == "inlineStr")
@@ -202,7 +202,7 @@ internal static class XlsxPreview
     private static string Plain(XElement? si) =>
         si is null ? "" : string.Concat(si.Descendants(S + "t").Where(t => t.Parent?.Name != S + "rPh").Select(t => t.Value));
 
-    private static List<string> SharedStrings(OoxmlPackage pkg, string workbookPart)
+    internal static List<string> SharedStrings(OoxmlPackage pkg, string workbookPart)
     {
         var part = pkg.TargetOfType(workbookPart, "sharedStrings") ?? "xl/sharedStrings.xml";
         var xml = pkg.Xml(part)?.Root;
@@ -243,6 +243,22 @@ internal static class XlsxPreview
                 .ToList();
             return new NumberFormats(xf, custom, date1904);
         }
+
+        /// <summary>这个样式是不是日期 / 时间格式（edit_document 往日期格子里写「2026-12-01」时转成日期序号）。</summary>
+        public bool IsDate(int style)
+        {
+            var id = style >= 0 && style < _xfFormat.Count ? _xfFormat[style] : 0;
+            var code = _custom.TryGetValue(id, out var c) ? c : BuiltIn(id);
+            if (code.Length == 0 || code.Equals("General", StringComparison.OrdinalIgnoreCase) || code == "@")
+            {
+                return false;
+            }
+            var bare = Bare(FirstSection(code));
+            return bare.IndexOfAny(new[] { 'y', 'd', 'Y', 'D' }) >= 0 || (id is >= 14 and <= 22) || (id is >= 27 and <= 36) || (id is >= 45 and <= 47) || (id is >= 50 and <= 58);
+        }
+
+        /// <summary>日期 → Excel 的日期序号（按工作簿是 1900 还是 1904 起算）。</summary>
+        public double ToSerial(DateTime date) => (date - (_date1904 ? new DateTime(1904, 1, 1) : new DateTime(1899, 12, 30))).TotalDays;
 
         public string Format(string raw, int style)
         {

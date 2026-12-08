@@ -39,7 +39,7 @@ MAX_ZIP_BYTES = skill_library.MAX_TOTAL_BYTES
 VALID_ID = re.compile(r"^[a-z][a-z0-9_-]{1,39}$")
 MANIFESTS = (".claude-plugin/plugin.json", ".flyknit-plugin/plugin.json", "plugin.json")
 #: Claude Code 的工具名里算「会改东西」的；白名单里一个都没有就是只读专家
-WRITE_TOOLS = {"write", "edit", "multiedit", "bash", "notebookedit", "write_file", "edit_file", "create_document", "delete_path", "run_shell"}
+WRITE_TOOLS = {"write", "edit", "multiedit", "bash", "notebookedit", "write_file", "edit_file", "create_document", "edit_document", "delete_path", "run_shell"}
 #: 快捷指令名同 commands.NAME_RE
 COMMAND_NAME = re.compile(r"^[\w\-一-鿿]{1,20}$")
 

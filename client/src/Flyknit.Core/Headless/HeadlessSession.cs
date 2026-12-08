@@ -169,6 +169,8 @@ public sealed class HeadlessSession
         }
         // 生成 Office 文件是功能模块（桌面端经运行扩展加），命令行没有扩展管道，这里直接加上，和桌面端一样能出文件
         registry.Add(new CreateDocumentTool());
+        registry.Add(new ReadDocumentTool());
+        registry.Add(new EditDocumentTool());
         foreach (var tool in DeveloperToolSet.For(_env.Security, agentMode: true))
         {
             registry.Add(tool);

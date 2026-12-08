@@ -47,9 +47,43 @@
 | `Documents/OfficeImage.cs` | 认图片类型、读像素尺寸 |
 | `Documents/OfficeParts.cs` | 三个写入器共用的 zip / 文档属性 / 颜色校验 |
 
-v1 不做：演讲者备注、动画、图表对象、修改已有 Office 文件（整份重写）。要改已有文件里的个别格子 / 段落，仍然由模型按情况用命令或别的办法，并照常确认。
+v1 不做：演讲者备注、动画、图表对象。改已有文件见下一节。
+
+## 读、改已有文件（`read_document` / `edit_document`）
+
+员工最常见的需求是「在这个模板 / 这份报表上改」，整份重写会丢掉原来的版式。这两个工具直接在原文件的 XML 上做小改动，**没动的部件原样照抄**（图片、样式、宏、图表、自定义 XML），所以格式都在。同在功能模块 `OfficeDocumentsRunExtension` 里，命令行由 `HeadlessSession` 直接加。
+
+### read_document（只读，不用确认）
+
+| 格式 | 读出来的样子 |
+| --- | --- |
+| Word | 段落 `P1`、`P2`…（带样式名、列表、`[图片]`），表格 `T1`… 按行列出；页眉页脚单独列 |
+| Excel | 先列出每张表和已用范围；再按行列出格子 `B3=值`，公式写成 `E3=[=C3*D3] 1250`；日期按格子的格式显示；列出合并单元格。`sheet` / `range` / `start_row` / `max_rows` 翻页 |
+| PPT | 按页列出每个文本框（形状名 + 文字）和表格 |
+
+编号和 `edit_document` 用的是同一套（`Documents/WordParts.cs`、`Documents/XlsxParts.cs`）。正文 6 万字截断并提示怎么接着读。
+
+### edit_document（写，和 write_file 同一套权限）
+
+`operations` 按顺序执行，**全部成功才写文件**；哪一步对不上（找不到要换的字、编号不对、写进合并区……）整份不写，返回「第 N 步：原因。文件没有改动」。最多 60 步、2 万个格子、一次加 5000 行。
+
+| op | 格式 | 做什么 |
+| --- | --- | --- |
+| `replace` | 全部 | 换文字。按整段拼起来找（Word 常把一个词拆在几个格式块里），换进去的字沿用匹配开头那一块的格式；换行变成 Word 的 `w:br` / PPT 的 `a:br`。Word 含页眉页脚，Excel 含共享字符串和内联文字。`all`（默认 true）、`optional`（找不到不算失败） |
+| `fill` | 全部 | `values` 里的每个键替换 `{{键}}`；没出现的占位符记一句提醒，一个都没对上才失败 |
+| `set_paragraph` / `insert_paragraphs` / `delete_paragraphs` | Word | 按编号（`P3`）或内容（`containing` / `after_text`）找段落；插入的段落复制参照段落的段落格式和字体（列表、缩进都在），`after:"end"` 加在正文末尾（`sectPr` 前）；带图片的段落不整段重写，带分节符的段落不删 |
+| `table_add_rows` / `table_set_cell` | Word | 照模板行（默认最后一行）复制出新行再填字，字体、底色、边框和原表一致；新行去掉跨行合并 |
+| `set_cells` | Excel | 数字存数字、`=` 开头存公式、`null` 清空（样式保留）、文字存内联字符串；日期格式的格子里写 `2026-12-01` 存成日期序号；原来是数字的格子写「13.5」还按数字存；新格子沿用同列上方格子的样式；共享公式的起点、数组公式、合并区里非左上角的格子拒绝 |
+| `append_rows` | Excel | 接在最后一行有内容的行下面，行高和各列样式照最后一行；紧贴在下面的「表格」（ListObject）和筛选范围跟着扩大；`dimension` 跟着扩大 |
+
+Excel 改过以后：删掉 `calcChain.xml`（连同关系和内容类型，留着 Excel 会提示修复）并设 `calcPr fullCalcOnLoad="1"`，打开时全部重算。
+
+安全：`Assess` 按**写入目标**（`save_as` 或原文件）走 `ctx.AssessWrite`；覆盖前 `FileBackup.Capture`、记 `FileChange`，能还原；文件上限 60 MB；带打开密码 / 旧格式的给出原因；XML 用禁 DTD、单部件有上限的读取器。和 `create_document` 一样归在写文件一类（只读专家、计划模式去掉，`ToolKinds.Write`、`LoopGuard.TargetTools`），沙箱任务里两个都去掉（读写的都是员工电脑上的文件）。`read_document` 不在写文件名单里，计划模式和只读专家里能用。
 
 ## 测试
+
+- `client/tests/Flyknit.Core.Tests/OfficeEditTests.cs`：在 `Fixtures/office` 里由 python-docx / openpyxl / python-pptx 生成的真实文件上测（Excel 补了 calcChain）：读出来的编号、地址、公式、合并单元格；拆块占位符填写后格式还在、页眉也换了；表格加行照模板行格式；段落插入 / 改写 / 删除，`sectPr` 还在末尾；某一步失败文件一字节不变；另存不动原件；Excel 数字 / 日期 / 文字 / 公式 / 清空、新格子顺序和样式、`dimension`、`calcChain` 删干净、`fullCalcOnLoad`；加行扩大「表格」范围；合并区 / 不存在的表拒绝；PPT 跨块替换和换行；权限按写入目标判、各名单里的位置。
+  设 `FLYKNIT_OFFICE_DUMP=<目录>` 会把改完的文件留下，可用 python-docx / openpyxl / python-pptx 打开、LibreOffice 转 PDF / CSV 核对（公式重算结果）。
 
 - `client/tests/Flyknit.Core.Tests/OfficeDocumentTests.cs`：每个 XML 部件可解析、每条关系指向的部件存在、每个部件有内容类型；Markdown 拆块；Excel 数字 / 公式 / 百分比 / 日期 / 表名去重；PPT 页数、表格、图片、形状 id 不重复；颜色注入；工具的权限、备份、改动记录、错误提示，以及只读专家 / 计划模式 / 沙箱里没有它。
 - 设环境变量 `FLYKNIT_OFFICE_DUMP=<目录>` 跑测试会把样例文件存下来，可再用 python-docx / openpyxl / python-pptx 打开、用 LibreOffice 转 PDF 看版面。

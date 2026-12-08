@@ -73,7 +73,7 @@ public interface IRunExtension<in TScope> where TScope : RunScope
 | `team` | `Teams/TeamFeature.cs` | 团队对话、团队模式开着、团队还在范围内 | 排除 `delegation`、`subagents` |
 | `delegation` | `Experts/Delegation/DelegationRunExtension.cs` | 普通办事对话、「派遣专家」开着、挑得出候选专家 | — |
 | `subagents` | `Agent/SubAgents/SubAgentRunExtension.cs` | 办事、「子代理」开着 | — |
-| `office_documents` | `Documents/OfficeDocumentsFeature.cs` | 办事对话（给 `create_document` 和几句用法） | — |
+| `office_documents` | `Documents/OfficeDocumentsFeature.cs` | 办事对话（给 `create_document`、`read_document`、`edit_document` 和几句用法） | — |
 
 ### 3.2 一个功能模块长什么样（以团队为例）
 
