@@ -2177,6 +2177,34 @@ public sealed partial class AgentHost : IDisposable
         Log.Info(summary);
     }
 
+    /// <summary>
+    /// 启动时发现本机记录读不了（加密钥匙变了），员工同意后挪开了旧目录：本机记一条、上报 IT 审计，
+    /// IT 才知道这台电脑出过这事、旧记录在哪（摘要里只有目录名，没有内容）。
+    /// </summary>
+    public void RecordUnreadableDataMoved(IReadOnlyList<(string From, string To)> moved)
+    {
+        var summary = moved.Count == 0
+            ? "本机记录读不了（加密钥匙变了），挪开旧目录失败"
+            : "本机记录读不了（加密钥匙变了），员工同意后旧目录已挪开：" + string.Join("；", moved.Select(m => $"{Path.GetFileName(m.From)} → {Path.GetFileName(m.To)}"));
+        Audit.Record(new AuditEntry
+        {
+            ToolName = "data_protection",
+            Arguments = JsonSerializer.Serialize(new { action = "unreadable_moved" }),
+            Risk = "auto",
+            Decision = "auto",
+            Status = "unreadable_moved",
+            Summary = summary,
+        });
+        try
+        {
+            Store.AddSecurityEvent(new SecurityEvent { Tool = "data_protection", Detail = summary, Decision = "unreadable_moved" });
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("保存记录失败", ex);
+        }
+    }
+
     public void RecordSettingChange(string key, string title, string before, string after)
     {
         var detail = $"「{title}」：{before} → {after}";
