@@ -24,6 +24,12 @@ public sealed partial class AgentHost
         {
             return null;
         }
+        return EnsureBrowserWindow(app);
+    }
+
+    /// <summary>浏览器窗口：第一次用到时才建（AI 浏览器工具、演示录制共用一个窗口和登录状态）。</summary>
+    private BrowserWindow EnsureBrowserWindow(System.Windows.Application app)
+    {
         return _browserWindow ??= app.Dispatcher.Invoke(() =>
         {
             var window = new BrowserWindow();

@@ -360,6 +360,14 @@ SETTINGS: tuple[Setting, ...] = (
              "「仅可查看」权限下不能填写和提交；AI 操作时屏幕顶部有提示条，员工随时可以点「停止」。默认关闭。",
     ),
     Setting(
+        key="demonstrations", kind="bool", default=False, locked=True,
+        title="演示一遍，AI 学会",
+        risk="打开后，员工可以在 AI 浏览器或 Windows 程序里操作一遍，FlyknitBuddy 录下点了什么、在哪里填了什么、选了什么，"
+             "员工审阅、删改后存成自己的技能（AI 学会的技能，用得好才转正）或快捷指令。密码框、验证码、卡号、像密钥的内容不录，"
+             "网址里的令牌参数去掉；录制只在员工自己的电脑上，不上传服务器。存下来的只是给 AI 看的做法说明，不会自动回放，"
+             "AI 照着做时每一步照常确认。一次最多录 30 分钟。默认关闭。",
+    ),
+    Setting(
         key="computer_use_confirm_all", kind="bool", default=True, locked=True,
         title="电脑操作：每一步都先确认",
         risk="关闭后，电脑操作里普通的点击、填写、翻页不再逐次确认（会提交、保存、删除的操作、敏感信息照样先问）。"

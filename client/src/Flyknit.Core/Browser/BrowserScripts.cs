@@ -165,6 +165,101 @@ public static class BrowserScripts
     public static string SetGuard(bool on, string text, string button) =>
         $"(() => window.__fkGuard ? window.__fkGuard({(on ? "true" : "false")}, {JsonSerializer.Serialize(text)}, {JsonSerializer.Serialize(button)}) : 'NONE')()";
 
+    /// <summary>录制脚本发给宿主的消息都以这个开头（后面是 JSON），和「接管」按钮的消息区分开。</summary>
+    public const string DemoMessagePrefix = "__fk_demo__";
+
+    /// <summary>
+    /// 演示录制（docs/demonstrations.md）：员工自己操作网页时，记下点了什么、在哪个框里填了什么、选了什么。
+    /// 只听员工真实的操作（isTrusted），只在宿主打开录制后才发；密码框、验证码框、卡号框只报「填了」，不取值。
+    /// 每个新页面都会注入，但默认不录；宿主每次页面加载完再调 <see cref="SetRecording"/>。
+    /// </summary>
+    public static readonly string Recorder = """
+        (() => {
+          if (window.__fkRec) return;
+          let on = false;
+          const PREFIX = '__PREFIX__';
+          const clip = (s, n) => (s || '').replace(/\s+/g, ' ').trim().slice(0, n || 120);
+          const send = (o) => {
+            if (!on) return;
+            try {
+              window.chrome.webview.postMessage(PREFIX + JSON.stringify(Object.assign({ source: 'browser', url: location.href, title: document.title }, o)));
+            } catch (_) {}
+          };
+          const byId = (id) => { const e = id && document.getElementById(id); return e ? clip(e.innerText || e.textContent) : ''; };
+          const labelOf = (el) => {
+            if (!el) return '';
+            const aria = el.getAttribute('aria-label');
+            if (aria) return clip(aria);
+            const by = el.getAttribute('aria-labelledby');
+            if (by) { const t = by.split(/\s+/).map(byId).join(' ').trim(); if (t) return clip(t); }
+            if (el.labels && el.labels.length) return clip(el.labels[0].innerText || el.labels[0].textContent);
+            const tag = el.tagName;
+            if (tag === 'INPUT' && /^(submit|button|reset)$/i.test(el.type)) return clip(el.value);
+            if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return clip(el.getAttribute('placeholder') || el.getAttribute('title') || el.name || '');
+            const img = el.querySelector && el.querySelector('img[alt]');
+            return clip(el.innerText || el.textContent || el.getAttribute('title') || (img && img.alt) || '');
+          };
+          const roleOf = (el) => {
+            const r = el.getAttribute('role');
+            if (r) return r;
+            const t = el.tagName.toLowerCase();
+            if (t === 'a') return 'link';
+            if (t === 'select') return 'combobox';
+            if (t === 'textarea') return 'textbox';
+            if (t === 'input') return /^(checkbox|radio)$/i.test(el.type) ? el.type.toLowerCase() : /^(submit|button|reset)$/i.test(el.type) ? 'button' : 'textbox';
+            return t === 'summary' ? 'button' : t;
+          };
+          const secret = (el) => el.type === 'password' || /password|one-time-code|cc-/i.test(el.getAttribute('autocomplete') || '');
+          const hints = (el) => [el.name, el.id, el.getAttribute('autocomplete'), el.getAttribute('inputmode')].filter(Boolean).join(' ');
+          const clickable = 'a,button,summary,[role=button],[role=link],[role=menuitem],[role=tab],[role=option],[role=checkbox],[role=radio],[role=switch],input[type=submit],input[type=button],input[type=reset],input[type=checkbox],input[type=radio],input[type=image]';
+          window.addEventListener('click', (e) => {
+            if (!on || !e.isTrusted) return;
+            const el = e.target instanceof Element ? e.target.closest(clickable) : null;
+            if (!el) return;
+            send({ kind: 'click', label: labelOf(el), role: roleOf(el) });
+          }, true);
+          window.addEventListener('change', (e) => {
+            if (!on || !e.isTrusted) return;
+            const el = e.target;
+            if (!(el instanceof Element)) return;
+            if (el.tagName === 'SELECT') {
+              const opt = el.selectedOptions && el.selectedOptions[0];
+              send({ kind: 'select', label: labelOf(el), role: 'combobox', value: clip(opt ? opt.text : el.value, 200), hints: hints(el) });
+              return;
+            }
+            if ((el.tagName === 'INPUT' && !/^(checkbox|radio|submit|button|reset|image|file|hidden)$/i.test(el.type)) || el.tagName === 'TEXTAREA') {
+              const pw = secret(el);
+              send({ kind: 'input', label: labelOf(el), role: 'textbox', inputType: el.type || 'text', hints: hints(el), password: pw, value: pw ? null : clip(el.value, 200) });
+            }
+          }, true);
+          window.addEventListener('submit', (e) => {
+            if (!on) return;
+            const form = e.target;
+            const btn = e.submitter || (form.querySelector && form.querySelector('button[type=submit],input[type=submit]'));
+            send({ kind: 'submit', label: btn ? labelOf(btn) : clip(form.getAttribute && form.getAttribute('aria-label')) });
+          }, true);
+          window.addEventListener('keydown', (e) => {
+            if (!on || !e.isTrusted || e.key !== 'Enter' || e.isComposing) return;
+            const el = e.target;
+            if (el instanceof Element && el.tagName === 'INPUT' && !secret(el)) {
+              // 回车之前先把框里的内容报上去（很多页面回车就查询，change 不一定先触发）
+              send({ kind: 'input', label: labelOf(el), role: 'textbox', inputType: el.type || 'text', hints: hints(el), value: clip(el.value, 200) });
+              send({ kind: 'key', label: 'Enter' });
+            }
+          }, true);
+          window.__fkRec = (next) => {
+            const was = on;
+            on = !!next;
+            if (on && !was) send({ kind: 'open' });
+            return 'OK';
+          };
+        })();
+        """.Replace("__PREFIX__", DemoMessagePrefix);
+
+    /// <summary>打开 / 关掉这个页面的录制。页面还没注入过时什么都不做。</summary>
+    public static string SetRecording(bool on) =>
+        $"(() => window.__fkRec ? window.__fkRec({(on ? "true" : "false")}) : 'NONE')()";
+
     /// <summary>读页面脚本返回的 JSON。</summary>
     public static BrowserPage ParsePage(string json) =>
         JsonSerializer.Deserialize<BrowserPage>(json) ?? new BrowserPage();

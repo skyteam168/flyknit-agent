@@ -1,0 +1,14 @@
+{"source": "browser", "url": "https://erp.corp.local/login?session=abc123#x", "title": "ERP 登录", "kind": "open"}
+{"source": "browser", "url": "https://erp.corp.local/login?session=abc123#x", "title": "ERP 登录", "kind": "input", "label": "用户名", "role": "textbox", "inputType": "text", "hints": "user u", "password": false, "value": "nguyen"}
+{"source": "browser", "url": "https://erp.corp.local/login?session=abc123#x", "title": "ERP 登录", "kind": "input", "label": "密码", "role": "textbox", "inputType": "password", "hints": "pwd p", "password": true, "value": null}
+{"source": "browser", "url": "https://erp.corp.local/login?session=abc123#x", "title": "ERP 登录", "kind": "input", "label": "验证码", "role": "textbox", "inputType": "text", "hints": "otp_code otp one-time-code", "password": true, "value": null}
+{"source": "browser", "url": "https://erp.corp.local/login?session=abc123#x", "title": "ERP 登录", "kind": "select", "label": "仓库", "role": "combobox", "value": "B 仓", "hints": "w"}
+{"source": "browser", "url": "https://erp.corp.local/login?session=abc123#x", "title": "ERP 登录", "kind": "click", "label": "只看未发货", "role": "checkbox"}
+{"source": "browser", "url": "https://erp.corp.local/login?session=abc123#x", "title": "ERP 登录", "kind": "input", "label": "搜索订单", "role": "textbox", "inputType": "text", "hints": "q", "value": "PO-2026"}
+{"source": "browser", "url": "https://erp.corp.local/login?session=abc123#x", "title": "ERP 登录", "kind": "key", "label": "Enter"}
+{"source": "browser", "url": "https://erp.corp.local/login?session=abc123#x", "title": "ERP 登录", "kind": "input", "label": "搜索订单", "role": "textbox", "inputType": "text", "hints": "q", "password": false, "value": "PO-2026"}
+{"source": "browser", "url": "https://erp.corp.local/login?session=abc123#x", "title": "ERP 登录", "kind": "click", "label": "登 录", "role": "button"}
+{"source": "browser", "url": "https://erp.corp.local/login?session=abc123#x", "title": "ERP 登录", "kind": "submit", "label": "登 录"}
+{"source": "browser", "url": "https://erp.corp.local/login?session=abc123#x", "title": "ERP 登录", "kind": "click", "label": "导出 Excel", "role": "link"}
+{"source": "browser", "url": "https://erp.corp.local/login?session=abc123#x", "title": "ERP 登录", "kind": "click", "label": "登 录", "role": "button"}
+{"source": "browser", "url": "https://erp.corp.local/login?session=abc123#x", "title": "ERP 登录", "kind": "submit", "label": "登 录"}

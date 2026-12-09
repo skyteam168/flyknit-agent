@@ -138,6 +138,8 @@ def test_a_setting_only_exists_if_something_enforces_it():
         "trusted_folders",
         # 客户端 AgentHost.Migration 读它：换电脑的迁移包（导出 / 导入对话、项目、定时任务）
         "data_migration",
+        # 客户端 AgentHost.CreateDemonstrations 读它：演示一遍，AI 学会（录制只在员工电脑上，关着时没有入口）
+        "demonstrations",
         # 客户端 AgentHost.Desktop 读这两项：电脑操作开关、每一步都先确认（docs/computer-use.md）
         "computer_use",
         "computer_use_confirm_all",

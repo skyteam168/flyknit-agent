@@ -79,6 +79,9 @@ public sealed class SecuritySettings
     /// <summary>电脑操作（computer use）：AI 读取、操作 IT 允许的 Windows 程序窗口（UI Automation）。默认关闭。</summary>
     public const string ComputerUse = "computer_use";
 
+    /// <summary>演示一遍，AI 学会：录员工在浏览器 / 程序里的操作，审阅后存成技能或快捷指令（docs/demonstrations.md）。默认关闭。</summary>
+    public const string Demonstrations = "demonstrations";
+
     /// <summary>电脑操作时每一次点击、填写、按键都先问员工。默认开。</summary>
     public const string ComputerUseConfirmAll = "computer_use_confirm_all";
 

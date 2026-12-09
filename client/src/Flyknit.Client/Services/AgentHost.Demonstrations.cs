@@ -1,0 +1,74 @@
+using System;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Flyknit.Core.Commands;
+using Flyknit.Core.Demonstrations;
+
+namespace Flyknit.Client.Services;
+
+/// <summary>
+/// 演示一遍，AI 学会（docs/demonstrations.md）：宿主只负责两件事——
+/// 给功能模块提供录制来源（AI 浏览器窗口、桌面程序的 UI 自动化），以及把员工审阅过的草稿存进「AI 学会的技能」「我的快捷指令」。
+/// 开关、整理步骤、过滤敏感输入都在 Core 的 <see cref="DemonstrationFeature"/>。
+/// </summary>
+public sealed partial class AgentHost
+{
+    private UiaDemoCapture? _desktopDemo;
+
+    private DemonstrationFeature CreateDemonstrations() => new(
+        () => Security.On(Flyknit.Core.Security.SecuritySettings.Demonstrations, fallback: false),
+        DemoSource,
+        evt => Events?.Post(evt),
+        Server,
+        new DemoSaveTargets
+        {
+            SaveSkill = SaveDemoSkill,
+            SaveShortcut = command =>
+            {
+                var mine = CommandStore.Load().ToList();
+                if (mine.Any(c => c.Name.Equals(command.Name, StringComparison.OrdinalIgnoreCase)))
+                {
+                    return "exists";
+                }
+                mine.Add(command);
+                return SaveMyCommands(mine) is null ? null : "invalid";
+            },
+        });
+
+    private IDemoCaptureSource? DemoSource(string name) => name switch
+    {
+        // 浏览器：界面起来以后才有（窗口要能显示）；和 AI 浏览器共用窗口，录制时由员工接管
+        "browser" when System.Windows.Application.Current is { } && Events is not null => new BrowserDemoSource(this),
+        "desktop" => _desktopDemo ??= new UiaDemoCapture(),
+        _ => null,
+    };
+
+    /// <summary>存成 AI 学会的技能（待验证状态，用得好才转正，和复盘学到的一样）。返回错误码给界面翻译。</summary>
+    private (string? Name, string? Error) SaveDemoSkill(string name, string description, string body)
+    {
+        if (Flyknit.Core.Skills.LearnedSkills.NormalizeName(name) is null || description.Trim().Length == 0 || body.Trim().Length < 20)
+        {
+            return (null, "invalid");
+        }
+        var saved = LearnedSkillLedger.Propose(name, description, body);
+        if (saved is null)
+        {
+            return (null, LearnedSkillLedger.LastSkipped is { } same ? "same:" + same : "exists");
+        }
+        ApplySkillChanges(new[] { (saved, Flyknit.Core.Skills.LearnedSkillStatus.Candidate) });
+        return (saved, null);
+    }
+
+    private sealed class BrowserDemoSource : IDemoCaptureSource
+    {
+        private readonly AgentHost _host;
+
+        public BrowserDemoSource(AgentHost host) => _host = host;
+
+        public Task StartAsync(Action<DemoEvent> sink, CancellationToken ct) =>
+            System.Windows.Application.Current is { } app ? _host.EnsureBrowserWindow(app).StartDemoAsync(sink) : Task.CompletedTask;
+
+        public Task StopAsync() => _host._browserWindow?.StopDemoAsync() ?? Task.CompletedTask;
+    }
+}

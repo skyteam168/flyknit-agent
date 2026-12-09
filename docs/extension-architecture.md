@@ -85,6 +85,8 @@ public interface IRunExtension<in TScope> where TScope : RunScope
 | 服务端 | `routers/teams.py`、`services/team_service.py`；子任务路由只在带 `team_id` 时调 `team_service.check_dispatch` |
 | 后台 | `admin/src/views/Teams.vue` |
 
+另一个小例子是「演示一遍，AI 学会」（`docs/demonstrations.md`）：Core `Demonstrations/` 一个界面桥模块，宿主只提供录制来源和保存，Web 在 `features/demo/`，服务端只有安全中心一个开关。
+
 ### 3.3 还留在底座里的（有意的）
 
 下面这些属于宿主级的契约，以后再说是否收拢：
