@@ -51,6 +51,8 @@ import ProjectsPage from './features/projects/ProjectsPage.vue'
 import AssetsPage from './features/assets/AssetsPage.vue'
 import SaveTemplateDialog from './features/assets/SaveTemplateDialog.vue'
 import { assets } from './features/assets/store'
+// 演示一遍，AI 学会（features/demo，IT 没开时不出现）
+import DemoPage from './features/demo/DemoPage.vue'
 import SharesPage from './features/share/SharesPage.vue'
 import ShareLayer from './features/share/ShareLayer.vue'
 import IdeWelcome from './features/code/IdeWelcome.vue'
@@ -389,6 +391,7 @@ onBeforeUnmount(() => {
         <!-- 左侧「项目」（features/projects） -->
         <ProjectsPage v-else-if="state.view === 'projects'" />
         <AssetsPage v-else-if="state.view === 'assets'" />
+        <DemoPage v-else-if="state.view === 'demo'" />
         <SharesPage v-else-if="state.view === 'shares'" />
         <!-- 录音纪要（features/meeting） -->
         <MeetingPage v-else-if="state.view === 'meeting'" />

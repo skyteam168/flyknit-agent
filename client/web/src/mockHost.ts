@@ -159,6 +159,8 @@ export function createMockHost(): HostTransport {
     if (event.type === 'tool.confirm') confirmCards.set(event.requestId, { conversationId: event.conversationId, callId: event.callId })
     handler({ kind: 'event', event })
   }
+  let demoTimer = 0
+  let demoSteps: Record<string, unknown>[] = []
   let voiceTurn = 0
   let voiceTimer = 0
   let bargeTimer = 0
@@ -2767,6 +2769,60 @@ const mockMigrationHistory: Record<string, unknown>[] = []
           .filter((c) => !c.deletedAt && c.title.toLowerCase().includes(q))
           .map((c) => ({ id: c.id, title: c.title, mode: c.mode, workspace: c.workspace, expertId: c.expertId ?? null, updatedAt: c.updatedAt, snippet: '' }))
       }
+      // 演示一遍（features/demo）：开始后每隔一会儿报一步，含一个密码框
+      case 'demo.status':
+        return { allowed: true, recording: !!demoTimer, source: demoTimer ? 'browser' : '', steps: demoSteps, sources: ['browser', 'desktop'] }
+      case 'demo.start': {
+        if (demoTimer) return { ok: false, error: 'busy' }
+        demoSteps = []
+        const src = String(p.source)
+        const script = [
+          { kind: 'open', label: '', url: 'https://erp.example.com/login', title: 'ERP 登录' },
+          { kind: 'input', label: '用户名', role: 'textbox', value: 'zhangsan' },
+          { kind: 'input', label: '密码', role: 'textbox', value: null, sensitive: true },
+          { kind: 'click', label: '登录', role: 'button' },
+          { kind: 'click', label: '订单查询', role: 'link' },
+          { kind: 'select', label: '时间范围', role: 'combobox', value: '本周' },
+          { kind: 'click', label: '导出 Excel', role: 'button' },
+        ]
+        let i = 0
+        demoTimer = window.setInterval(() => {
+          const x = script[i++]
+          if (!x) return
+          const step = { id: i, source: src, role: '', value: null, sensitive: false, url: '', title: '', app: src === 'desktop' ? 'ERP 客户端' : '', ...x }
+          demoSteps.push(step)
+          emit({ type: 'demo.step', step } as unknown as HostEvent)
+        }, 900)
+        return { ok: true }
+      }
+      case 'demo.stop':
+      case 'demo.cancel':
+        clearInterval(demoTimer)
+        demoTimer = 0
+        if (method === 'demo.cancel') demoSteps = []
+        return { ok: true, steps: demoSteps, dropped: 0 }
+      case 'demo.draft': {
+        await sleep(800)
+        const steps = p.steps as { kind: string; label: string; value: string | null; sensitive: boolean }[]
+        const title = String(p.title || '查本周订单')
+        const lines = steps.map((x, n) => `${n + 1}. ${x.kind} ${x.label}${x.sensitive ? '（员工自己填）' : x.value ? `：${x.value}` : ''}`)
+        return {
+          ok: true,
+          polished: !!p.polish,
+          draft: {
+            name: 'demo-20261209-1030',
+            title,
+            description: `${title}时使用`,
+            body: `# ${title}\n\n${lines.join('\n')}\n\n每一步照常确认；标了「员工自己填」的让员工自己输入。`,
+            shortcutName: title.slice(0, 12),
+            shortcutTemplate: `按我演示过的步骤${title}：\n${lines.join('\n')}`,
+          },
+        }
+      }
+      case 'demo.saveSkill':
+        return { ok: true, name: p.name, error: null }
+      case 'demo.saveShortcut':
+        return { ok: true, error: null }
       case 'outcomes.status':
         return { enabled: true, reasons: ['wrong', 'incomplete', 'misunderstood', 'slow', 'unsafe', 'other'] }
       case 'outcomes.rate':

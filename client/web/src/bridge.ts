@@ -11,6 +11,7 @@ import type { ProjectInfo } from './features/projects/types'
 import type { VoicePrefs } from './features/voice/types'
 import type { MeetingAttachment, MeetingDetail, MeetingReply, MeetingState, MeetingStatus, MeetingSummary } from './features/meeting/types'
 import type { CodeSearchResult, LspDiagnostic, LspReply, LspStatus, ScmResult, ScmStatus } from './features/code/types'
+import type { DemoDraftText, DemoStatus, DemoStep } from './features/demo/types'
 import type { DocModel } from './documents'
 import type {
   RepoInfo,
@@ -454,6 +455,17 @@ class Bridge {
     this.call<void>('chat.edit', { conversationId, messageId, text, newMessageId })
   feedback = (conversationId: string, id: string, value: number | null) =>
     this.call<void>('message.feedback', { conversationId, id, value })
+  /** 演示一遍，AI 学会（docs/demonstrations.md） */
+  demoStatus = () => this.call<DemoStatus>('demo.status')
+  demoStart = (source: 'browser' | 'desktop') => this.call<{ ok: boolean; error?: string }>('demo.start', { source })
+  demoStop = () => this.call<{ ok: boolean; steps?: DemoStep[]; dropped?: number; error?: string }>('demo.stop')
+  demoCancel = () => this.call<{ ok: boolean }>('demo.cancel')
+  demoDraft = (steps: DemoStep[], title: string, lang: string, polish: boolean) =>
+    this.call<{ ok: boolean; draft?: DemoDraftText; polished?: boolean; error?: string }>('demo.draft', { steps, title, lang, polish }, undefined, 90_000)
+  demoSaveSkill = (name: string, description: string, body: string) =>
+    this.call<{ ok: boolean; name?: string | null; error?: string | null }>('demo.saveSkill', { name, description, body })
+  demoSaveShortcut = (name: string, title: string, template: string) =>
+    this.call<{ ok: boolean; error?: string | null }>('demo.saveShortcut', { name, title, template })
   /** 效果排行（docs/run-outcomes.md）：IT 开没开、点踩原因有哪些 */
   outcomesStatus = () => this.call<{ enabled: boolean; reasons: string[] }>('outcomes.status')
   /** 点踩时选的原因和一句话（👍 / 取消评价由 message.feedback 记） */

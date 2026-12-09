@@ -243,6 +243,8 @@ public class SecuritySwitchTests
             SecuritySettings.TrustedFolders,
             // AgentHost.Migration 读它：换电脑的迁移包能不能导出 / 导入（见 MigrationTests）
             SecuritySettings.DataMigration,
+            // AgentHost.CreateDemonstrations 读它：关着（默认）时没有「演示一遍」入口，录到一半关了就停（见 DemonstrationTests）
+            SecuritySettings.Demonstrations,
             // McpTool.Assess 读它：后台勾了「本任务内同意一次」的连接器，会删改数据的操作本任务内同意一次即可（见 McpTests / SessionApprovalTests）
             SecuritySettings.McpTaskApproval,
             // AgentHost 给 VoiceExtras 读这三项：唤醒词要语音对话 + 唤醒词都开（WakeAllowed）；语音确认（ConfirmAllowed，见 VoicePhase2Tests）

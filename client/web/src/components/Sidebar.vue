@@ -5,6 +5,8 @@ import UserMenu from '../features/usermenu/UserMenu.vue'
 import { openProjects } from '../features/projects/store'
 // 「我的」（features/assets）：IT 打开「个人资产」才显示
 import { openAssets } from '../features/assets/store'
+// 演示一遍，AI 学会（features/demo）：IT 打开 demonstrations 才显示；正在录时显示红点
+import { demo, openDemo } from '../features/demo/store'
 import { home } from '../features/home/store'
 import { share, unseenCount } from '../features/share/store'
 import UpdateBar from './UpdateBar.vue'
@@ -13,6 +15,7 @@ import { useI18n } from 'vue-i18n'
 import {
   ArrowLeft,
   BookMarked,
+  Clapperboard,
   Brain,
   CalendarClock,
   ChartColumn,
@@ -142,6 +145,14 @@ const navItems = computed<Record<NavId, NavItem>>(() => ({
   },
   library: { icon: LibraryBig, label: t('ui.nav.library'), on: state.view === 'library', run: () => openLibrary() },
   assets: { icon: BookMarked, label: t('ui.nav.assets'), on: state.view === 'assets', run: () => openAssets(), hidden: !home.personalAssets },
+  demo: {
+    icon: Clapperboard,
+    label: t('ui.nav.demo'),
+    on: state.view === 'demo',
+    run: () => openDemo(),
+    hidden: !demo.allowed && demo.phase !== 'recording',
+    badge: demo.phase === 'recording' ? { text: '●', warn: true } : null,
+  },
   skills: { icon: Puzzle, label: t('ui.nav.skills'), on: state.view === 'skills', run: () => openSkills() },
   connectors: { icon: Plug, label: t('ui.nav.connectors'), on: state.view === 'connectors', run: () => openConnectors() },
   plugins: { icon: Blocks, label: t('ui.nav.plugins'), on: state.view === 'plugins', run: () => openPlugins() },

@@ -219,6 +219,8 @@ public sealed class BrowserWindow : Window, IBrowserDriver
         var core = _web.CoreWebView2!;
         // 每个新页面都带上遮罩脚本；开不开由 ApplyGuard 决定
         await core.AddScriptToExecuteOnDocumentCreatedAsync(BrowserScripts.Guard);
+        // 演示录制脚本：每个页面都带上，默认不录；员工开始演示时由 ApplyRecordingAsync 打开
+        await core.AddScriptToExecuteOnDocumentCreatedAsync(BrowserScripts.Recorder);
         core.NavigationStarting += (_, e) =>
         {
             // OpenAsync 已经为这次跳转建好了等待（还没完成）就沿用：以前这里总是换一个新的，
@@ -240,6 +242,7 @@ public sealed class BrowserWindow : Window, IBrowserDriver
             ShowAddress(core.Source);
             UpdateNavButtons();
             _ = ApplyGuardAsync();
+            _ = ApplyRecordingAsync();
         };
         core.SourceChanged += (_, _) => ShowAddress(core.Source);
         core.DOMContentLoaded += (_, e) =>
@@ -249,13 +252,27 @@ public sealed class BrowserWindow : Window, IBrowserDriver
                 _domReady?.TrySetResult(true);
             }
             _ = ApplyGuardAsync();
+            _ = ApplyRecordingAsync();
         };
         core.HistoryChanged += (_, _) => UpdateNavButtons();
         core.WebMessageReceived += (_, e) =>
         {
-            if (e.TryGetWebMessageAsString() == BrowserScripts.TakeControlMessage)
+            string message;
+            try
+            {
+                message = e.TryGetWebMessageAsString();
+            }
+            catch (ArgumentException)
+            {
+                return; // 网页发的不是字符串
+            }
+            if (message == BrowserScripts.TakeControlMessage)
             {
                 Control.TakeOver();
+            }
+            else if (message.StartsWith(BrowserScripts.DemoMessagePrefix, StringComparison.Ordinal) && _demoSink is { } sink)
+            {
+                OnDemoMessage(message[BrowserScripts.DemoMessagePrefix.Length..], sink);
             }
         };
         // 新窗口（target=_blank）在同一个窗口里打开，AI 才跟得上
@@ -452,6 +469,69 @@ public sealed class BrowserWindow : Window, IBrowserDriver
         }
         UpdateNavButtons();
         _ = ApplyGuardAsync();
+    }
+
+    // ---------- 演示录制（docs/demonstrations.md） ----------
+
+    private Action<Flyknit.Core.Demonstrations.DemoEvent>? _demoSink;
+
+    /// <summary>
+    /// 员工要演示一遍：打开窗口、员工接管（录制时 AI 不能操作这个浏览器），页面里的录制脚本开始报员工的操作。
+    /// 只录员工真实的点击和输入；密码框不取值（BrowserScripts.Recorder），Core 的 DemoRecorder 再过滤一遍。
+    /// </summary>
+    public Task StartDemoAsync(Action<Flyknit.Core.Demonstrations.DemoEvent> sink) => OnUi(async () =>
+    {
+        await EnsureAsync();
+        Show();
+        Activate();
+        Control.TakeOver();
+        _demoSink = sink;
+        SetAction(NativeStrings.T("browser.recording"));
+        await ApplyRecordingAsync();
+        return true;
+    });
+
+    public Task StopDemoAsync() => OnUi(async () =>
+    {
+        _demoSink = null;
+        SetAction(NativeStrings.T("browser.idle"));
+        await ApplyRecordingAsync();
+        return true;
+    });
+
+    /// <summary>录制脚本报上来的一步。网页自己的脚本也能发消息，所以内容只当草稿素材，员工保存前会审阅。</summary>
+    private static void OnDemoMessage(string json, Action<Flyknit.Core.Demonstrations.DemoEvent> sink)
+    {
+        if (json.Length > 8000)
+        {
+            return;
+        }
+        try
+        {
+            if (JsonSerializer.Deserialize<Flyknit.Core.Demonstrations.DemoEvent>(json) is { } e)
+            {
+                sink(e with { Source = "browser" });
+            }
+        }
+        catch (JsonException)
+        {
+        }
+    }
+
+    private async Task ApplyRecordingAsync()
+    {
+        if (_web.CoreWebView2 is not { } core)
+        {
+            return;
+        }
+        try
+        {
+            await core.ExecuteScriptAsync(BrowserScripts.SetRecording(_demoSink is not null));
+        }
+        catch (Exception ex)
+        {
+            Log.Info($"录制开关没设上：{ex.Message}");
+        }
     }
 
     private async Task ApplyGuardAsync()
