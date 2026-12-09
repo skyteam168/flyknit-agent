@@ -22,6 +22,25 @@ jobs:
           - 5432:5432
         options: >-
           --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+      # 业务数据库只读连接器（data_sources）要在真库上验证：MySQL 系、SQL Server 各起一个
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: ci
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized" --health-interval 5s --health-timeout 5s --health-retries 20
+      mssql:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: Flyknit#Ci2026
+        ports:
+          - 1433:1433
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P 'Flyknit#Ci2026' -Q 'select 1' -b"
+          --health-interval 10s --health-timeout 5s --health-retries 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -33,6 +52,13 @@ jobs:
         run: python -m pytest -q
         env:
           FLYKNIT_TEST_PG_URL: postgresql+asyncpg://postgres:ci@localhost:5432/flyknit_test
+      - name: data sources on real PostgreSQL / MariaDB / SQL Server
+        # 每个库在测试里另建临时库，跑完删掉，不碰上面的 flyknit_test
+        run: python -m pytest -q tests/test_data_sources.py -k real -rs
+        env:
+          FLYKNIT_TEST_DS_PG: postgresql://postgres:ci@localhost:5432/postgres
+          FLYKNIT_TEST_DS_MYSQL: mysql://root:ci@localhost:3306/
+          FLYKNIT_TEST_DS_MSSQL: mssql://sa:Flyknit%23Ci2026@localhost:1433/
 
   help:
     # 帮助中心（site/，VitePress）：能编译、没有死链。产物提交在 server/app/static/help，服务端挂在 /help

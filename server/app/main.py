@@ -16,7 +16,7 @@ from sqlalchemy.engine import make_url
 
 from . import __version__, db
 from .config import Settings, get_settings
-from .routers import admin, agents, channels, chats, client, commands, departments, evals, events, grants, hooks, observability, plugins, tool_rules, console, experts, feedback, gateway, instructions, landing, mcp, mcp_runtime, mobile, mobile_meetings, mobile_releases, releases, speech, subtasks, teams, notices, dlp, unattended, shares, runtimes, images, skill_suites, home_scenes, brand_kits
+from .routers import admin, agents, channels, chats, client, commands, departments, evals, events, grants, hooks, observability, plugins, tool_rules, console, experts, feedback, gateway, instructions, landing, mcp, mcp_runtime, mobile, mobile_meetings, mobile_releases, releases, speech, subtasks, teams, notices, dlp, unattended, shares, runtimes, images, skill_suites, home_scenes, brand_kits, data_sources
 from .services import audit_chain, skill_market, channel_hub, housekeeping, mobile_meeting, telemetry, unattended_service, usage_store
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -157,6 +157,8 @@ app.include_router(landing.router)
 app.include_router(mcp_runtime.router)
 app.include_router(mcp.admin_router)
 app.include_router(mcp.client_router)
+app.include_router(data_sources.admin_router)
+app.include_router(data_sources.mcp_router)
 app.include_router(plugins.admin_router)
 app.include_router(grants.client_router)
 app.include_router(events.public_router)

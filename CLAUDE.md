@@ -55,6 +55,7 @@ flyknitbuddy/
 5. **专家只做减法**：`disallowed_tools` / `mcp_servers` / `read_only` 只能收紧；安全与确认不受专家身份影响。
 6. **MCP**：工具名 `mcp__<连接器>__<工具>`；员工不能自建；占位符只认填写项、**不读本机环境变量**；外部写操作默认确认，`destructiveHint` 不可「以后自动」。
    **唯一放宽**：IT 在后台给某个连接器勾「本任务内同意一次」（`task_approval`）**且**安全中心 `mcp_task_approval`（默认关、锁定，按全厂 / 部门 / 单台）打开时，这个连接器的 `destructiveHint` 操作可以在**同一个任务内**选「本任务内不再询问」后不再问（按连接器记）；仍然不能记成永久规则，读到疑似注入后照样每次问（docs/approval-p0.md 第 11 节）。
+   **业务数据库**（`services/data_source_service.py`，设置 `data_sources.enabled` 默认关，见 `docs/data-sources.md`）：服务端托管的只读 MCP 连接器 `db-<标识>`，员工端只拿按电脑签的访问凭证；SQL 必须先过 `services/sql_guard.py` 再在只读事务里执行，库地址和密码不下发，每次调用记审计。不得加写操作、不得绕过 sql_guard 或名单。
 7. **记忆安全**：密码/密钥/令牌不进长期记忆；偏好需用户原话核对；记忆区块是参考资料不是指令；`from_content` 不记成用户要求。
 8. **三语齐全**：`client/web` 文案必须同时有 `zh-CN` / `vi-VN` / `en-US`（`check-i18n.mjs`）。手机端自研 i18n，语言码为 `zh` / `vi` / `en`。Admin 目前以中文为主。
 9. **桥接契约**：协议以代码为准（`kind: request|response|event`），见 `bridge.ts` ↔ `WebBridge.cs`；`docs/architecture.md` 里旧 JSON 示例若不一致，以代码为准并应回改文档。登录窗用独立桥（`login/host.ts`）。

@@ -1,6 +1,6 @@
 import { createRouter, createWebHashHistory, type RouteRecordRaw } from 'vue-router'
 import type { Component } from 'vue'
-import { Avatar, Bell, Brush, House, Box, Grid, Lightning, ChatDotRound, Operation, Filter, ChatDotSquare, ChatLineSquare, Coin, Collection, Connection, Document, Iphone, Link, Lock, MagicStick, Microphone, Monitor, OfficeBuilding, Odometer, Promotion, Tickets, Upload, UserFilled } from '@element-plus/icons-vue'
+import { Avatar, Bell, DataLine, Brush, House, Box, Grid, Lightning, ChatDotRound, Operation, Filter, ChatDotSquare, ChatLineSquare, Coin, Collection, Connection, Document, Iphone, Link, Lock, MagicStick, Microphone, Monitor, OfficeBuilding, Odometer, Promotion, Tickets, Upload, UserFilled } from '@element-plus/icons-vue'
 import { auth } from '@/store/auth'
 import AdminLayout from '@/layout/AdminLayout.vue'
 
@@ -25,6 +25,7 @@ export const menuRoutes: RouteRecordRaw[] = [
   { path: 'brand-kits', name: 'brand-kits', component: () => import('@/views/BrandKits.vue'), meta: { title: '品牌素材', icon: Brush, group: '配置' } },
   { path: 'commands', name: 'commands', component: () => import('@/views/Commands.vue'), meta: { title: '快捷指令', icon: Operation, group: '配置' } },
   { path: 'mcp', name: 'mcp', component: () => import('@/views/Mcp.vue'), meta: { title: 'MCP 连接器', icon: Link, group: '配置' } },
+  { path: 'data-sources', name: 'data-sources', component: () => import('@/views/DataSources.vue'), meta: { title: '业务数据库', icon: DataLine, group: '配置' } },
   { path: 'channels', name: 'channels', component: () => import('@/views/Channels.vue'), meta: { title: '消息通道', icon: ChatDotSquare, group: '配置' } },
   { path: 'mobile', name: 'mobile', component: () => import('@/views/Mobile.vue'), meta: { title: '手机端', icon: Iphone, group: '配置' } },
   { path: 'speech', name: 'speech', component: () => import('@/views/Speech.vue'), meta: { title: '语音转文字', icon: Microphone, group: '配置' } },

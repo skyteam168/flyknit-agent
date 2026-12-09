@@ -1657,3 +1657,42 @@ class BrandKit(Base):
     author: Mapped[str] = mapped_column(String(200), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class DataSource(Base):
+    """
+    业务数据库连接器（docs/data-sources.md）：IT 登记一个公司数据库（ERP / MES / WMS 的报表库），
+    员工端看到的是一个普通的 MCP 连接器，但查询在**服务端**执行：数据库账号密码只存在这里（加密），不下发到员工电脑；
+    只放行只读的 SELECT、只能查 allowed_objects 里列出的表 / 视图、每次有行数和时间上限，每次查询都记审计。
+    """
+
+    __tablename__ = "data_sources"
+
+    #: 标识（小写字母、数字、-），员工端连接器 id 是 db-<标识>，工具名 mcp__db-<标识>__query
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    name: Mapped[str] = mapped_column(String(100))
+    description: Mapped[str] = mapped_column(String(300), default="")
+    #: 给 AI 看的业务说明：每个视图是什么、字段含义、口径（list_tables 里原样给出）
+    detail: Mapped[str] = mapped_column(Text, default="")
+    #: postgres / mysql / sqlserver
+    kind: Mapped[str] = mapped_column(String(16), default="postgres")
+    host: Mapped[str] = mapped_column(String(255), default="")
+    port: Mapped[int] = mapped_column(Integer, default=0)
+    database: Mapped[str] = mapped_column(String(128), default="")
+    username: Mapped[str] = mapped_column(String(128), default="")
+    password_enc: Mapped[str] = mapped_column(Text, default="")
+    #: 不写 schema 的表名按这个 schema 找（PostgreSQL 默认 public、SQL Server 默认 dbo、MySQL 是库名）
+    default_schema: Mapped[str] = mapped_column(String(128), default="")
+    #: 允许查的表 / 视图：["v_sales", "rpt.v_stock", "rpt.*"]。空 = 什么都查不了
+    allowed_objects: Mapped[list] = mapped_column(JSON, default=list)
+    max_rows: Mapped[int] = mapped_column(Integer, default=200)
+    timeout_seconds: Mapped[int] = mapped_column(Integer, default=15)
+    #: 连接加密：PostgreSQL / MySQL 走 TLS，SQL Server 走加密连接
+    use_tls: Mapped[bool] = mapped_column(Boolean, default=False)
+    examples: Mapped[list] = mapped_column(JSON, default=list)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    #: 使用范围（同技能 / 专家 / 连接器，services/item_scope.py）：两个都空 = 全公司
+    scope_departments: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
+    scope_devices: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
