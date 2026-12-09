@@ -130,6 +130,9 @@ public sealed partial class AgentHost : IDisposable
     /// <summary>消息通知（docs/notices.md）：铃铛、消息中心、正文里的媒体代理。</summary>
     public Flyknit.Core.Notices.NoticeFeature Notices { get; }
 
+    /// <summary>效果排行（docs/run-outcomes.md）：每轮办事的结果和员工评价报给服务端。IT 打开后才上报。</summary>
+    public Flyknit.Core.Outcomes.RunOutcomeFeature Outcomes { get; }
+
     /// <summary>首页场景卡片（docs/home-scenes.md）：IT 配的「我想…」卡片和快捷按钮。</summary>
     public Flyknit.Core.Home.HomeSceneFeature HomeScenes { get; }
 
@@ -571,6 +574,7 @@ public sealed partial class AgentHost : IDisposable
             _ => _settings.SoundOnFailed,
         });
         Notices = new Flyknit.Core.Notices.NoticeFeature(Server, evt => Events?.Post(evt), message => Log.Warn(message));
+        Outcomes = new Flyknit.Core.Outcomes.RunOutcomeFeature(Server, message => Log.Warn(message));
         HomeScenes = new Flyknit.Core.Home.HomeSceneFeature(Server, evt => Events?.Post(evt), message => Log.Warn(message));
         Insights = new Flyknit.Core.Insights.InsightsFeature(Store.ConnectionFactory,
             () => new Flyknit.Core.Insights.InsightsSwitches(HomeScenes.Last.WeeklyReport, HomeScenes.Last.WorkflowHints));
@@ -623,7 +627,7 @@ public sealed partial class AgentHost : IDisposable
         };
         Shares = new Flyknit.Core.Sharing.ShareFeature(Server, Store);
         var meetingStore = new Flyknit.Core.Meetings.MeetingStore(AppPaths.Meetings);
-        BridgeModules = new Flyknit.Core.Hosting.BridgeModuleRegistry().Register(Teams).Register(Notices).Register(HomeScenes).Register(Insights).Register(Assets).Register(Code).Register(UserTerminals).Register(Projects).Register(SourceControl).Register(Lsp).Register(TrustedFolders).Register(Migration)
+        BridgeModules = new Flyknit.Core.Hosting.BridgeModuleRegistry().Register(Teams).Register(Notices).Register(Outcomes).Register(HomeScenes).Register(Insights).Register(Assets).Register(Code).Register(UserTerminals).Register(Projects).Register(SourceControl).Register(Lsp).Register(TrustedFolders).Register(Migration)
             .Register(Shares).Register(new Flyknit.Core.Dlp.DlpFeature(Server.SendShareAsync))
             .Register(new Flyknit.Core.Speech.ReadAloudFeature(Server))
             .Register(Voice)
@@ -838,6 +842,8 @@ public sealed partial class AgentHost : IDisposable
             }
             // IT 发布、撤回通知时服务端会推「配置变了」：顺带刷新铃铛上的未读数
             _ = Notices.RefreshAsync();
+            // 效果排行的开关
+            _ = Outcomes.RefreshAsync();
             // 首页场景卡片也可能改了：让界面重新拉
             HomeScenes.NotifyChanged();
             // 同步公司技能库里管理员标记为必装的技能
@@ -1422,7 +1428,7 @@ public sealed partial class AgentHost : IDisposable
                 RecordSkillRun(id, answer.Id, result.NewMessages, result.StopReason == AgentStopReason.Completed, promptBuilder.SkillsPreloaded);
                 if (conv.Mode == ConversationMode.Agent)
                 {
-                    RecordRunStats(id, answer.Id, result);
+                    RecordRunStats(conv, answer.Id, result, promptBuilder.SkillsPreloaded);
                 }
             }
             if (context is { ContextLength: > 0 })
@@ -1608,9 +1614,16 @@ public sealed partial class AgentHost : IDisposable
         return longMode ? limit * LongModeTokenFactor : limit;
     }
 
-    /// <summary>记一轮任务的效果（只有数字），记忆面板里的“任务效果”据此统计，用来对比规划提醒、产出检查开关前后。</summary>
-    private void RecordRunStats(string conversationId, string messageId, AgentRunResult result)
+    /// <summary>记一轮任务的效果（只有数字），记忆面板里的“任务效果”据此统计，用来对比规划提醒、产出检查开关前后。
+    /// IT 打开效果排行时，同样的数字连同用到的技能 / 专家 / 团队编号报给服务端（docs/run-outcomes.md）。</summary>
+    private void RecordRunStats(Conversation conv, string messageId, AgentRunResult result, IReadOnlyList<string> preloadedSkills)
     {
+        var conversationId = conv.Id;
+        if (Outcomes.Enabled)
+        {
+            var skills = Flyknit.Core.Outcomes.RunOutcomeFeature.SkillsUsed(result.NewMessages, preloadedSkills);
+            _ = Outcomes.ReportAsync(Flyknit.Core.Outcomes.RunOutcomeFeature.Build(messageId, conv.ExpertId, conv.TeamId, skills, result));
+        }
         try
         {
             Store.AddRunStats(new RunStatsRecord(messageId, conversationId, result.StopReason.ToString(), result.Steps, result.ToolCalls,
@@ -1751,6 +1764,11 @@ public sealed partial class AgentHost : IDisposable
     public void Feedback(string conversationId, string messageId, int? value, string uiLanguage, IHostEvents events)
     {
         Store.SetFeedback(messageId, value);
+        // 效果排行：👍 / 取消评价在这里记；👎 由界面带着原因调 outcomes.rate（两条并发会互相覆盖原因）
+        if (value is not -1)
+        {
+            _ = Outcomes.RateAsync(messageId, value ?? 0, "", "");
+        }
         try
         {
             // 这条回答用到的记忆跟着记上评价：常被点踩的记忆以后排得靠后，满了先被淘汰
@@ -2044,7 +2062,7 @@ public sealed partial class AgentHost : IDisposable
             if (result.NewMessages.LastOrDefault(m => m.Role == ChatRole.Assistant) is { } done)
             {
                 RecordSkillRun(conv.Id, done.Id, result.NewMessages, result.StopReason == AgentStopReason.Completed, scheduledPrompt.SkillsPreloaded);
-                RecordRunStats(conv.Id, done.Id, result);
+                RecordRunStats(conv, done.Id, result, scheduledPrompt.SkillsPreloaded);
             }
             if (context.ContextLength > 0)
             {

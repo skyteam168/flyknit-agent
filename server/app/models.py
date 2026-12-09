@@ -1696,3 +1696,37 @@ class DataSource(Base):
     scope_devices: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class RunOutcome(Base):
+    """
+    一轮办事任务的效果（docs/run-outcomes.md）：后台「效果排行」按技能 / 专家 / 团队算成功率、平均轮数、点踩原因。
+    只存数字、用到的技能 / 专家 / 团队编号和员工点踩时选的原因、一句话，不存对话正文。
+    message_id 是员工端这一轮回答的编号，同一台电脑上唯一；同一轮多次上报按最后一次算。
+    """
+
+    __tablename__ = "run_outcomes"
+    __table_args__ = (UniqueConstraint("device_id", "message_id", name="uq_run_outcomes_device_message"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    device_id: Mapped[int] = mapped_column(Integer, index=True)
+    message_id: Mapped[str] = mapped_column(String(64))
+    #: 上报时这台电脑登记的部门
+    department: Mapped[str] = mapped_column(String(200), default="", server_default=text("''"))
+    #: 只留服务端认识的：公司技能库的技能、已有的专家、IT / 部门团队（员工自己的东西不上报名字）
+    expert_id: Mapped[str] = mapped_column(String(40), default="", server_default=text("''"), index=True)
+    team_id: Mapped[str] = mapped_column(String(40), default="", server_default=text("''"), index=True)
+    skills: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
+    #: Completed / MaxSteps / TooManyFailures / Cancelled / Stuck / Failed / Budget（员工端 AgentStopReason），认不出的记 Other
+    stop_reason: Mapped[str] = mapped_column(String(24), default="", server_default=text("''"))
+    steps: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    tool_calls: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    tokens: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    #: 员工评价：1 = 👍，-1 = 👎，0 = 没评
+    rating: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    #: 点踩原因（services/run_outcome_service.REASONS）和一句话（手机号、身份证号打码）
+    reason: Mapped[str] = mapped_column(String(20), default="", server_default=text("''"))
+    comment: Mapped[str] = mapped_column(String(200), default="", server_default=text("''"))
+    day: Mapped[str] = mapped_column(String(10), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)

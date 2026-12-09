@@ -86,6 +86,7 @@ export default defineConfig({
             { text: '业务数据库', link: '/admin/data-sources' },
             { text: '无人值守任务', link: '/admin/unattended' },
             { text: '回归评测', link: '/admin/evals' },
+            { text: '效果排行', link: '/admin/outcomes' },
             { text: '钩子', link: '/admin/hooks' },
             { text: '可观测性', link: '/admin/observability' },
             { text: '编码模式的语言服务', link: '/admin/language-servers' },

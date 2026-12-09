@@ -2992,6 +2992,14 @@ const zh = {
       },
     },
     loading: { title: '正在启动 FlyknitBuddy…', subtitle: '准备就绪后将自动打开工作区。' },
+    outcomes: {
+      ask: '哪里不好？选一个能帮 IT 改进（可不填）',
+      reasons: { wrong: '结果不对', incomplete: '没做完', misunderstood: '没听懂我的意思', slow: '太慢 / 绕路', unsafe: '操作不当', other: '其他' },
+      comment: '补充一句（可选，不要写密码、手机号）',
+      send: '提交',
+      skip: '不填了',
+      sent: '已收到，谢谢',
+    },
     feedback: { up: '回答得好', learn: '已记下，会复盘这次回答并吸取教训', down: '回答得不好', regenerate: '重新生成', thanks: '感谢你的反馈' },
     edit: { title: '编辑', hint: 'Enter 发送，Esc 取消。之后的对话会被替换', cancel: '取消', send: '发送' },
     migration: {
@@ -6084,6 +6092,14 @@ const vi: Messages = {
       },
     },
     loading: { title: 'Đang khởi động FlyknitBuddy…', subtitle: 'Không gian làm việc sẽ tự mở khi sẵn sàng.' },
+    outcomes: {
+      ask: 'Chưa tốt ở đâu? Chọn một lý do để giúp IT cải thiện (không bắt buộc)',
+      reasons: { wrong: 'Kết quả sai', incomplete: 'Chưa làm xong', misunderstood: 'Không hiểu ý tôi', slow: 'Quá chậm / đi vòng', unsafe: 'Thao tác không phù hợp', other: 'Khác' },
+      comment: 'Thêm một câu (không bắt buộc, đừng ghi mật khẩu, số điện thoại)',
+      send: 'Gửi',
+      skip: 'Bỏ qua',
+      sent: 'Đã nhận, cảm ơn bạn',
+    },
     feedback: { up: 'Câu trả lời tốt', learn: 'Đã ghi nhận, AI sẽ rút kinh nghiệm từ câu trả lời này', down: 'Câu trả lời chưa tốt', regenerate: 'Tạo lại', thanks: 'Cảm ơn phản hồi của bạn' },
     edit: { title: 'Sửa', hint: 'Enter để gửi, Esc để hủy. Phần hội thoại sau sẽ được thay thế', cancel: 'Hủy', send: 'Gửi' },
     migration: {
@@ -9174,6 +9190,14 @@ const en: Messages = {
       },
     },
     loading: { title: 'Starting FlyknitBuddy…', subtitle: "Your workspace will open automatically when it's ready." },
+    outcomes: {
+      ask: 'What went wrong? Pick a reason to help IT improve (optional)',
+      reasons: { wrong: 'Wrong result', incomplete: 'Not finished', misunderstood: 'Misunderstood me', slow: 'Too slow / roundabout', unsafe: 'Inappropriate action', other: 'Other' },
+      comment: 'Add a note (optional; no passwords or phone numbers)',
+      send: 'Send',
+      skip: 'Skip',
+      sent: 'Got it, thanks',
+    },
     feedback: { up: 'Good response', learn: 'Noted. The AI will review this answer and learn from it', down: 'Bad response', regenerate: 'Regenerate', thanks: 'Thanks for your feedback' },
     edit: { title: 'Edit', hint: 'Enter to send, Esc to cancel. Later messages will be replaced', cancel: 'Cancel', send: 'Send' },
     migration: {
