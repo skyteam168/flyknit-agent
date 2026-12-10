@@ -888,35 +888,69 @@ public partial class App : Application
                 _main?.ShowAndFocus();
             }
         };
+        // 右键：弹圆角菜单（MouseUp 和系统托盘菜单的时机一致）
+        _tray.MouseUp += (_, e) =>
+        {
+            if (e.Button == System.Windows.Forms.MouseButtons.Right)
+            {
+                ShowTrayMenu();
+            }
+        };
         BuildTrayMenu();
     }
 
+    /// <summary>
+    /// 托盘右键菜单：每次右键时现做（界面语言、安全中心开关、悬浮球状态随时会变），用圆角卡片（Windows/TrayMenu）显示。
+    /// 以前用 WinForms 的 ContextMenuStrip，样子和系统老菜单一样生硬。
+    /// </summary>
     private void BuildTrayMenu()
     {
         if (_tray is null)
         {
             return;
         }
-        var menu = new System.Windows.Forms.ContextMenuStrip();
-        menu.Items.Add(NativeStrings.T("tray.open"), null, (_, _) => _main?.ShowAndFocus());
-        menu.Items.Add(NativeStrings.T("tray.newChat"), null, (_, _) =>
+        _tray.ContextMenuStrip?.Dispose();
+        _tray.ContextMenuStrip = null;
+    }
+
+    private void ShowTrayMenu()
+    {
+        var items = new List<TrayMenu.Item?>
+        {
+            new("\uE8A7", NativeStrings.T("tray.open"), () => _main?.ShowAndFocus(), HotkeyText("window.toggle")),
+            new("\uE710", NativeStrings.T("tray.newChat"), () =>
+            {
+                _main?.ShowAndFocus();
+                _main?.Bridge?.Post(new { type = "app.focusInput" });
+            }),
+        };
+        if (_host?.Security.On(Flyknit.Core.Security.SecuritySettings.ScreenshotAsk) != false)
+        {
+            items.Add(new("\uE722", NativeStrings.T("ball.menu.screenshot"), () => _ = AskWithScreenshotAsync(), HotkeyText("screenshot.ask")));
+        }
+        items.Add(new("\uE720", NativeStrings.T("tray.meeting"), () =>
         {
             _main?.ShowAndFocus();
-            _main?.Bridge?.Post(new { type = "app.focusInput" });
-        });
-        var ballItem = new System.Windows.Forms.ToolStripMenuItem(NativeStrings.T("tray.ball")) { Checked = _settings.ShowBall, CheckOnClick = true };
-        ballItem.CheckedChanged += (_, _) =>
+            _main?.Bridge?.Post(new { type = "meeting.open" });
+        }, HotkeyText("meeting.toggle")));
+        items.Add(null);
+        items.Add(new("\uE91F", NativeStrings.T("tray.ball"), ToggleBallFromTray, Toggle: _settings.ShowBall));
+        items.Add(new("\uE713", NativeStrings.T("tray.settings"), () =>
         {
-            _settings.ShowBall = ballItem.Checked;
-            _settings.Save();
-            if (ballItem.Checked) _ball?.Show();
-            else _ball?.Hide();
-        };
-        menu.Items.Add(ballItem);
-        menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
-        menu.Items.Add(NativeStrings.T("tray.exit"), null, (_, _) => ExitApp());
-        _tray.ContextMenuStrip?.Dispose();
-        _tray.ContextMenuStrip = menu;
+            _main?.ShowAndFocus();
+            _main?.Bridge?.Post(new { type = "app.openSettings" });
+        }));
+        items.Add(null);
+        items.Add(new("\uE7E8", NativeStrings.T("tray.exitApp"), ExitApp, Danger: true));
+        TrayMenu.ShowAt("FlyknitBuddy", NativeStrings.T("tray.subtitle"), items, _settings.Theme, System.Windows.Forms.Cursor.Position);
+    }
+
+    private void ToggleBallFromTray()
+    {
+        _settings.ShowBall = !_settings.ShowBall;
+        _settings.Save();
+        if (_settings.ShowBall) _ball?.Show();
+        else _ball?.Hide();
     }
 
     private void ExitApp() => ExitApp(applyUpdate: true);

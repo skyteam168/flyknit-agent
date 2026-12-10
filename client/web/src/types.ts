@@ -1218,6 +1218,8 @@ export type HostEvent =
       Pick<AppInfo, 'sandboxed' | 'notifications' | 'notificationSound' | 'soundEvents' | 'notificationsLocked' | 'soundLocked' | 'keepAwakeAllowed' | 'keepScreenAllowed' | 'contextDetails' | 'longTasks' | 'routerSplit' | 'teams' | 'teamCreate' | 'teamMaxMembers' | 'developerTools' | 'sandboxTasks' | 'webSearchEnabled' | 'deepThinking' | 'webSearch'>
     >)
   | { type: 'app.focusInput' }
+  /** 托盘菜单点了「设置」 */
+  | { type: 'app.openSettings' }
   | { type: 'app.translate'; text: string; from: string; to: string }
   | ({ type: 'update.state' } & UpdateInfo)
 

@@ -2454,6 +2454,10 @@ function onHostEvent(e: HostEvent) {
     case 'app.focusInput':
       window.dispatchEvent(new CustomEvent('flyknit:focus-input'))
       break
+    case 'app.openSettings':
+      // 托盘菜单点了「设置」
+      state.settingsOpen = true
+      break
     case 'app.translate':
       // 划词翻译浮窗里点了「在主窗口继续」
       void translateText(e.text, e.from, e.to)
