@@ -29,6 +29,18 @@ public sealed record DemoEvent
     [JsonPropertyName("title")] public string Title { get; init; } = "";
     /// <summary>桌面程序的进程名（excel、sap……）。</summary>
     [JsonPropertyName("app")] public string App { get; init; } = "";
+
+    /// <summary>
+    /// 操作的控件在屏幕上的位置（物理像素），只给录制时的框线提示用（「这一步记下了」闪一下），不进步骤和草稿。
+    /// 只由宿主的 UI 自动化填；网页发来的消息里带了也不认（JsonIgnore）。
+    /// </summary>
+    [JsonIgnore] public DemoBounds? Bounds { get; init; }
+}
+
+/// <summary>屏幕上的一块区域（物理像素）。</summary>
+public readonly record struct DemoBounds(int X, int Y, int Width, int Height)
+{
+    public bool IsEmpty => Width <= 0 || Height <= 0;
 }
 
 /// <summary>录下来的一步（给员工审阅的草稿里的一行）。</summary>
@@ -126,6 +138,8 @@ public static class DemoPrivacy
 /// 一次录制：把捕获到的动作整理成步骤。只整理、不执行——录下来的东西是给员工审阅的草稿。
 /// 规则：连续在同一个框里打字只留最后的内容；同一个网址连着打开只记一次；敏感输入只记「这里要员工自己填」；
 /// 最多 <see cref="MaxSteps"/> 步，超过的不再记（录制界面会提示）。
+/// 暂停时什么都不记（员工去做不想录的事：查个私人消息、输一段不相干的东西）；
+/// 「撤销上一步」去掉最后一步（点错了、走了弯路），员工审阅时也还能再删。
 /// </summary>
 public sealed class DemoRecorder
 {
@@ -136,6 +150,9 @@ public sealed class DemoRecorder
     private int _nextId = 1;
 
     public bool Recording { get; private set; }
+
+    /// <summary>暂停中：还在录制（没结束），但动作一律不记。</summary>
+    public bool Paused { get; private set; }
 
     /// <summary>录制的来源：browser / desktop。</summary>
     public string Source { get; private set; } = "";
@@ -163,6 +180,47 @@ public sealed class DemoRecorder
             Dropped = 0;
             Source = source;
             Recording = true;
+            Paused = false;
+        }
+    }
+
+    /// <summary>暂停 / 继续。没在录时不变，返回是否真的变了。</summary>
+    public bool SetPaused(bool paused)
+    {
+        lock (_gate)
+        {
+            if (!Recording || Paused == paused)
+            {
+                return false;
+            }
+            Paused = paused;
+            return true;
+        }
+    }
+
+    /// <summary>撤销上一步：去掉最后一步，返回它的编号；没有步骤时返回 null。</summary>
+    public int? Undo()
+    {
+        lock (_gate)
+        {
+            if (_steps.Count == 0)
+            {
+                return null;
+            }
+            var last = _steps[^1];
+            _steps.RemoveAt(_steps.Count - 1);
+            return last.Id;
+        }
+    }
+
+    public int Count
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _steps.Count;
+            }
         }
     }
 
@@ -171,6 +229,7 @@ public sealed class DemoRecorder
         lock (_gate)
         {
             Recording = false;
+            Paused = false;
             return _steps.ToList();
         }
     }
@@ -180,7 +239,7 @@ public sealed class DemoRecorder
     {
         lock (_gate)
         {
-            if (!Recording)
+            if (!Recording || Paused)
             {
                 return null;
             }

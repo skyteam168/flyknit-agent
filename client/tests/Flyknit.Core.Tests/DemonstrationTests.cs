@@ -242,6 +242,222 @@ public class DemonstrationTests
     }
 }
 
+/// <summary>演示录制时的提示和控制（docs/demonstrations.md「录制时」）：框线 / 浮动控制条、暂停、撤销、完成、放弃、倒数、到时间自动停。</summary>
+public class DemonstrationControlTests
+{
+    private static DemoEvent Click(string label) => new() { Kind = "click", Source = "desktop", Label = label, App = "erp" };
+
+    private static BridgeArgs Args(object o) => new(JsonSerializer.SerializeToElement(o));
+
+    // 中文不转义，方便直接比对
+    private static readonly JsonSerializerOptions Raw = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    private static string J(object? o) => JsonSerializer.Serialize(o, Raw);
+
+    private sealed class FakeSource : IDemoCaptureSource
+    {
+        public Action<DemoEvent>? Sink { get; private set; }
+        public List<bool> PausedCalls { get; } = new();
+        public bool Stopped { get; private set; }
+
+        public Task StartAsync(Action<DemoEvent> sink, CancellationToken ct)
+        {
+            Sink = sink;
+            return Task.CompletedTask;
+        }
+
+        public Task StopAsync()
+        {
+            Stopped = true;
+            return Task.CompletedTask;
+        }
+
+        public Task SetPausedAsync(bool paused)
+        {
+            PausedCalls.Add(paused);
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class FakeIndicator : IDemoIndicator
+    {
+        public bool Go { get; set; } = true;
+        public int Countdowns { get; private set; }
+        public List<DemoIndicatorState> States { get; } = new();
+        public List<(DemoStep Step, DemoBounds? Bounds)> Flashes { get; } = new();
+        public int Hides { get; private set; }
+        public bool Throw { get; set; }
+
+        public Task<bool> CountdownAsync(DemoIndicatorState state, CancellationToken ct)
+        {
+            Countdowns++;
+            return Task.FromResult(Go);
+        }
+
+        public void Update(DemoIndicatorState state)
+        {
+            if (Throw)
+            {
+                throw new InvalidOperationException("窗口没了");
+            }
+            States.Add(state);
+        }
+
+        public void StepRecorded(DemoStep step, DemoBounds? bounds) => Flashes.Add((step, bounds));
+
+        public void Hide() => Hides++;
+    }
+
+    private static (DemonstrationFeature Feature, FakeSource Source, FakeIndicator Indicator, List<object> Posted, Func<DateTime> Now, Action<TimeSpan> Advance) Make()
+    {
+        var source = new FakeSource();
+        var indicator = new FakeIndicator();
+        var posted = new List<object>();
+        var now = new DateTime(2026, 12, 10, 9, 0, 0);
+        var feature = new DemonstrationFeature(() => true, _ => source, posted.Add, null,
+            new DemoSaveTargets { SaveSkill = (n, _, _) => (n, null), SaveShortcut = _ => null })
+        {
+            Clock = () => now,
+            Indicator = indicator,
+        };
+        return (feature, source, indicator, posted, () => now, d => now += d);
+    }
+
+    [Fact]
+    public async Task DesktopCountsDownFirstAndTheEmployeeCanCancelBeforeAnythingIsRecorded()
+    {
+        var (feature, source, indicator, _, _, _) = Make();
+        indicator.Go = false;
+        var r = J(await feature.HandleAsync("demo.start", Args(new { source = "desktop", title = "查本周订单" }), default));
+        Assert.Contains("cancelled", r);
+        Assert.Null(source.Sink); // 倒数时取消：根本没开始捕获
+        Assert.False(feature.Recording);
+
+        indicator.Go = true;
+        Assert.Contains("\"ok\":true", J(await feature.HandleAsync("demo.start", Args(new { source = "desktop", title = "查本周订单" }), default)));
+        Assert.Equal(2, indicator.Countdowns);
+        Assert.Equal("查本周订单", indicator.States.Last().Title);
+
+        // 浏览器不倒数（窗口直接打开）
+        await feature.FinishAsync();
+        await feature.HandleAsync("demo.start", Args(new { source = "browser" }), default);
+        Assert.Equal(2, indicator.Countdowns);
+    }
+
+    [Fact]
+    public async Task PausedRecordsNothingAndTheIndicatorFollows()
+    {
+        var (feature, source, indicator, posted, _, _) = Make();
+        await feature.HandleAsync("demo.start", Args(new { source = "desktop" }), default);
+        source.Sink!(Click("查询"));
+        Assert.Contains("\"paused\":true", J(await feature.HandleAsync("demo.pause", Args(new { paused = true }), default)));
+        source.Sink!(Click("私人消息"));
+        Assert.True(indicator.States.Last().Paused);
+        Assert.Equal(new[] { true }, source.PausedCalls);
+        Assert.Contains(posted, p => J(p).Contains("\"paused\":true"));
+
+        await feature.PauseAsync(false);
+        source.Sink!(Click("导出"));
+        var labels = ((IEnumerable<DemoStep>)JsonSerializer.Deserialize<List<DemoStep>>(
+            JsonSerializer.SerializeToElement(await feature.HandleAsync("demo.stop", Args(new { }), default)).GetProperty("steps"))!).Select(s => s.Label);
+        Assert.Equal(new[] { "查询", "导出" }, labels);
+        Assert.False(indicator.States.Last().Paused);
+    }
+
+    [Fact]
+    public async Task UndoRemovesTheLastStepAndTellsTheUi()
+    {
+        var (feature, source, indicator, posted, _, _) = Make();
+        await feature.HandleAsync("demo.start", Args(new { source = "desktop" }), default);
+        source.Sink!(Click("查询"));
+        source.Sink!(Click("点错了"));
+        var r = J(await feature.HandleAsync("demo.undo", Args(new { }), default));
+        Assert.Contains("\"removed\":2", r);
+        Assert.Contains(posted, p => J(p).Contains("demo.removed"));
+        Assert.Equal("查询", indicator.States.Last().Last!.Label);
+        Assert.Equal(1, indicator.States.Last().Count);
+        source.Sink!(Click("导出"));
+        Assert.Equal(new[] { 1, 3 }, feature.Recording ? JsonSerializer.Deserialize<List<DemoStep>>(
+            JsonSerializer.SerializeToElement(await feature.HandleAsync("demo.status", Args(new { }), default)).GetProperty("steps"))!.Select(s => s.Id) : null);
+        await feature.UndoAsync();
+        await feature.UndoAsync();
+        Assert.Null(await feature.UndoAsync()); // 没有了
+    }
+
+    [Fact]
+    public async Task FinishKeepsTheStepsDiscardThrowsThemAway()
+    {
+        var (feature, source, indicator, posted, _, _) = Make();
+        await feature.HandleAsync("demo.start", Args(new { source = "desktop" }), default);
+        source.Sink!(Click("查询") with { Bounds = new DemoBounds(10, 20, 80, 24) });
+        Assert.Equal(new DemoBounds(10, 20, 80, 24), indicator.Flashes.Single().Bounds);
+
+        await feature.FinishAsync();
+        Assert.True(source.Stopped);
+        Assert.Equal(1, indicator.Hides);
+        Assert.Contains(posted, p => J(p).Contains("\"reason\":\"finished\""));
+        Assert.Contains("查询", J(await feature.HandleAsync("demo.stop", Args(new { }), default)));
+
+        await feature.HandleAsync("demo.start", Args(new { source = "desktop" }), default);
+        source.Sink!(Click("不要了"));
+        await feature.DiscardAsync();
+        Assert.Contains(posted, p => J(p).Contains("\"reason\":\"discarded\""));
+        Assert.DoesNotContain("不要了", J(await feature.HandleAsync("demo.status", Args(new { }), default)));
+    }
+
+    [Fact]
+    public async Task StopsAtTheTimeLimitEvenWithoutAnyAction()
+    {
+        var (feature, _, indicator, posted, _, advance) = Make();
+        await feature.HandleAsync("demo.start", Args(new { source = "desktop" }), default);
+        Assert.Equal(DemonstrationFeature.MaxDuration, indicator.States.Last().Deadline - indicator.States.Last().StartedAt);
+        advance(TimeSpan.FromMinutes(10));
+        await feature.TickAsync();
+        Assert.True(feature.Recording);
+        advance(DemonstrationFeature.MaxDuration);
+        await feature.TickAsync();
+        Assert.False(feature.Recording);
+        Assert.Contains(posted, p => J(p).Contains("\"reason\":\"timeout\""));
+        feature.Dispose();
+    }
+
+    [Fact]
+    public async Task ABrokenIndicatorNeverBreaksRecording()
+    {
+        var (feature, source, indicator, _, _, _) = Make();
+        indicator.Throw = true;
+        Assert.Contains("\"ok\":true", J(await feature.HandleAsync("demo.start", Args(new { source = "desktop" }), default)));
+        source.Sink!(Click("查询"));
+        Assert.Contains("查询", J(await feature.HandleAsync("demo.stop", Args(new { }), default)));
+    }
+
+    [Fact]
+    public void BoundsFromAWebPageAreIgnored()
+    {
+        // 网页发来的消息里带位置也不认：只有宿主的 UI 自动化能给（JsonIgnore）
+        var e = JsonSerializer.Deserialize<DemoEvent>("{\"kind\":\"click\",\"label\":\"x\",\"bounds\":{\"x\":1,\"y\":2,\"width\":3,\"height\":4},\"Bounds\":{\"X\":1}}")!;
+        Assert.Null(e.Bounds);
+    }
+
+    [Fact]
+    public async Task NotesTheEmployeeAddsGoIntoTheDraftButSecretsDoNot()
+    {
+        var (feature, _, _, _, _, _) = Make();
+        var steps = new object[]
+        {
+            new { id = 1, kind = "click", label = "查询" },
+            new { id = 0, kind = "note", label = "日期选本周一到今天" },
+            new { id = 0, kind = "note", label = "ghp_abcdefghijklmnopqrstuvwxyz0123456789" },
+            new { id = 0, kind = "note", label = "  " },
+        };
+        var draft = J(await feature.HandleAsync("demo.draft", Args(new { steps, title = "查订单", lang = "zh-CN" }), default));
+        Assert.Contains("（说明）日期选本周一到今天", draft);
+        Assert.DoesNotContain("ghp_", draft);
+        Assert.Contains("2. （说明）", draft);
+        Assert.DoesNotContain("3. ", draft);
+    }
+}
+
 /// <summary>录制脚本在真浏览器里报出来的动作（Playwright 驱动 Chromium 录的，见 Fixtures/demo）整理成步骤。</summary>
 public class DemonstrationBrowserFixtureTests
 {

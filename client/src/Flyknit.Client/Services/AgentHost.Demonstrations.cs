@@ -16,12 +16,26 @@ public sealed partial class AgentHost
 {
     private UiaDemoCapture? _desktopDemo;
 
+    /// <summary>
+    /// 录制时 FlyknitBuddy 主窗口让开（false，桌面程序开始录前）/ 回来（true，录完到审阅步骤）。App 接到主窗口上。
+    /// </summary>
+    public event Action<bool>? DemoMainWindowRequested;
+
     private DemonstrationFeature CreateDemonstrations() => new(
         () => Security.On(Flyknit.Core.Security.SecuritySettings.Demonstrations, fallback: false),
         DemoSource,
         evt => Events?.Post(evt),
         Server,
-        new DemoSaveTargets
+        DemoSaves())
+    {
+        // 屏幕上的录制提示：框住正在录的窗口、浮动控制条、记下一步时闪一下（Windows/DemoOverlay.cs）
+        Indicator = new Flyknit.Client.Windows.DemoOverlay(
+            () => Demonstrations,
+            () => _browserWindow is { } w ? new System.Windows.Interop.WindowInteropHelper(w).Handle : IntPtr.Zero,
+            show => DemoMainWindowRequested?.Invoke(show)),
+    };
+
+    private DemoSaveTargets DemoSaves() => new()
         {
             SaveSkill = SaveDemoSkill,
             SaveShortcut = command =>
@@ -34,7 +48,7 @@ public sealed partial class AgentHost
                 mine.Add(command);
                 return SaveMyCommands(mine) is null ? null : "invalid";
             },
-        });
+        };
 
     private IDemoCaptureSource? DemoSource(string name) => name switch
     {
@@ -70,5 +84,7 @@ public sealed partial class AgentHost
             System.Windows.Application.Current is { } app ? _host.EnsureBrowserWindow(app).StartDemoAsync(sink) : Task.CompletedTask;
 
         public Task StopAsync() => _host._browserWindow?.StopDemoAsync() ?? Task.CompletedTask;
+
+        public Task SetPausedAsync(bool paused) => _host._browserWindow?.SetDemoPausedAsync(paused) ?? Task.CompletedTask;
     }
 }

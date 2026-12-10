@@ -307,6 +307,18 @@ public partial class App : Application
         _host.MeetingReminderChanged += on => _meetingReminder?.SetEnabled(on);
         // 喊了唤醒词：把主窗口叫出来（界面收到 voice.wake 自己打开语音对话）
         _host.VoiceWakeRequested += () => Dispatcher.BeginInvoke(() => _main?.ShowAndFocus());
+        // 演示录制：桌面程序开始录前主窗口让开，录完回来审阅步骤
+        _host.DemoMainWindowRequested += show => Dispatcher.BeginInvoke(() =>
+        {
+            if (show)
+            {
+                _main?.ShowAndFocus();
+            }
+            else
+            {
+                _main?.MinimizeMain();
+            }
+        });
         // 盯着的 PR 有情况（CI 失败、有冲突、合并了……）：弹通知，点开回到那个对话
         _host.PrNotice += (title, body, _) => Dispatcher.BeginInvoke(() =>
         {

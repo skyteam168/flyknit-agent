@@ -18,7 +18,7 @@ public static class DemoDraft
 {
     private sealed record Words(
         string Intro, string Rules, string Places, string Steps, string Open, string OpenApp, string Click, string Fill, string FillSecret,
-        string Choose, string Submit, string Press, string Example, string Shortcut, string DefaultTitle);
+        string Choose, string Submit, string Press, string Example, string Shortcut, string DefaultTitle, string Note);
 
     private static readonly Words Zh = new(
         "员工演示过一遍的操作步骤（录制后员工审阅过）。",
@@ -26,7 +26,7 @@ public static class DemoDraft
         + "- 标「员工自己填」的地方（密码、验证码等）不要代填，请员工自己输入或交给员工接管。\n"
         + "- 「示例」是录制时填的内容，这次填什么以员工的要求为准；员工没说的先问。",
         "用到的网页 / 程序", "步骤", "打开 {0}", "切到「{0}」", "点「{0}」", "在「{0}」里填：{1}", "在「{0}」里填写（员工自己填，没有录制内容）",
-        "在「{0}」里选「{1}」", "提交", "按 {0}", "示例", "按我演示过的步骤做：{0}\n\n{1}\n\n这次要填的内容：", "演示的操作");
+        "在「{0}」里选「{1}」", "提交", "按 {0}", "示例", "按我演示过的步骤做：{0}\n\n{1}\n\n这次要填的内容：", "演示的操作", "（说明）{0}");
 
     private static readonly Words Vi = new(
         "Các bước nhân viên đã thao tác mẫu một lần (đã được nhân viên xem lại sau khi ghi).",
@@ -35,7 +35,7 @@ public static class DemoDraft
         + "- «Ví dụ» là nội dung lúc ghi; lần này điền gì theo yêu cầu của nhân viên, chưa rõ thì hỏi trước.",
         "Trang web / phần mềm dùng đến", "Các bước", "Mở {0}", "Chuyển sang «{0}»", "Bấm «{0}»", "Điền vào «{0}»: {1}",
         "Điền vào «{0}» (nhân viên tự nhập, không ghi nội dung)", "Chọn «{1}» trong «{0}»", "Gửi", "Nhấn {0}", "ví dụ",
-        "Làm theo các bước tôi đã thao tác mẫu: {0}\n\n{1}\n\nNội dung cần điền lần này:", "Thao tác mẫu");
+        "Làm theo các bước tôi đã thao tác mẫu: {0}\n\n{1}\n\nNội dung cần điền lần này:", "Thao tác mẫu", "(Ghi chú) {0}");
 
     private static readonly Words En = new(
         "Steps the employee demonstrated once (reviewed by the employee after recording).",
@@ -44,7 +44,7 @@ public static class DemoDraft
         + "- \"Example\" values are what was typed during recording; use what the employee asks for this time and ask if unclear.",
         "Pages / programs used", "Steps", "Open {0}", "Switch to \"{0}\"", "Click \"{0}\"", "In \"{0}\" enter: {1}",
         "In \"{0}\" enter a value (employee enters it, not recorded)", "In \"{0}\" choose \"{1}\"", "Submit", "Press {0}", "example",
-        "Follow the steps I demonstrated: {0}\n\n{1}\n\nWhat to enter this time:", "Demonstrated task");
+        "Follow the steps I demonstrated: {0}\n\n{1}\n\nWhat to enter this time:", "Demonstrated task", "(Note) {0}");
 
     private static Words For(string lang) => lang.StartsWith("vi", StringComparison.OrdinalIgnoreCase) ? Vi
         : lang.StartsWith("en", StringComparison.OrdinalIgnoreCase) ? En : Zh;
@@ -64,6 +64,8 @@ public static class DemoDraft
             "select" => string.Format(w.Choose, s.Label, s.Value),
             "submit" => s.Label.Length > 0 ? string.Format(w.Click, s.Label) : w.Submit,
             "key" => string.Format(w.Press, s.Label),
+            // 员工审阅时自己加的一句说明（「这里选本周的日期」「数量以仓库表为准」）
+            "note" => string.Format(w.Note, s.Label),
             _ => s.Label,
         };
     }

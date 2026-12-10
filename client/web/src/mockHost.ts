@@ -161,6 +161,8 @@ export function createMockHost(): HostTransport {
   }
   let demoTimer = 0
   let demoSteps: Record<string, unknown>[] = []
+  let demoPaused = false
+  let demoStartedAt = 0
   let voiceTurn = 0
   let voiceTimer = 0
   let bargeTimer = 0
@@ -2771,7 +2773,17 @@ const mockMigrationHistory: Record<string, unknown>[] = []
       }
       // 演示一遍（features/demo）：开始后每隔一会儿报一步，含一个密码框
       case 'demo.status':
-        return { allowed: true, recording: !!demoTimer, source: demoTimer ? 'browser' : '', steps: demoSteps, sources: ['browser', 'desktop'] }
+        return {
+          allowed: true,
+          recording: !!demoTimer,
+          paused: demoPaused,
+          source: demoTimer ? 'browser' : '',
+          title: '',
+          elapsedSeconds: demoTimer ? Math.round((Date.now() - demoStartedAt) / 1000) : 0,
+          maxSeconds: 1800,
+          steps: demoSteps,
+          sources: ['browser', 'desktop'],
+        }
       case 'demo.start': {
         if (demoTimer) return { ok: false, error: 'busy' }
         demoSteps = []
@@ -2785,8 +2797,13 @@ const mockMigrationHistory: Record<string, unknown>[] = []
           { kind: 'select', label: '时间范围', role: 'combobox', value: '本周' },
           { kind: 'click', label: '导出 Excel', role: 'button' },
         ]
+        if (src === 'desktop') await sleep(3000) // 宿主倒数 3 秒
         let i = 0
+        demoPaused = false
+        demoStartedAt = Date.now()
+        emit({ type: 'demo.state', recording: true, paused: false, source: src, title: String(p.title ?? ''), reason: null } as unknown as HostEvent)
         demoTimer = window.setInterval(() => {
+          if (demoPaused) return
           const x = script[i++]
           if (!x) return
           const step = { id: i, source: src, role: '', value: null, sensitive: false, url: '', title: '', app: src === 'desktop' ? 'ERP 客户端' : '', ...x }
@@ -2795,8 +2812,19 @@ const mockMigrationHistory: Record<string, unknown>[] = []
         }, 900)
         return { ok: true }
       }
+      case 'demo.pause':
+        if (!demoTimer) return { ok: false, paused: false }
+        demoPaused = !!p.paused
+        emit({ type: 'demo.state', recording: true, paused: demoPaused, source: 'browser', title: '', reason: null } as unknown as HostEvent)
+        return { ok: true, paused: demoPaused }
+      case 'demo.undo': {
+        const last = demoTimer ? demoSteps.pop() : undefined
+        if (last) emit({ type: 'demo.removed', id: last.id } as unknown as HostEvent)
+        return { ok: true, removed: last ? (last.id as number) : null }
+      }
       case 'demo.stop':
       case 'demo.cancel':
+        demoPaused = false
         clearInterval(demoTimer)
         demoTimer = 0
         if (method === 'demo.cancel') demoSteps = []

@@ -177,13 +177,59 @@ public static class BrowserScripts
         (() => {
           if (window.__fkRec) return;
           let on = false;
+          let texts = { lock: '' };
           const PREFIX = '__PREFIX__';
           const clip = (s, n) => (s || '').replace(/\s+/g, ' ').trim().slice(0, n || 120);
-          const send = (o) => {
+          // 录制提示画在一个独立的层里（shadow DOM，页面样式影响不到；pointer-events:none，点不到、不挡页面）
+          let layer = null;
+          const ui = () => {
+            if (layer && layer.isConnected) return layer.shadowRoot;
+            layer = document.createElement('fk-rec-layer');
+            layer.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483647';
+            const root = layer.attachShadow({ mode: 'closed' });
+            root.innerHTML = '<style>'
+              + '.hit{position:fixed;border:2px solid #e5484d;border-radius:6px;box-shadow:0 0 0 4px rgba(229,72,77,.25);animation:fk 1s ease-out forwards}'
+              + '@keyframes fk{0%{opacity:1;transform:scale(1.06)}30%{transform:scale(1)}100%{opacity:0}}'
+              + '.lock{position:fixed;padding:3px 8px;border-radius:6px;background:#1f2937;color:#fff;font:12px/1.4 system-ui,sans-serif;white-space:nowrap}'
+              + '</style>';
+            layer.__root = root;
+            (document.documentElement || document.body).appendChild(layer);
+            return root;
+          };
+          const rootOf = () => (layer && layer.isConnected ? layer.__root : ui());
+          const flash = (el) => {
+            if (!on || !(el instanceof Element)) return;
+            try {
+              const r = el.getBoundingClientRect();
+              if (r.width <= 0 || r.height <= 0) return;
+              const box = document.createElement('div');
+              box.className = 'hit';
+              box.style.cssText = `left:${r.left - 3}px;top:${r.top - 3}px;width:${r.width + 6}px;height:${r.height + 6}px`;
+              rootOf().appendChild(box);
+              setTimeout(() => box.remove(), 1100);
+            } catch (_) {}
+          };
+          let lockTip = null;
+          const hideLock = () => { if (lockTip) { lockTip.remove(); lockTip = null; } };
+          const showLock = (el) => {
+            hideLock();
+            if (!on || !texts.lock) return;
+            try {
+              const r = el.getBoundingClientRect();
+              lockTip = document.createElement('div');
+              lockTip.className = 'lock';
+              lockTip.textContent = texts.lock;
+              lockTip.style.left = `${Math.max(4, r.left)}px`;
+              lockTip.style.top = `${r.top > 30 ? r.top - 26 : r.bottom + 4}px`;
+              rootOf().appendChild(lockTip);
+            } catch (_) {}
+          };
+          const send = (o, el) => {
             if (!on) return;
             try {
               window.chrome.webview.postMessage(PREFIX + JSON.stringify(Object.assign({ source: 'browser', url: location.href, title: document.title }, o)));
             } catch (_) {}
+            flash(el);
           };
           const byId = (id) => { const e = id && document.getElementById(id); return e ? clip(e.innerText || e.textContent) : ''; };
           const labelOf = (el) => {
@@ -216,7 +262,7 @@ public static class BrowserScripts
             if (!on || !e.isTrusted) return;
             const el = e.target instanceof Element ? e.target.closest(clickable) : null;
             if (!el) return;
-            send({ kind: 'click', label: labelOf(el), role: roleOf(el) });
+            send({ kind: 'click', label: labelOf(el), role: roleOf(el) }, el);
           }, true);
           window.addEventListener('change', (e) => {
             if (!on || !e.isTrusted) return;
@@ -224,12 +270,12 @@ public static class BrowserScripts
             if (!(el instanceof Element)) return;
             if (el.tagName === 'SELECT') {
               const opt = el.selectedOptions && el.selectedOptions[0];
-              send({ kind: 'select', label: labelOf(el), role: 'combobox', value: clip(opt ? opt.text : el.value, 200), hints: hints(el) });
+              send({ kind: 'select', label: labelOf(el), role: 'combobox', value: clip(opt ? opt.text : el.value, 200), hints: hints(el) }, el);
               return;
             }
             if ((el.tagName === 'INPUT' && !/^(checkbox|radio|submit|button|reset|image|file|hidden)$/i.test(el.type)) || el.tagName === 'TEXTAREA') {
               const pw = secret(el);
-              send({ kind: 'input', label: labelOf(el), role: 'textbox', inputType: el.type || 'text', hints: hints(el), password: pw, value: pw ? null : clip(el.value, 200) });
+              send({ kind: 'input', label: labelOf(el), role: 'textbox', inputType: el.type || 'text', hints: hints(el), password: pw, value: pw ? null : clip(el.value, 200) }, el);
             }
           }, true);
           window.addEventListener('submit', (e) => {
@@ -243,22 +289,35 @@ public static class BrowserScripts
             const el = e.target;
             if (el instanceof Element && el.tagName === 'INPUT' && !secret(el)) {
               // 回车之前先把框里的内容报上去（很多页面回车就查询，change 不一定先触发）
-              send({ kind: 'input', label: labelOf(el), role: 'textbox', inputType: el.type || 'text', hints: hints(el), value: clip(el.value, 200) });
+              send({ kind: 'input', label: labelOf(el), role: 'textbox', inputType: el.type || 'text', hints: hints(el), value: clip(el.value, 200) }, el);
               send({ kind: 'key', label: 'Enter' });
             }
           }, true);
-          window.__fkRec = (next) => {
+          // 进到密码框、验证码框：在旁边提示「这一栏不录」，员工放心输
+          window.addEventListener('focusin', (e) => {
+            const el = e.target;
+            if (on && el instanceof Element && el.tagName === 'INPUT' && secret(el)) showLock(el);
+            else hideLock();
+          }, true);
+          window.addEventListener('focusout', hideLock, true);
+          window.addEventListener('scroll', hideLock, true);
+          window.__fkRec = (next, t) => {
             const was = on;
             on = !!next;
+            if (t && typeof t === 'object') texts = Object.assign(texts, t);
             if (on && !was) send({ kind: 'open' });
+            if (!on) { hideLock(); if (layer) { layer.remove(); layer = null; } }
             return 'OK';
           };
         })();
         """.Replace("__PREFIX__", DemoMessagePrefix);
 
-    /// <summary>打开 / 关掉这个页面的录制。页面还没注入过时什么都不做。</summary>
-    public static string SetRecording(bool on) =>
-        $"(() => window.__fkRec ? window.__fkRec({(on ? "true" : "false")}) : 'NONE')()";
+    /// <summary>
+    /// 打开 / 关掉这个页面的录制（暂停时也是关掉）。<paramref name="lockText"/> 是员工进到密码框时旁边显示的提示（「这一栏不录」）。
+    /// 页面还没注入过时什么都不做。
+    /// </summary>
+    public static string SetRecording(bool on, string lockText = "") =>
+        $"(() => window.__fkRec ? window.__fkRec({(on ? "true" : "false")}, {{ lock: {JsonSerializer.Serialize(lockText)} }}) : 'NONE')()";
 
     /// <summary>读页面脚本返回的 JSON。</summary>
     public static BrowserPage ParsePage(string json) =>
