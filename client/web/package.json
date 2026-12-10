@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vue-tsc --noEmit && node scripts/check-i18n.mjs && vite build",
+    "build": "vue-tsc --noEmit && node scripts/check-i18n.mjs && node --max-old-space-size=4096 node_modules/vite/bin/vite.js build",
     "preview": "vite preview"
   },
   "dependencies": {
