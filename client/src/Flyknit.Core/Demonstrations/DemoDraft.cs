@@ -104,10 +104,16 @@ public static class DemoDraft
         body.AppendLine($"## {w.Steps}").AppendLine().Append(list);
         var shortcutName = Regex.Replace(title, @"[^\w\-一-鿿]", "");
         shortcutName = shortcutName.Length > 20 ? shortcutName[..20] : shortcutName;
-        return new DemoDraftText(NameFor(title, now), title, title, body.ToString().TrimEnd() + "\n",
+        // 「什么时候用」是 AI 挑技能时看的：带上用到的网页 / 程序，比光一个标题好认
+        var where = steps.Where(s => s.Kind == "open").Select(s => s.Url.Length > 0 ? HostOf(s.Url) : s.App.Length > 0 ? s.App : s.Title)
+            .Where(p => p.Length > 0).Distinct().Take(3).ToList();
+        var description = where.Count > 0 ? $"{title} ({string.Join(", ", where)})" : title;
+        return new DemoDraftText(NameFor(title, now), title, description, body.ToString().TrimEnd() + "\n",
             shortcutName.Length > 0 ? shortcutName : $"demo{now:MMddHHmm}",
             string.Format(w.Shortcut, title, list.ToString().TrimEnd()));
     }
+
+    private static string HostOf(string url) => Uri.TryCreate(url, UriKind.Absolute, out var u) ? u.Host : url;
 
     /// <summary>草稿里标「员工自己填」的那几个字。</summary>
     public static string SecretMarker(string lang) => lang.StartsWith("vi", StringComparison.OrdinalIgnoreCase) ? "nhân viên tự nhập"

@@ -22,6 +22,41 @@ public class DemonstrationTests
         return r;
     }
 
+    [Fact]
+    public void WindowsDesktopAndTaskbarAreNotSteps()
+    {
+        // 员工截图里的真实杂音：双击桌面图标会先报「在『桌面』里选」「切到 Program Manager」
+        var r = new DemoRecorder();
+        r.Start("desktop");
+        DemoEvent D(string kind, string label = "", string title = "", string app = "explorer", string? value = null) =>
+            new() { Kind = kind, Source = "desktop", Label = label, Title = title, App = app, Value = value };
+        Assert.Null(r.Add(D("select", "桌面", value: "小番茄C盘清理")));
+        Assert.Null(r.Add(D("open", title: "Program Manager")));
+        Assert.Null(r.Add(D("select", "Desktop", value: "Recycle Bin")));
+        Assert.Null(r.Add(D("open", title: "任务栏")));
+        // 打开的程序、资源管理器里的文件夹窗口、文件夹里的按钮照常录
+        Assert.NotNull(r.Add(D("open", title: "小番茄C盘清理", app: "TomatoClean")));
+        Assert.NotNull(r.Add(D("click", "开始清理", app: "TomatoClean")));
+        Assert.NotNull(r.Add(D("open", title: "下载")));
+        Assert.NotNull(r.Add(D("click", "新建文件夹")));
+        Assert.Equal(4, r.Steps.Count);
+        // 浏览器里叫「桌面」的按钮不受影响
+        var b = Recording();
+        Assert.NotNull(b.Add(Ev("click", "桌面", role: "button")));
+    }
+
+    [Fact]
+    public void DescriptionNamesThePlacesSoTheAiCanPickTheSkill()
+    {
+        var r = new DemoRecorder();
+        r.Start("browser");
+        r.Add(Ev("open", url: "https://erp.corp.local/orders?token=abc"));
+        r.Add(Ev("click", "导出 Excel", role: "button"));
+        var draft = DemoDraft.Build(r.Steps, "查本周订单", "zh-CN", DateTime.Now);
+        Assert.Equal("查本周订单 (erp.corp.local)", draft.Description);
+        Assert.DoesNotContain("token", draft.Description);
+    }
+
     [Theory]
     [InlineData("password", "", "登录密码", false)]
     [InlineData("text", "otp-code", "验证码", false)]

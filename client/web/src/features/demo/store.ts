@@ -8,7 +8,7 @@
 import { reactive } from 'vue'
 import { bridge } from '../../bridge'
 import { i18n } from '../../i18n'
-import { registerFeature, state, toast } from '../../store'
+import { convState, newConversation, openScheduleDraft, registerFeature, send, state, toast } from '../../store'
 import type { DemoDraftText, DemoStep } from './types'
 
 type Phase = 'idle' | 'recording' | 'review' | 'draft'
@@ -24,6 +24,8 @@ export const demo = reactive({
   draft: null as DemoDraftText | null,
   polished: false,
   busy: false,
+  /** 刚存好的技能名（存好后可以「让 AI 试一遍」「加入定时任务」） */
+  savedSkill: null as string | null,
   /** 桌面程序开始前在倒数（FlyknitBuddy 窗口让开） */
   starting: false,
   paused: false,
@@ -187,7 +189,94 @@ export async function saveSkill() {
   if (!d) return
   const r = await bridge.demoSaveSkill(d.name, d.description, d.body)
   if (!r.ok) return toast(failText(r.error))
-  toast(t('ui.demo.savedSkill', { name: r.name ?? d.name }))
+  demo.savedSkill = r.name ?? d.name
+  toast(t('ui.demo.savedSkill', { name: demo.savedSkill }))
+}
+
+/**
+ * 试跑（docs/demonstrations.md「试跑和转正」）：新开一个办事对话，让 AI 用刚存的技能做一遍，员工在旁边看。
+ * 不是回放录下的动作：AI 照技能说明用平常的工具做，每一步照常走确认。跑完员工判定：没问题 → 转正（已启用）。
+ */
+export interface DemoTrial {
+  skill: string
+  title: string
+  /** 录下的步骤（「有问题，改一下」时放回审阅页） */
+  steps: DemoStep[]
+  promoted: boolean
+}
+
+export const trials = reactive<Record<string, DemoTrial>>({})
+
+export async function startTrial() {
+  const skill = demo.savedSkill
+  if (!skill) return
+  const title = demo.title.trim() || demo.draft?.title || skill
+  newConversation('agent')
+  const ok = await send(t('ui.demo.trial.prompt', { name: skill, title }), { noSplit: true, checked: true })
+  if (!ok || !state.currentId) return
+  trials[state.currentId] = { skill, title, steps: demo.steps.map((s) => ({ ...s })), promoted: false }
+}
+
+/** 录下的一步在 AI 的操作里有没有对上（按按钮名、填的格子名、网址 / 程序名粗略对，只用来给员工看个大概） */
+export function trialMatches(conversationId: string): boolean[] {
+  const trial = trials[conversationId]
+  if (!trial) return []
+  const done = Object.values(convState(conversationId).tools)
+    .filter((x) => x.state === 'done')
+    .map((x) => `${x.summary} ${x.args ?? ''} ${x.output?.slice(0, 2000) ?? ''}`.toLowerCase())
+  return trial.steps.map((s) => {
+    const keys = [s.label, s.kind === 'open' ? hostOf(s.url) || s.app : ''].map((k) => k.trim().toLowerCase()).filter((k) => k.length >= 2)
+    return keys.length > 0 && keys.some((k) => done.some((d) => d.includes(k)))
+  })
+}
+
+function hostOf(url: string) {
+  try {
+    return new URL(url).host
+  } catch {
+    return ''
+  }
+}
+
+/** 员工看过试跑：没问题 → 技能转正（「已启用」，以后办事直接用，不用等它自己攒够成功次数） */
+export async function promoteTrial(conversationId: string) {
+  const trial = trials[conversationId]
+  if (!trial) return
+  const ok = await bridge.setLearnedSkillStatus(trial.skill, 'active').catch(() => false)
+  if (!ok) return toast(t('ui.demo.trial.promoteFailed'))
+  trial.promoted = true
+  toast(t('ui.demo.trial.promoted', { name: trial.skill }))
+}
+
+/** 有问题：回到审阅步骤改（改完重新生成、保存会覆盖成新版本，再试一遍） */
+export function reviseTrial(conversationId: string) {
+  const trial = trials[conversationId]
+  if (!trial) return
+  demo.steps = trial.steps.map((s) => ({ ...s }))
+  demo.title = trial.title
+  demo.draft = null
+  demo.savedSkill = null
+  demo.phase = 'review'
+  delete trials[conversationId]
+  state.view = 'demo'
+}
+
+export function closeTrial(conversationId: string) {
+  delete trials[conversationId]
+}
+
+/** 加入定时任务：打开定时任务页、填好名字和内容，录制时去过的网站填进「预先授权」；时间、权限员工看过再保存 */
+export function scheduleSkill(skill: string, title: string, steps: DemoStep[]) {
+  const sites = [...new Set(steps.map((s) => hostOf(s.url)).filter(Boolean))].slice(0, 20)
+  openScheduleDraft({
+    name: title.slice(0, 40),
+    instructions: t('ui.demo.trial.scheduleInstructions', { name: skill, title }),
+    kind: 'weekly',
+    weekday: 1,
+    hour: 9,
+    minute: 0,
+    authorization: { enabled: sites.length > 0, workspace: false, sites },
+  })
 }
 
 export async function saveShortcut() {
@@ -199,6 +288,7 @@ export async function saveShortcut() {
 }
 
 export function restartDemo() {
+  demo.savedSkill = null
   demo.phase = 'idle'
   demo.steps = []
   demo.draft = null

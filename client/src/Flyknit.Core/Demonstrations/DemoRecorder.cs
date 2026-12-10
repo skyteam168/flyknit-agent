@@ -235,6 +235,32 @@ public sealed class DemoRecorder
     }
 
     /// <summary>收一个动作。没在录、动作没意义时返回 null；返回整理后新增或更新的那一步。</summary>
+    /// <summary>
+    /// Windows 桌面、任务栏本身的事件不是员工要教的步骤：点桌面图标会报「在『桌面』里选 XX」「切到 Program Manager」，
+    /// 双击打开的程序随后会报「切到 XX」，那一步才有用。资源管理器的文件夹窗口（标题是文件夹名）照常录。
+    /// </summary>
+    public static bool IsShellNoise(DemoEvent e)
+    {
+        if (e.Source != "desktop")
+        {
+            return false;
+        }
+        var title = OneLine(e.Title);
+        var label = OneLine(e.Label);
+        if (title is "Program Manager" || label is "Program Manager")
+        {
+            return true;
+        }
+        var shell = e.App.Equals("explorer", StringComparison.OrdinalIgnoreCase);
+        return shell && ((title.Length > 0 && ShellNames.Contains(title)) || (label.Length > 0 && ShellNames.Contains(label) && e.Kind is "select" or "open"));
+    }
+
+    private static readonly HashSet<string> ShellNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "桌面", "Desktop", "Màn hình nền", "任务栏", "Taskbar", "Thanh tác vụ", "开始", "Start", "运行中的应用程序", "Running applications",
+        "通知区域", "Notification Area", "系统托盘", "FolderView",
+    };
+
     public DemoStep? Add(DemoEvent e)
     {
         lock (_gate)
@@ -244,6 +270,10 @@ public sealed class DemoRecorder
                 return null;
             }
             var kind = e.Kind.Trim().ToLowerInvariant();
+            if (IsShellNoise(e))
+            {
+                return null;
+            }
             var label = Clip(OneLine(e.Label));
             var sensitive = kind is "input" or "select" && DemoPrivacy.IsSensitive(e);
             var value = kind is "input" or "select" && !sensitive ? Clip(e.Value ?? "") : null;

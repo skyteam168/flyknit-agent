@@ -10,7 +10,9 @@ import {
   AppWindow,
   ArrowDown,
   ArrowUp,
+  CalendarClock,
   Check,
+  FlaskConical,
   Globe,
   Lock,
   MessageSquarePlus,
@@ -34,6 +36,8 @@ import {
   restartDemo,
   saveShortcut,
   saveSkill,
+  scheduleSkill,
+  startTrial,
   startDemo,
   stopDemo,
   togglePause,
@@ -145,6 +149,11 @@ const nearLimit = computed(() => demo.maxSeconds - demo.elapsed <= 300)
 
       <!-- 审阅步骤 -->
       <section v-else-if="demo.phase === 'review'">
+        <label class="field">
+          <span>{{ t('ui.demo.taskName') }}</span>
+          <input v-model="demo.title" maxlength="60" :placeholder="t('ui.demo.taskNamePlaceholder')" />
+          <small v-if="!demo.title.trim()" class="need">{{ t('ui.demo.needTitle') }}</small>
+        </label>
         <div class="sec-head">
           <h3>{{ t('ui.demo.review', { n: demo.steps.length }) }}</h3>
           <button type="button" class="act ghost" @click="restartDemo"><RotateCcw :size="13" /> {{ t('ui.demo.restart') }}</button>
@@ -194,7 +203,7 @@ const nearLimit = computed(() => demo.maxSeconds - demo.elapsed <= 300)
         </ol>
         <div class="foot">
           <label class="check"><input v-model="polish" type="checkbox" /> {{ t('ui.demo.polish') }}</label>
-          <button type="button" class="act primary" :disabled="demo.busy || !demo.steps.length" @click="makeDraft(polish)">
+          <button type="button" class="act primary" :disabled="demo.busy || !demo.steps.length || !demo.title.trim()" @click="makeDraft(polish)">
             <Sparkles :size="13" /> {{ demo.busy ? t('ui.demo.drafting') : t('ui.demo.makeDraft') }}
           </button>
         </div>
@@ -222,6 +231,16 @@ const nearLimit = computed(() => demo.maxSeconds - demo.elapsed <= 300)
           </label>
           <div class="foot">
             <button type="button" class="act primary" @click="saveSkill"><Puzzle :size="13" /> {{ t('ui.demo.saveSkill') }}</button>
+          </div>
+          <!-- 存好以后：让 AI 试一遍（员工看着），没问题再转正；也可以直接放进定时任务 -->
+          <div v-if="demo.savedSkill" class="next">
+            <p>{{ t('ui.demo.trial.saved', { name: demo.savedSkill }) }}</p>
+            <div class="foot">
+              <button type="button" class="act primary" @click="startTrial"><FlaskConical :size="13" /> {{ t('ui.demo.trial.start') }}</button>
+              <button type="button" class="act" @click="scheduleSkill(demo.savedSkill, demo.title || demo.draft.title, demo.steps)">
+                <CalendarClock :size="13" /> {{ t('ui.demo.trial.schedule') }}
+              </button>
+            </div>
           </div>
         </section>
         <section>
@@ -401,6 +420,20 @@ h3 {
   display: inline-flex;
   flex: none;
   gap: 2px;
+}
+.need {
+  color: #b45309;
+  font-size: var(--t-xs);
+}
+.next {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--indigo-wash);
+  font-size: var(--t-sm);
+}
+.next p {
+  margin: 0;
 }
 .icon:disabled {
   opacity: 0.35;

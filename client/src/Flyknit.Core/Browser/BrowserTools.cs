@@ -264,7 +264,8 @@ public sealed class BrowserTypeTool : BrowserToolBase
     public override Task<ToolResult> ExecuteAsync(JsonElement args, ToolContext ctx, CancellationToken ct)
     {
         var i = args.Int("index", -1);
-        return Run(ctx, BrowserScripts.Type(i, args.Str("text"), args.Bool("submit", false)), $"在 [{i}] 填写", ct);
+        var label = Driver(ctx)?.LastPage?.Element(i)?.Label ?? "";
+        return Run(ctx, BrowserScripts.Type(i, args.Str("text"), args.Bool("submit", false)), $"在 [{i}]{(label.Length > 0 ? $"「{label}」" : "")}填写", ct);
     }
 }
 

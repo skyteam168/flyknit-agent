@@ -56,6 +56,7 @@ import PrivacyPrecheck from '../features/privacy/PrivacyPrecheck.vue'
 import RunSummary from '../features/code/RunSummary.vue'
 // 做完后提示存成快捷指令 / 定时任务（features/insights，IT 没开时不显示）
 import WorkflowHintBar from '../features/insights/WorkflowHintBar.vue'
+import DemoTrialBar from '../features/demo/DemoTrialBar.vue'
 // 编码模式下方案由 features/code 的方案卡片显示（这一行「方案好了」就不重复了）
 import { codeIntent, ide, ideActive, planCardVisible, toggleIde } from '../features/code/store'
 import UsageWarning from './UsageWarning.vue'
@@ -811,6 +812,7 @@ function openFromMore(which: 'skills' | 'mcp', close: () => void) {
     <!-- 后台终端、这一轮改了几个文件（features/code，参照 Cursor） -->
     <RunSummary v-if="!props.home" />
     <WorkflowHintBar v-if="!props.home" />
+    <DemoTrialBar v-if="!props.home" />
     <BatchConfirm v-if="!props.home" />
     <ConfirmBar v-if="!props.home" />
     <AskBar v-if="!props.home" />

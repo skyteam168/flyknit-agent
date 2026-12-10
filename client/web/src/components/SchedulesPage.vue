@@ -340,7 +340,16 @@ onMounted(() => {
       hour: draft.hour ?? form.hour,
       minute: draft.minute ?? form.minute,
       weekday: draft.weekday ?? form.weekday,
+      dayOfMonth: draft.dayOfMonth ?? form.dayOfMonth,
     })
+    // 从「演示一遍」的技能来的：录制时去过的网站预先填进「预先授权」，员工看过再保存
+    if (draft.authorization) {
+      Object.assign(form, {
+        preAuth: draft.authorization.enabled,
+        preAuthWorkspace: draft.authorization.workspace,
+        preAuthSites: draft.authorization.sites.join(' '),
+      })
+    }
   }
   if (state.app?.teams && !teams.list.length) void loadTeams()
 })

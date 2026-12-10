@@ -2848,6 +2848,9 @@ const mockMigrationHistory: Record<string, unknown>[] = []
         }
       }
       case 'demo.saveSkill':
+        // 存成待验证的技能，试跑后员工可以转正
+        if (!memory.skills.some((x) => x.name === p.name))
+          memory.skills.push({ name: String(p.name), description: String(p.description), path: '', status: 'candidate' as const, version: 1, uses: 0, successes: 0, failures: 0 })
         return { ok: true, name: p.name, error: null }
       case 'demo.saveShortcut':
         return { ok: true, error: null }
