@@ -23,7 +23,7 @@ public static class DemoDraft
     private static readonly Words Zh = new(
         "员工演示过一遍的操作步骤（录制后员工审阅过）。",
         "- 每一步照常走确认；网页或程序和录制时不一样时先停下来问员工，不要猜。\n"
-        + "- 标「员工自己填」的地方（密码、验证码等）不要代填，请员工自己输入或交给员工接管。\n"
+        + "- 标「员工自己填」的地方（密码、验证码等）不要用 browser_type / desktop_type 代填；密码保管箱里存了这个网站 / 程序的账号时用 browser_fill_credential / desktop_fill_credential 填，验证码和没存的密码请员工自己输入。\n"
         + "- 「示例」是录制时填的内容，这次填什么以员工的要求为准；员工没说的先问。",
         "用到的网页 / 程序", "步骤", "打开 {0}", "切到「{0}」", "点「{0}」", "在「{0}」里填：{1}", "在「{0}」里填写（员工自己填，没有录制内容）",
         "在「{0}」里选「{1}」", "提交", "按 {0}", "示例", "按我演示过的步骤做：{0}\n\n{1}\n\n这次要填的内容：", "演示的操作", "（说明）{0}");
@@ -31,7 +31,7 @@ public static class DemoDraft
     private static readonly Words Vi = new(
         "Các bước nhân viên đã thao tác mẫu một lần (đã được nhân viên xem lại sau khi ghi).",
         "- Mỗi bước vẫn xác nhận như thường; nếu trang web hoặc phần mềm khác lúc ghi thì dừng lại hỏi nhân viên, không đoán.\n"
-        + "- Chỗ ghi «nhân viên tự nhập» (mật khẩu, mã xác nhận…) không được điền thay, hãy để nhân viên tự nhập.\n"
+        + "- Chỗ ghi «nhân viên tự nhập» (mật khẩu, mã xác nhận…) không điền bằng browser_type / desktop_type; nếu kho mật khẩu có tài khoản cho trang / phần mềm này thì dùng browser_fill_credential / desktop_fill_credential, mã xác nhận và mật khẩu chưa lưu thì để nhân viên tự nhập.\n"
         + "- «Ví dụ» là nội dung lúc ghi; lần này điền gì theo yêu cầu của nhân viên, chưa rõ thì hỏi trước.",
         "Trang web / phần mềm dùng đến", "Các bước", "Mở {0}", "Chuyển sang «{0}»", "Bấm «{0}»", "Điền vào «{0}»: {1}",
         "Điền vào «{0}» (nhân viên tự nhập, không ghi nội dung)", "Chọn «{1}» trong «{0}»", "Gửi", "Nhấn {0}", "ví dụ",
@@ -40,7 +40,7 @@ public static class DemoDraft
     private static readonly Words En = new(
         "Steps the employee demonstrated once (reviewed by the employee after recording).",
         "- Confirm each step as usual; if the page or program looks different from the recording, stop and ask instead of guessing.\n"
-        + "- Do not fill in places marked \"employee enters\" (passwords, codes…); let the employee type them or take over.\n"
+        + "- Do not fill places marked \"employee enters\" (passwords, codes…) with browser_type / desktop_type; if the password vault has an account for this site / program use browser_fill_credential / desktop_fill_credential, otherwise (codes, unsaved passwords) let the employee type them.\n"
         + "- \"Example\" values are what was typed during recording; use what the employee asks for this time and ask if unclear.",
         "Pages / programs used", "Steps", "Open {0}", "Switch to \"{0}\"", "Click \"{0}\"", "In \"{0}\" enter: {1}",
         "In \"{0}\" enter a value (employee enters it, not recorded)", "In \"{0}\" choose \"{1}\"", "Submit", "Press {0}", "example",

@@ -64,7 +64,7 @@ AI 动手之前，屏幕上一个紫色、带说明的「AI 鼠标」滑到要�
 4. **按键白名单**（`DesktopKeys`）：只认固定的命名键和 Ctrl/Shift/Alt 组合；Win 键、Alt+Tab/Esc/Space、Ctrl+Alt、
    Ctrl+Esc、单个字母一律不认（防 Win+R 打开运行框敲命令）。
 5. **确认**：
-   - 密码框（UIA `IsPassword`）、名称像密码 / 验证码的输入框：拦下，AI 不代填（驱动里再拦一次）；
+   - 密码框（UIA `IsPassword`）、名称像密码 / 验证码的输入框：desktop_type 拦下（驱动里再拦一次）；员工在密码保管箱存了这个程序的账号时改用 desktop_fill_credential（docs/password-vault.md）；
    - 身份证、银行卡：先问；
    - 名称像提交、保存、删除、审批、过账、入库……的按钮，回车、Ctrl+S、Delete、Alt+F4 等按键：先问；
    - 「仅可查看」权限：不能填写、不能点提交类按钮、只能按浏览类按键；

@@ -126,7 +126,7 @@ public static partial class BrowserRisk
             var text = $"{el.Label} {el.Name} {el.Type}";
             if (el.Type == "password" || Secret().IsMatch(text))
             {
-                return PolicyDecision.Blocked("密码、验证码请你自己在浏览器窗口里输入，AI 不代填");
+                return PolicyDecision.Blocked("browser_type 不填密码、验证码：员工在密码保管箱存过这个网站的账号时用 browser_fill_credential，否则请员工自己在浏览器窗口里输入");
             }
             if (Personal().IsMatch(text))
             {

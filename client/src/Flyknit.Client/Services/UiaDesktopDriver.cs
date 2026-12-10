@@ -210,6 +210,62 @@ public sealed class UiaDesktopDriver : IDesktopDriver
         return null;
     }, ct);
 
+    /// <summary>
+    /// 密码保管箱代填（docs/password-vault.md）：再核对一次程序名和框的类型；密码不记日志、不进错误信息。
+    /// </summary>
+    public Task<DesktopActionResult> FillSecretAsync(int index, string secret, bool password, IReadOnlyCollection<string> apps, CancellationToken ct) => Act(index, "type", (el, window) =>
+    {
+        if (!apps.Any(a => string.Equals(DesktopRisk.Normalize(a), DesktopRisk.Normalize(window.Process), StringComparison.OrdinalIgnoreCase)))
+        {
+            return "这个窗口不是保存账号时登记的程序，没有代填";
+        }
+        if (el.Current.IsPassword != password)
+        {
+            return password ? "这个控件不是密码框，没有代填" : "这是密码框，用户名不能填到这里";
+        }
+        Foreground(window.Handle);
+        if (TryPattern<ValuePattern>(el, ValuePattern.Pattern, out var value) && !value.Current.IsReadOnly)
+        {
+            try
+            {
+                value.SetValue(secret);
+                return null;
+            }
+            catch (InvalidOperationException)
+            {
+                // 有的密码框不接受 SetValue：改用键盘
+            }
+        }
+        if (!el.Current.IsKeyboardFocusable)
+        {
+            return "这个控件不能输入文字";
+        }
+        el.SetFocus();
+        Thread.Sleep(80);
+        if (DesktopInputGuard.BeforeTyping(window, FocusNow(el)) is { } wrong)
+        {
+            return wrong;
+        }
+        if (!Keyboard.Press(new DesktopKeys.Combo(true, false, false, "A")))
+        {
+            return DesktopInputGuard.InputBlocked;
+        }
+        foreach (var chunk in Chunks(secret, 24))
+        {
+            ct.ThrowIfCancellationRequested();
+            // 焦点被员工点走了就停：密码不能打进别的窗口
+            if (DesktopInputGuard.BeforeTyping(window, FocusNow(el)) is { } moved)
+            {
+                return moved;
+            }
+            if (!Keyboard.Text(chunk))
+            {
+                return DesktopInputGuard.InputBlocked;
+            }
+        }
+        return null;
+    }, ct);
+
     private static IEnumerable<string> Chunks(string text, int size)
     {
         text = text.Replace("\r\n", "\n");

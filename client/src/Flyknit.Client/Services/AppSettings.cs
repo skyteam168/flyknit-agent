@@ -19,6 +19,9 @@ public static class AppPaths
     public static string Library => Path.Combine(Root, "library");
     /// <summary>录音纪要：录音、转写稿、笔记（只在这台电脑上）</summary>
     public static string Meetings => Path.Combine(Root, "meetings");
+
+    /// <summary>密码保管箱（DPAPI 加密，只有这个 Windows 账号解得开，见 docs/password-vault.md）。</summary>
+    public static string Credentials => Path.Combine(Root, "credentials.json");
     public static string Skills => Path.Combine(Root, "skills");
     public static string OrgSkills => Path.Combine(Root, "skills", "org");
     public static string LearnedSkills => Path.Combine(Root, "skills", "learned");

@@ -71,4 +71,12 @@ public interface IBrowserDriver
     /// 只是给员工看的，失败不影响操作；不实现也行。
     /// </summary>
     Task PointAsync(int index, string verb, string label, CancellationToken ct) => Task.CompletedTask;
+
+    /// <summary>
+    /// 密码保管箱代填（docs/password-vault.md）：页面所在网站必须在 <paramref name="hosts"/> 里、填密码时元素必须是密码框，
+    /// 在页面里再核对一次（AI 读页面和填之间页面可能跳走了）。返回 OK / HOST / KIND / NOTFOUND / UNSUPPORTED，
+    /// 实现不得记录 <paramref name="secret"/>。
+    /// </summary>
+    Task<(string Result, BrowserPage? Page)> FillSecretAsync(int index, string secret, bool password, IReadOnlyCollection<string> hosts, CancellationToken ct) =>
+        Task.FromResult<(string, BrowserPage?)>(("UNSUPPORTED", LastPage));
 }

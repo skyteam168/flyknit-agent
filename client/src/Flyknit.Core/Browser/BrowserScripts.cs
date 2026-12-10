@@ -130,6 +130,28 @@ public static class BrowserScripts
         })()
         """;
 
+    /// <summary>
+    /// 密码保管箱代填（docs/password-vault.md）：在页面里再核对一次网站（主机名完全相同）和框的类型，再填。
+    /// 返回 OK / HOST / KIND / NOTFOUND。脚本里带着密码，调用方不得记录脚本内容。
+    /// </summary>
+    public static string FillSecret(int index, string secret, bool password, IReadOnlyCollection<string> hosts) => $$"""
+        (() => {
+          const hosts = {{JsonSerializer.Serialize(hosts.Select(h => h.ToLowerInvariant()))}};
+          const here = location.hostname.toLowerCase().replace(/\.$/, '');
+          if (!hosts.includes(here)) return 'HOST';
+          const el = {{Find(index)}};
+          if (!el || !(el instanceof HTMLInputElement)) return el ? 'KIND' : 'NOTFOUND';
+          const isPwd = el.type === 'password';
+          if ({{(password ? "!isPwd" : "isPwd || ['hidden','checkbox','radio','file','submit','button'].includes(el.type)")}}) return 'KIND';
+          el.scrollIntoView({ block: 'center' });
+          el.focus();
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, {{JsonSerializer.Serialize(secret)}});
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+          return 'OK';
+        })()
+        """;
+
     public static string Select(int index, string option) => $$"""
         (() => {
           const el = {{Find(index)}};

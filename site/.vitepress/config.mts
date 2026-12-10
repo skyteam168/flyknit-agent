@@ -56,6 +56,7 @@ export default defineConfig({
             { text: '连接器', link: '/guide/connectors' },
             { text: '电脑操作', link: '/guide/computer-use' },
             { text: '演示一遍，AI 学会', link: '/guide/demo' },
+            { text: '密码保管箱', link: '/guide/password-vault' },
           ],
         },
         {
