@@ -26,8 +26,18 @@ public class BrowserToolTests
 
         public Task<BrowserPage> ReadAsync(CancellationToken ct) => Task.FromResult(LastPage ??= Page("http://erp/"));
 
+        public List<string> Log { get; } = new();
+        public bool PointThrows { get; set; }
+
+        public Task PointAsync(int index, string verb, string label, CancellationToken ct)
+        {
+            Log.Add($"point {verb} {index} {label}");
+            return PointThrows ? throw new InvalidOperationException("overlay broke") : Task.CompletedTask;
+        }
+
         public Task<(string Result, BrowserPage Page)> RunAsync(string script, string action, CancellationToken ct)
         {
+            Log.Add("run " + action);
             Scripts.Add(script);
             return Task.FromResult((NextResult, LastPage ??= Page("http://erp/")));
         }
@@ -60,6 +70,20 @@ public class BrowserToolTests
     };
 
     private static JsonElement Args(object o) => JsonDocument.Parse(JsonSerializer.Serialize(o)).RootElement.Clone();
+
+    [Fact]
+    public async Task TheAiPointerMovesToTheElementBeforeEachClickTypeAndSelect()
+    {
+        var driver = new FakeDriver { LastPage = Page("http://erp/") };
+        await new BrowserClickTool().ExecuteAsync(Args(new { index = 3 }), Ctx(driver), CancellationToken.None);
+        await new BrowserTypeTool().ExecuteAsync(Args(new { index = 2, text = "120" }), Ctx(driver), CancellationToken.None);
+        Assert.Equal(new[] { "point click 3 查询", "run 点击 [3]「查询」", "point type 2 数量", "run 在 [2]「数量」填写" }, driver.Log);
+        // 显示坏了不影响操作
+        driver.PointThrows = true;
+        var r = await new BrowserClickTool().ExecuteAsync(Args(new { index = 3 }), Ctx(driver), CancellationToken.None);
+        Assert.True(r.Ok);
+        Assert.Equal("run 点击 [3]「查询」", driver.Log[^1]);
+    }
 
     [Theory]
     [InlineData("http://erp/report", RiskLevel.Auto)]

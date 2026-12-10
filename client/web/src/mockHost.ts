@@ -580,6 +580,10 @@ export function createMockHost(): HostTransport {
   const mockTrusted = new Set<string>()
   // 我的保护词（dlp.*）
   const mockMyTerms: { id: number; value: string; label: string; created_at: string }[] = [{ id: 1, value: '新配方A7', label: '配方', created_at: '2026-11-30T08:00:00Z' }]
+  // 密码保管箱（vault.*）：模拟宿主同样不回密码
+  const mockVault: { id: string; name: string; username: string; sites: string[]; apps: string[]; autoUse: boolean; createdAt: string; lastUsedAt: string | null }[] = [
+    { id: 'a1b2c3d4e5f6', name: 'ERP 系统', username: 'nguyen.van.a', sites: ['erp.flyknit.local'], apps: ['erp'], autoUse: true, createdAt: '2026-12-01T08:00:00Z', lastUsedAt: null },
+  ]
   // 迁移包（migration.*）
 const mockMigrationHistory: Record<string, unknown>[] = []
   // 开发预览用的假产出文件
@@ -2280,6 +2284,27 @@ const mockMigrationHistory: Record<string, unknown>[] = []
         for (const term of mockMyTerms) add(term.label, text.split(term.value).length - 1)
         return { ok: true, data: { enabled: true, counts } }
       }
+      case 'vault.list':
+        return { enabled: true, items: JSON.parse(JSON.stringify(mockVault)) }
+      case 'vault.save': {
+        const name = String(p.name ?? '').trim()
+        const sites = (p.sites as string[]) ?? []
+        const apps = ((p.apps as string[]) ?? []).map((a) => a.replace(/\.exe$/i, ''))
+        if (!name) return { ok: false, error: 'invalid_name' }
+        if (!sites.length && !apps.length) return { ok: false, error: 'invalid_target' }
+        const old = mockVault.find((x) => x.id === p.id)
+        if (!old && !p.password) return { ok: false, error: 'need_password' }
+        if (mockVault.some((x) => x !== old && x.name === name)) return { ok: false, error: 'exists' }
+        const item = { id: old?.id ?? Math.random().toString(16).slice(2, 14), name, username: String(p.username ?? ''), sites, apps, autoUse: !!p.autoUse, createdAt: old?.createdAt ?? new Date().toISOString(), lastUsedAt: old?.lastUsedAt ?? null }
+        if (old) Object.assign(old, item)
+        else mockVault.push(item)
+        return { ok: true, item }
+      }
+      case 'vault.delete': {
+        const i = mockVault.findIndex((x) => x.id === p.id)
+        if (i >= 0) mockVault.splice(i, 1)
+        return { ok: i >= 0 }
+      }
       case 'dlp.myTerms':
         return { ok: true, data: mockMyTerms }
       case 'dlp.addTerm': {
@@ -2848,6 +2873,9 @@ const mockMigrationHistory: Record<string, unknown>[] = []
         }
       }
       case 'demo.saveSkill':
+        // 存成待验证的技能，试跑后员工可以转正
+        if (!memory.skills.some((x) => x.name === p.name))
+          memory.skills.push({ name: String(p.name), description: String(p.description), path: '', status: 'candidate' as const, version: 1, uses: 0, successes: 0, failures: 0 })
         return { ok: true, name: p.name, error: null }
       case 'demo.saveShortcut':
         return { ok: true, error: null }

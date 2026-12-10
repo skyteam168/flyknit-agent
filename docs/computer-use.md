@@ -38,6 +38,16 @@
 工具：`desktop_windows`（列出允许的窗口）、`desktop_read`（读控件，带编号）、`desktop_click`、`desktop_type`、
 `desktop_key`、`desktop_scroll`。工具类别 `desktop`（专家、团队可以整类关掉）。
 
+## 2.1 看得见 AI 在点哪里（AI 鼠标）
+
+AI 动手之前，屏幕上一个紫色、带说明的「AI 鼠标」滑到要操作的控件上（约 0.35 秒），落下时一圈波纹，旁边写「AI 正在点『保存』」「AI 正在填『数量』」：
+
+- **桌面程序**：`Windows/AiPointer.cs`，点穿、不抢焦点的置顶小窗，按 UIA `BoundingRectangle`（物理像素）摆；
+  `UiaDesktopDriver.Act` 在核对完控件可用后、动手前调 `onPoint` 并等它到位。和员工自己的鼠标分开：用控件接口点的时候员工的鼠标不动。
+- **AI 浏览器**：`BrowserScripts.Point` 注入页面，在 shadow DOM 里画光标（输入框 / 下拉框外面再亮一圈），`pointer-events:none`；
+  `browser_click / browser_type / browser_select` 经 `IBrowserDriver.PointAsync` 先显示再执行。
+- 只是显示：出错吞掉、不影响操作（`BrowserToolTests` 有覆盖）；几秒没动作自己淡掉；任务结束收起。
+
 ## 3. 安全
 
 不变量（违反即错误）：
@@ -54,7 +64,7 @@
 4. **按键白名单**（`DesktopKeys`）：只认固定的命名键和 Ctrl/Shift/Alt 组合；Win 键、Alt+Tab/Esc/Space、Ctrl+Alt、
    Ctrl+Esc、单个字母一律不认（防 Win+R 打开运行框敲命令）。
 5. **确认**：
-   - 密码框（UIA `IsPassword`）、名称像密码 / 验证码的输入框：拦下，AI 不代填（驱动里再拦一次）；
+   - 密码框（UIA `IsPassword`）、名称像密码 / 验证码的输入框：desktop_type 拦下（驱动里再拦一次）；员工在密码保管箱存了这个程序的账号时改用 desktop_fill_credential（docs/password-vault.md）；
    - 身份证、银行卡：先问；
    - 名称像提交、保存、删除、审批、过账、入库……的按钮，回车、Ctrl+S、Delete、Alt+F4 等按键：先问；
    - 「仅可查看」权限：不能填写、不能点提交类按钮、只能按浏览类按键；

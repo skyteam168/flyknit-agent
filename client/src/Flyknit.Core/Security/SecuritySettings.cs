@@ -82,6 +82,9 @@ public sealed class SecuritySettings
     /// <summary>演示一遍，AI 学会：录员工在浏览器 / 程序里的操作，审阅后存成技能或快捷指令（docs/demonstrations.md）。默认关闭。</summary>
     public const string Demonstrations = "demonstrations";
 
+    /// <summary>密码保管箱：员工把账号密码存在本机（DPAPI 加密、绑定网站 / 程序），AI 登录时代填，密码不经过模型（docs/password-vault.md）。默认关闭。</summary>
+    public const string PasswordVault = "password_vault";
+
     /// <summary>电脑操作时每一次点击、填写、按键都先问员工。默认开。</summary>
     public const string ComputerUseConfirmAll = "computer_use_confirm_all";
 

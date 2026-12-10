@@ -16,6 +16,8 @@ public static class PlanMode
     {
         "write_file", "edit_file", "multi_edit", "delete_path", "create_document", "edit_document", "open_app", "git_commit", "create_pull_request",
         "browser_click", "browser_type", "browser_select",
+        // 密码保管箱代填：计划模式不登录；读到疑似注入后（同一张表）每次都问
+        "browser_fill_credential", "desktop_fill_credential",
     };
 
     public static bool Allows(ITool tool) => tool switch

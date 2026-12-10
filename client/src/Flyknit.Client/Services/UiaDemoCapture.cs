@@ -89,7 +89,7 @@ public sealed class UiaDemoCapture : IDemoCaptureSource
 
     private void OnFocus(AutomationElement? el)
     {
-        if (el is null || el.Current.ProcessId == _self)
+        if (el is null || el.Current.ProcessId == _self || IsShell(el))
         {
             return;
         }
@@ -116,7 +116,7 @@ public sealed class UiaDemoCapture : IDemoCaptureSource
 
     private void OnInvoked(AutomationElement? el)
     {
-        if (el is null || el.Current.ProcessId == _self)
+        if (el is null || el.Current.ProcessId == _self || IsShell(el))
         {
             return;
         }
@@ -133,7 +133,7 @@ public sealed class UiaDemoCapture : IDemoCaptureSource
 
     private void OnSelected(AutomationElement? el)
     {
-        if (el is null || el.Current.ProcessId == _self)
+        if (el is null || el.Current.ProcessId == _self || IsShell(el))
         {
             return;
         }
@@ -193,6 +193,16 @@ public sealed class UiaDemoCapture : IDemoCaptureSource
     }
 
     private void Emit(DemoEvent e) => _sink?.Invoke(e with { Source = "desktop" });
+
+    /// <summary>
+    /// 桌面（Progman / WorkerW）、任务栏上的动作不录：点桌面图标、点任务栏按钮只是「去打开 / 切到某个程序」，
+    /// 随后切到那个程序时会记「切到 XX」。
+    /// </summary>
+    private static bool IsShell(AutomationElement el)
+    {
+        var cls = TopWindow(el)?.Current.ClassName ?? "";
+        return cls is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd";
+    }
 
     private static AutomationElement? TopWindow(AutomationElement el)
     {

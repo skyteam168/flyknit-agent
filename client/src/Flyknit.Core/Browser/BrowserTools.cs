@@ -126,7 +126,7 @@ public static partial class BrowserRisk
             var text = $"{el.Label} {el.Name} {el.Type}";
             if (el.Type == "password" || Secret().IsMatch(text))
             {
-                return PolicyDecision.Blocked("密码、验证码请你自己在浏览器窗口里输入，AI 不代填");
+                return PolicyDecision.Blocked("browser_type 不填密码、验证码：员工在密码保管箱存过这个网站的账号时用 browser_fill_credential，否则请员工自己在浏览器窗口里输入");
             }
             if (Personal().IsMatch(text))
             {
@@ -180,6 +180,22 @@ public abstract class BrowserToolBase : ITool
             sb.AppendLine(e.Describe());
         }
         return sb.ToString().TrimEnd();
+    }
+
+    /// <summary>先让 AI 鼠标滑到元素上（员工看得见要点哪里），再动手。显示出错不影响操作。</summary>
+    protected static async Task<ToolResult> PointThenRun(ToolContext ctx, int index, string verb, string label, string script, string action, CancellationToken ct)
+    {
+        if (Driver(ctx) is { } driver)
+        {
+            try
+            {
+                await driver.PointAsync(index, verb, label, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+            }
+        }
+        return await Run(ctx, script, action, ct);
     }
 
     protected static async Task<ToolResult> Run(ToolContext ctx, string script, string action, CancellationToken ct)
@@ -244,7 +260,7 @@ public sealed class BrowserClickTool : BrowserToolBase
     {
         var i = args.Int("index", -1);
         var label = Driver(ctx)?.LastPage?.Element(i)?.Label ?? "";
-        return Run(ctx, BrowserScripts.Click(i), $"点击 [{i}]{(label.Length > 0 ? $"「{label}」" : "")}", ct);
+        return PointThenRun(ctx, i, "click", label, BrowserScripts.Click(i), $"点击 [{i}]{(label.Length > 0 ? $"「{label}」" : "")}", ct);
     }
 }
 
@@ -264,7 +280,8 @@ public sealed class BrowserTypeTool : BrowserToolBase
     public override Task<ToolResult> ExecuteAsync(JsonElement args, ToolContext ctx, CancellationToken ct)
     {
         var i = args.Int("index", -1);
-        return Run(ctx, BrowserScripts.Type(i, args.Str("text"), args.Bool("submit", false)), $"在 [{i}] 填写", ct);
+        var label = Driver(ctx)?.LastPage?.Element(i)?.Label ?? "";
+        return PointThenRun(ctx, i, "type", label, BrowserScripts.Type(i, args.Str("text"), args.Bool("submit", false)), $"在 [{i}]{(label.Length > 0 ? $"「{label}」" : "")}填写", ct);
     }
 }
 
@@ -281,7 +298,8 @@ public sealed class BrowserSelectTool : BrowserToolBase
     public override Task<ToolResult> ExecuteAsync(JsonElement args, ToolContext ctx, CancellationToken ct)
     {
         var i = args.Int("index", -1);
-        return Run(ctx, BrowserScripts.Select(i, args.Str("option")), $"在 [{i}] 选择「{args.Str("option")}」", ct);
+        var label = Driver(ctx)?.LastPage?.Element(i)?.Label ?? "";
+        return PointThenRun(ctx, i, "select", label, BrowserScripts.Select(i, args.Str("option")), $"在 [{i}]{(label.Length > 0 ? $"「{label}」" : "")}选择「{args.Str("option")}」", ct);
     }
 }
 

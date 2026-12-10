@@ -150,6 +150,12 @@ public sealed partial class AgentHost : IDisposable
     /// <summary>换电脑的迁移包（Core/Migration）：导出 / 导入对话、项目、定时任务。安全中心 data_migration 默认关。</summary>
     public Flyknit.Core.Migration.MigrationFeature Migration { get; }
 
+    /// <summary>密码保管箱（IT 打开 password_vault 才有入口和代填工具）。</summary>
+    public Flyknit.Core.Credentials.CredentialVault Vault { get; } =
+        new(AppPaths.Credentials, new Flyknit.Core.Credentials.DpapiSecretProtector());
+
+    private bool VaultEnabled => Security.On(SecuritySettings.PasswordVault, fallback: false);
+
     /// <summary>分享对话（Core/Sharing，docs/conversation-share.md）：链接、附件、分享图片。</summary>
     public Flyknit.Core.Sharing.ShareFeature Shares { get; }
 
@@ -550,6 +556,9 @@ public sealed partial class AgentHost : IDisposable
                 new Flyknit.Core.Lsp.LspRunExtension(Lsp.Hub, () => Security.On(SecuritySettings.DeveloperTools, fallback: false)),
                 // 电脑操作（desktop_* 工具，UI Automation）：IT 打开「电脑操作」+ 办事对话；能操作哪些程序看命令策略 desktop_apps
                 new Flyknit.Core.Desktop.DesktopRunExtension(() => DesktopEnabled, DesktopFor, DesktopOptionsNow),
+                // 密码保管箱：员工存过的账号按名字代填（browser_fill_credential / desktop_fill_credential），密码不经过模型（Core/Credentials）
+                new Flyknit.Core.Credentials.CredentialRunExtension(() => VaultEnabled, () => Vault,
+                    conv => DesktopEnabled ? DesktopFor(conv) : null, DesktopOptionsNow),
                 // 运行环境包：告诉模型这台电脑有哪些 Python / Node / Git（Core/Runtimes）
                 new Flyknit.Core.Runtimes.RuntimeRunExtension(Runtimes),
                 // 出图：generate_image（服务端生图模型）+ render_image（本机 HTML 排版成 PNG）（Core/Images）
@@ -632,6 +641,7 @@ public sealed partial class AgentHost : IDisposable
         Shares = new Flyknit.Core.Sharing.ShareFeature(Server, Store);
         var meetingStore = new Flyknit.Core.Meetings.MeetingStore(AppPaths.Meetings);
         BridgeModules = new Flyknit.Core.Hosting.BridgeModuleRegistry().Register(Teams).Register(Notices).Register(Outcomes).Register(Demonstrations).Register(HomeScenes).Register(Insights).Register(Assets).Register(Code).Register(UserTerminals).Register(Projects).Register(SourceControl).Register(Lsp).Register(TrustedFolders).Register(Migration)
+            .Register(new Flyknit.Core.Credentials.CredentialVaultFeature(() => VaultEnabled, Vault))
             .Register(Shares).Register(new Flyknit.Core.Dlp.DlpFeature(Server.SendShareAsync))
             .Register(new Flyknit.Core.Speech.ReadAloudFeature(Server))
             .Register(Voice)

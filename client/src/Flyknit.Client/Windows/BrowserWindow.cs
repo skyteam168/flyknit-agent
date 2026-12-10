@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Text.Json;
@@ -183,6 +184,19 @@ public sealed class BrowserWindow : Window, IBrowserDriver
         return await SnapshotAsync(NativeStrings.T("browser.reading"));
     });
 
+    /// <summary>AI 鼠标：动手之前让页面上的光标滑到元素上（约 0.35 秒），员工看得见要点哪里。</summary>
+    public Task PointAsync(int index, string verb, string label, CancellationToken ct) => AsAi(ct, async () =>
+    {
+        await EnsureAsync();
+        var text = NativeStrings.T("ai.pointer." + (verb is "type" or "select" ? verb : "click")).Replace("{label}", label.Length > 0 ? label : "…");
+        var raw = await _web.CoreWebView2.ExecuteScriptAsync(BrowserScripts.Point(index, verb, text));
+        if (Decode(raw) == "OK")
+        {
+            await Task.Delay(380, ct);
+        }
+        return true;
+    });
+
     public Task<(string Result, BrowserPage Page)> RunAsync(string script, string action, CancellationToken ct) => AsAi(ct, async () =>
     {
         await EnsureAsync();
@@ -201,6 +215,30 @@ public sealed class BrowserWindow : Window, IBrowserDriver
         }
         await Task.Delay(SettleDelay, ct);
         return (result, await SnapshotAsync(action));
+    });
+
+    /// <summary>
+    /// 密码保管箱代填：脚本在页面里核对网站和框的类型再填。脚本里有密码，不经过 RunAsync、不记日志、不显示在动作提示里。
+    /// </summary>
+    public Task<(string Result, BrowserPage? Page)> FillSecretAsync(int index, string secret, bool password, IReadOnlyCollection<string> hosts, CancellationToken ct) => AsAi(ct, async () =>
+    {
+        await EnsureAsync();
+        var action = NativeStrings.T(password ? "vault.filling.password" : "vault.filling.username");
+        SetAction(action);
+        StateChanged?.Invoke(LastPage, action, null);
+        string result;
+        try
+        {
+            result = Decode(await _web.CoreWebView2.ExecuteScriptAsync(BrowserScripts.FillSecret(index, secret, password, hosts)));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // 异常信息里不会带脚本内容；只记类型
+            Log.Warn($"代填没成功：{ex.GetType().Name}");
+            result = "UNSUPPORTED";
+        }
+        await Task.Delay(SettleDelay, ct);
+        return (result, (BrowserPage?)await SnapshotAsync(action));
     });
 
     // ---------- 内部 ----------

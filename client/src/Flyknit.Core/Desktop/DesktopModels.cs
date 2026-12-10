@@ -50,7 +50,7 @@ public sealed record DesktopElement
         var extra = new List<string>();
         if (IsPassword)
         {
-            extra.Add("密码框，AI 不能填写");
+            extra.Add("密码框，AI 不能填写（保管箱里有账号时用 desktop_fill_credential）");
         }
         else if (Value.Length > 0 && Value != Name)
         {
@@ -113,4 +113,11 @@ public interface IDesktopDriver
 
     /// <summary>滚动：index 为 0 时滚动整个窗口；direction 为 up / down / left / right。</summary>
     Task<DesktopActionResult> ScrollAsync(int index, string direction, int amount, CancellationToken ct);
+
+    /// <summary>
+    /// 密码保管箱代填（docs/password-vault.md）：窗口所属程序必须在 <paramref name="apps"/> 里；填密码时控件必须是密码框，
+    /// 填用户名时不能是密码框。实现不得记录 <paramref name="secret"/>。
+    /// </summary>
+    Task<DesktopActionResult> FillSecretAsync(int index, string secret, bool password, IReadOnlyCollection<string> apps, CancellationToken ct) =>
+        Task.FromResult(DesktopActionResult.Fail("这台电脑不支持代填"));
 }

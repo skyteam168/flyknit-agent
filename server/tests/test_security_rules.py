@@ -140,6 +140,8 @@ def test_a_setting_only_exists_if_something_enforces_it():
         "data_migration",
         # 客户端 AgentHost.CreateDemonstrations 读它：演示一遍，AI 学会（录制只在员工电脑上，关着时没有入口）
         "demonstrations",
+        # 客户端 AgentHost.Vault 读它：密码保管箱（账号存在员工电脑上，AI 登录时代填，见 docs/password-vault.md）
+        "password_vault",
         # 客户端 AgentHost.Desktop 读这两项：电脑操作开关、每一步都先确认（docs/computer-use.md）
         "computer_use",
         "computer_use_confirm_all",

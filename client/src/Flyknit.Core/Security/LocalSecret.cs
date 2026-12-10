@@ -63,6 +63,28 @@ public static class LocalSecret
     }
 
     /// <summary>
+    /// 严格保护（密码保管箱用）：加不了密就抛异常，绝不退回明文。只有 Windows 能用。
+    /// </summary>
+    public static string ProtectStrict(string plain)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            throw new PlatformNotSupportedException("这台电脑不支持 Windows 数据保护，不能保存密码");
+        }
+        return Marker + Convert.ToBase64String(Dpapi(Encoding.UTF8.GetBytes(plain), protect: true));
+    }
+
+    /// <summary>严格还原：解不开（换了 Windows 账号、文件从别的电脑拷来）抛异常。</summary>
+    public static string UnprotectStrict(string stored)
+    {
+        if (!OperatingSystem.IsWindows() || !IsProtected(stored))
+        {
+            throw new InvalidOperationException("保存的密码解不开（可能来自其他 Windows 账号或电脑）");
+        }
+        return Encoding.UTF8.GetString(Dpapi(Convert.FromBase64String(stored[Marker.Length..]), protect: false));
+    }
+
+    /// <summary>
     /// 直接调 crypt32 的 DPAPI。不用 System.Security.Cryptography.ProtectedData，
     /// 是因为那在 .NET 8 里是单独的 NuGet 包，为了两个方法多带一个依赖不值得。
     /// </summary>

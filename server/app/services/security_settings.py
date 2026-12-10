@@ -368,6 +368,14 @@ SETTINGS: tuple[Setting, ...] = (
              "AI 照着做时每一步照常确认。一次最多录 30 分钟。默认关闭。",
     ),
     Setting(
+        key="password_vault", kind="bool", default=False, locked=True,
+        title="密码保管箱（AI 代填登录密码）",
+        risk="打开后，员工可以把常用系统的账号密码存在自己电脑上（用 Windows 账号加密，不上传服务器，换电脑或换 Windows 账号就读不出来），"
+             "并登记只能用在哪些网站 / 程序上。AI 办事遇到这些登录框时按名字代填，密码不经过模型、不进对话记录和日志；"
+             "网址不完全一致（疑似仿冒页面）不填，只填到密码框里。员工保存时可以勾「以后直接用，不再问」，否则每次代填前先问；"
+             "读到可疑网页内容后照样每次问。验证码、短信码不代填。默认关闭。",
+    ),
+    Setting(
         key="computer_use_confirm_all", kind="bool", default=True, locked=True,
         title="电脑操作：每一步都先确认",
         risk="关闭后，电脑操作里普通的点击、填写、翻页不再逐次确认（会提交、保存、删除的操作、敏感信息照样先问）。"

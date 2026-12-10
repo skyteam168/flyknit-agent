@@ -40,6 +40,7 @@ import ChannelsPanel from './ChannelsPanel.vue'
 import MobilePanel from './MobilePanel.vue'
 import MigrationCard from '../features/migration/MigrationCard.vue'
 import MyTermsCard from '../features/privacy/MyTermsCard.vue'
+import VaultCard from '../features/vault/VaultCard.vue'
 
 const { t } = useI18n()
 const themes: Theme[] = ['system', 'light', 'dark']
@@ -635,6 +636,8 @@ const SOUND_CUES = ['done', 'attention', 'failed'] as const
         <AuditLog v-else-if="page === 'security' && auditOpen" @back="auditOpen = false" />
         <template v-else-if="page === 'security'">
           <SecurityPanel @open-audit="openAudit" />
+          <!-- 密码保管箱（features/vault）：IT 打开 password_vault 才显示 -->
+          <VaultCard />
           <section class="card">
             <h3 class="row-head">
               <span>{{ t('settings.approvals') }}</span>

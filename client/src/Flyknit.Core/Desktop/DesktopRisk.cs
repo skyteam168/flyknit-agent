@@ -216,7 +216,7 @@ public static partial class DesktopRisk
         {
             if (el.IsPassword || Secret().IsMatch(el.Name))
             {
-                return PolicyDecision.Blocked("密码、验证码请你自己输入，AI 不代填");
+                return PolicyDecision.Blocked("desktop_type 不填密码、验证码：员工在密码保管箱存过这个程序的账号时用 desktop_fill_credential，否则请员工自己输入");
             }
             if (Personal().IsMatch(el.Name))
             {
