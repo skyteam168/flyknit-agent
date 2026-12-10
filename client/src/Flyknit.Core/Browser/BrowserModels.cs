@@ -65,4 +65,10 @@ public interface IBrowserDriver
 
     /// <summary>执行一段页面脚本（BrowserScripts 里的），返回脚本的字符串结果，然后重新读页面。</summary>
     Task<(string Result, BrowserPage Page)> RunAsync(string script, string action, CancellationToken ct);
+
+    /// <summary>
+    /// 动手之前在页面上显示 AI 鼠标滑到第 <paramref name="index"/> 个元素（click / type / select），等它到位再返回。
+    /// 只是给员工看的，失败不影响操作；不实现也行。
+    /// </summary>
+    Task PointAsync(int index, string verb, string label, CancellationToken ct) => Task.CompletedTask;
 }

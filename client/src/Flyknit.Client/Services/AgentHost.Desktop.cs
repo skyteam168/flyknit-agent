@@ -19,6 +19,7 @@ public sealed partial class AgentHost
 {
     private readonly ConcurrentDictionary<string, UiaDesktopDriver> _desktopDrivers = new();
     private DesktopBanner? _desktopBanner;
+    private AiPointer? _aiPointer;
 
     private bool DesktopEnabled => Security.On(SecuritySettings.ComputerUse, fallback: false);
 
@@ -32,7 +33,7 @@ public sealed partial class AgentHost
         {
             return null;
         }
-        return _desktopDrivers.GetOrAdd(conv.Id, id => new UiaDesktopDriver(window => ShowDesktopBanner(id, window)));
+        return _desktopDrivers.GetOrAdd(conv.Id, id => new UiaDesktopDriver(window => ShowDesktopBanner(id, window), ShowAiPointer));
     }
 
     private void ShowDesktopBanner(string conversationId, DesktopWindow window)
@@ -53,6 +54,27 @@ public sealed partial class AgentHost
         }
     }
 
+    /// <summary>
+    /// AI 鼠标（Windows/AiPointer.cs）：在工作线程上被调用，切到界面线程摆好光标（最多等 1 秒）。
+    /// 显示出错只记日志，不影响这一步。
+    /// </summary>
+    private void ShowAiPointer(int x, int y, string verb, string label)
+    {
+        if (System.Windows.Application.Current is not { } app)
+        {
+            return;
+        }
+        try
+        {
+            var text = NativeStrings.T("ai.pointer." + (verb == "type" ? "type" : "click")).Replace("{label}", label.Length > 0 ? label : "…");
+            app.Dispatcher.Invoke(() => (_aiPointer ??= new AiPointer()).MoveTo(x, y, text), DispatcherPriority.Send, CancellationToken.None, TimeSpan.FromSeconds(1));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Log.Error("电脑操作：AI 鼠标显示失败", ex);
+        }
+    }
+
     private void ShowBannerOnUi(System.Windows.Application app, string conversationId, DesktopWindow window)
     {
         if (_desktopBanner is null)
@@ -66,7 +88,11 @@ public sealed partial class AgentHost
             RunFinished += info =>
             {
                 _desktopDrivers.TryRemove(info.ConversationId, out _);
-                app.Dispatcher.BeginInvoke(() => _desktopBanner?.HideFor(info.ConversationId));
+                app.Dispatcher.BeginInvoke(() =>
+                {
+                    _desktopBanner?.HideFor(info.ConversationId);
+                    _aiPointer?.HideNow();
+                });
             };
         }
         _desktopBanner.ShowFor(conversationId, window.Title, window.Handle);

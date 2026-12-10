@@ -38,6 +38,16 @@
 工具：`desktop_windows`（列出允许的窗口）、`desktop_read`（读控件，带编号）、`desktop_click`、`desktop_type`、
 `desktop_key`、`desktop_scroll`。工具类别 `desktop`（专家、团队可以整类关掉）。
 
+## 2.1 看得见 AI 在点哪里（AI 鼠标）
+
+AI 动手之前，屏幕上一个紫色、带说明的「AI 鼠标」滑到要操作的控件上（约 0.35 秒），落下时一圈波纹，旁边写「AI 正在点『保存』」「AI 正在填『数量』」：
+
+- **桌面程序**：`Windows/AiPointer.cs`，点穿、不抢焦点的置顶小窗，按 UIA `BoundingRectangle`（物理像素）摆；
+  `UiaDesktopDriver.Act` 在核对完控件可用后、动手前调 `onPoint` 并等它到位。和员工自己的鼠标分开：用控件接口点的时候员工的鼠标不动。
+- **AI 浏览器**：`BrowserScripts.Point` 注入页面，在 shadow DOM 里画光标（输入框 / 下拉框外面再亮一圈），`pointer-events:none`；
+  `browser_click / browser_type / browser_select` 经 `IBrowserDriver.PointAsync` 先显示再执行。
+- 只是显示：出错吞掉、不影响操作（`BrowserToolTests` 有覆盖）；几秒没动作自己淡掉；任务结束收起。
+
 ## 3. 安全
 
 不变量（违反即错误）：

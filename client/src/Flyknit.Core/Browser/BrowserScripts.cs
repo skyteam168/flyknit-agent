@@ -45,6 +45,54 @@ public static class BrowserScripts
 
     private static string Find(int index) => $"document.querySelector('[data-fk-idx=\"{index}\"]')";
 
+    /// <summary>
+    /// AI 鼠标（docs/computer-use.md「看得见 AI 在点哪里」）：动手之前在页面上画一个带「AI」字样的光标，
+    /// 从上一次的位置滑到要操作的元素上，落下时一圈波纹，旁边一行说明（宿主给好三语文字）。
+    /// 只是显示：画在 shadow DOM 里、鼠标点穿，不改页面内容；几秒没动作自己淡掉。
+    /// </summary>
+    public static string Point(int index, string verb, string text) => $$$"""
+        (() => {
+          const el = {{{Find(index)}}};
+          if (!el) return 'NOTFOUND';
+          el.scrollIntoView({ block: 'center' });
+          const r = el.getBoundingClientRect();
+          const x = Math.round(r.left + Math.min(r.width / 2, 40)), y = Math.round(r.top + r.height / 2);
+          let host = document.querySelector('fk-ai-pointer');
+          if (!host) {
+            host = document.createElement('fk-ai-pointer');
+            host.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483647;';
+            const root = host.attachShadow({ mode: 'open' });
+            root.innerHTML = `<style>
+              .p{position:fixed;left:0;top:0;transition:transform .32s cubic-bezier(.2,.7,.3,1),opacity .4s;will-change:transform}
+              .p svg{filter:drop-shadow(0 2px 3px rgba(0,0,0,.35))}
+              .b{position:absolute;left:22px;top:20px;white-space:nowrap;max-width:280px;overflow:hidden;text-overflow:ellipsis;
+                 padding:3px 9px;border-radius:999px;background:#4f46e5;color:#fff;font:600 12px/1.4 system-ui,'Microsoft YaHei',sans-serif}
+              .r{position:absolute;left:-14px;top:-14px;width:28px;height:28px;border-radius:50%;border:2px solid #6366f1;opacity:0}
+              .r.go{animation:fkr .6s ease-out}
+              .f{position:fixed;border:2px solid #6366f1;border-radius:6px;box-shadow:0 0 0 4px rgba(99,102,241,.18);opacity:0;transition:opacity .3s}
+              @keyframes fkr{from{transform:scale(.4);opacity:.9}to{transform:scale(1.8);opacity:0}}
+            </style><div class="f"></div><div class="p"><div class="r"></div>
+              <svg width="22" height="26" viewBox="0 0 22 26"><path d="M2 2 L2 21 L7.5 16 L11 24 L14.5 22.5 L11 15 L19 15 Z" fill="#4f46e5" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg>
+              <div class="b"></div></div>`;
+            (document.body || document.documentElement).appendChild(host);
+            const p0 = host.shadowRoot.querySelector('.p');
+            p0.style.transform = `translate(${Math.round(innerWidth / 2)}px, ${Math.round(innerHeight * 0.8)}px)`;
+          }
+          const root = host.shadowRoot, p = root.querySelector('.p'), ring = root.querySelector('.r'), b = root.querySelector('.b'), f = root.querySelector('.f');
+          b.textContent = {{{JsonSerializer.Serialize(text)}}};
+          p.style.opacity = '1';
+          void p.offsetWidth;
+          p.style.transform = `translate(${x}px, ${y}px)`;
+          const verb = {{{JsonSerializer.Serialize(verb)}}};
+          Object.assign(f.style, { left: (r.left - 3) + 'px', top: (r.top - 3) + 'px', width: (r.width + 6) + 'px', height: (r.height + 6) + 'px' });
+          f.style.opacity = verb === 'type' || verb === 'select' ? '1' : '0';
+          clearTimeout(host._t1); clearTimeout(host._t2);
+          host._t1 = setTimeout(() => { ring.classList.remove('go'); void ring.offsetWidth; ring.classList.add('go'); }, 320);
+          host._t2 = setTimeout(() => { p.style.opacity = '0'; f.style.opacity = '0'; }, 3500);
+          return 'OK';
+        })()
+        """;
+
     public static string Click(int index) => $$"""
         (() => {
           const el = {{Find(index)}};

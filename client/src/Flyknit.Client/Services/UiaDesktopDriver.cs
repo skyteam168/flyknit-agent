@@ -33,7 +33,15 @@ public sealed class UiaDesktopDriver : IDesktopDriver
     private Dictionary<int, AutomationElement> _map = new();
 
     /// <param name="onAction">每次读、点、填之前调用（宿主用它显示「AI 正在操作」提示条）。</param>
-    public UiaDesktopDriver(Action<DesktopWindow> onAction) => _onAction = onAction;
+    private readonly Action<int, int, string, string>? _onPoint;
+
+    /// <param name="onAction">AI 要操作某个窗口了（显示顶部提示条）。</param>
+    /// <param name="onPoint">AI 鼠标：动手前滑到控件上（屏幕物理像素 x、y，click / type，控件名）。</param>
+    public UiaDesktopDriver(Action<DesktopWindow> onAction, Action<int, int, string, string>? onPoint = null)
+    {
+        _onAction = onAction;
+        _onPoint = onPoint;
+    }
 
     public DesktopSnapshot? Last { get; private set; }
 
@@ -100,7 +108,7 @@ public sealed class UiaDesktopDriver : IDesktopDriver
         return Snapshot(window);
     }, ct);
 
-    public Task<DesktopActionResult> ClickAsync(int index, CancellationToken ct) => Act(index, (el, window) =>
+    public Task<DesktopActionResult> ClickAsync(int index, CancellationToken ct) => Act(index, "click", (el, window) =>
     {
         Foreground(window.Handle);
         if (TryPattern<InvokePattern>(el, InvokePattern.Pattern, out var invoke))
@@ -144,7 +152,7 @@ public sealed class UiaDesktopDriver : IDesktopDriver
         return null;
     }, ct);
 
-    public Task<DesktopActionResult> TypeAsync(int index, string text, bool submit, CancellationToken ct) => Act(index, (el, window) =>
+    public Task<DesktopActionResult> TypeAsync(int index, string text, bool submit, CancellationToken ct) => Act(index, "type", (el, window) =>
     {
         if (el.Current.IsPassword)
         {
@@ -293,7 +301,7 @@ public sealed class UiaDesktopDriver : IDesktopDriver
         return After(Last.Window);
     }, ct);
 
-    private Task<DesktopActionResult> Act(int index, Func<AutomationElement, DesktopWindow, string?> action, CancellationToken ct) => Task.Run(() =>
+    private Task<DesktopActionResult> Act(int index, string verb, Func<AutomationElement, DesktopWindow, string?> action, CancellationToken ct) => Task.Run(() =>
     {
         if (Last is null)
         {
@@ -316,6 +324,8 @@ public sealed class UiaDesktopDriver : IDesktopDriver
             {
                 return DesktopActionResult.Fail($"[{index}] 现在不可用（灰色），可能要先完成前面的步骤", Last);
             }
+            PointAt(el, verb);
+            ct.ThrowIfCancellationRequested();
             if (action(el, Last.Window) is { } error)
             {
                 return DesktopActionResult.Fail(error, Last);
@@ -327,6 +337,30 @@ public sealed class UiaDesktopDriver : IDesktopDriver
         }
         return After(Last.Window);
     }, ct);
+
+    /// <summary>AI 鼠标滑到控件上，等它到位（约 0.35 秒）再动手。只是显示，出错不影响操作。</summary>
+    private void PointAt(AutomationElement el, string verb)
+    {
+        if (_onPoint is null)
+        {
+            return;
+        }
+        try
+        {
+            var r = el.Current.BoundingRectangle;
+            if (r.IsEmpty || double.IsInfinity(r.Width) || r.Width < 1 || r.Height < 1)
+            {
+                return;
+            }
+            // 按钮点中间；输入框指在左边一点（像人去点输入框那样）
+            var x = verb == "type" ? r.Left + Math.Min(r.Width / 2, 24) : r.Left + r.Width / 2;
+            _onPoint((int)x, (int)(r.Top + r.Height / 2), verb, el.Current.Name ?? "");
+            Thread.Sleep(380);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+        }
+    }
 
     /// <summary>操作后等界面反应，再读：同一个程序弹出了新窗口（对话框）就读新窗口。</summary>
     private DesktopActionResult After(DesktopWindow window)

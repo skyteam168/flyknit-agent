@@ -183,6 +183,19 @@ public sealed class BrowserWindow : Window, IBrowserDriver
         return await SnapshotAsync(NativeStrings.T("browser.reading"));
     });
 
+    /// <summary>AI 鼠标：动手之前让页面上的光标滑到元素上（约 0.35 秒），员工看得见要点哪里。</summary>
+    public Task PointAsync(int index, string verb, string label, CancellationToken ct) => AsAi(ct, async () =>
+    {
+        await EnsureAsync();
+        var text = NativeStrings.T("ai.pointer." + (verb is "type" or "select" ? verb : "click")).Replace("{label}", label.Length > 0 ? label : "…");
+        var raw = await _web.CoreWebView2.ExecuteScriptAsync(BrowserScripts.Point(index, verb, text));
+        if (Decode(raw) == "OK")
+        {
+            await Task.Delay(380, ct);
+        }
+        return true;
+    });
+
     public Task<(string Result, BrowserPage Page)> RunAsync(string script, string action, CancellationToken ct) => AsAi(ct, async () =>
     {
         await EnsureAsync();
