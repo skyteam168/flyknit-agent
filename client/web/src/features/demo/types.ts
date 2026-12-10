@@ -1,7 +1,8 @@
 /** 演示录制（docs/demonstrations.md），和 Core 的 DemoStep / DemoDraftText 对应。 */
 export interface DemoStep {
   id: number
-  kind: 'open' | 'click' | 'input' | 'select' | 'submit' | 'key' | string
+  /** note：员工审阅时自己加的说明 */
+  kind: 'open' | 'click' | 'input' | 'select' | 'submit' | 'key' | 'note' | string
   source: string
   label: string
   role: string
@@ -16,7 +17,13 @@ export interface DemoStep {
 export interface DemoStatus {
   allowed: boolean
   recording: boolean
+  /** 暂停中：什么都不录 */
+  paused: boolean
   source: string
+  title: string
+  /** 已录了多久、最多录多久（秒） */
+  elapsedSeconds: number
+  maxSeconds: number
   steps: DemoStep[]
   sources: string[]
 }

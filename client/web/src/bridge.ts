@@ -457,7 +457,11 @@ class Bridge {
     this.call<void>('message.feedback', { conversationId, id, value })
   /** 演示一遍，AI 学会（docs/demonstrations.md） */
   demoStatus = () => this.call<DemoStatus>('demo.status')
-  demoStart = (source: 'browser' | 'desktop') => this.call<{ ok: boolean; error?: string }>('demo.start', { source })
+  /** 桌面程序会先倒数 3 秒（员工在倒数时取消 → error: 'cancelled'），所以超时放宽 */
+  demoStart = (source: 'browser' | 'desktop', title: string) =>
+    this.call<{ ok: boolean; error?: string }>('demo.start', { source, title }, undefined, 60_000)
+  demoPause = (paused: boolean) => this.call<{ ok: boolean; paused: boolean }>('demo.pause', { paused })
+  demoUndo = () => this.call<{ ok: boolean; removed?: number | null }>('demo.undo')
   demoStop = () => this.call<{ ok: boolean; steps?: DemoStep[]; dropped?: number; error?: string }>('demo.stop')
   demoCancel = () => this.call<{ ok: boolean }>('demo.cancel')
   demoDraft = (steps: DemoStep[], title: string, lang: string, polish: boolean) =>

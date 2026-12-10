@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Flyknit.Core.Commands;
 using Flyknit.Core.Gateway;
 using Flyknit.Core.Hosting;
@@ -15,6 +16,9 @@ public interface IDemoCaptureSource
     Task StartAsync(Action<DemoEvent> sink, CancellationToken ct);
 
     Task StopAsync();
+
+    /// <summary>暂停 / 继续（录制状态不变）。捕获端可以借此不再报、不再闪提示；不实现也行，暂停时 Core 不收。</summary>
+    Task SetPausedAsync(bool paused) => Task.CompletedTask;
 }
 
 /// <summary>保存草稿的去处（宿主接到「AI 学会的技能」和「我的快捷指令」）。返回 null 表示成功，否则是给员工看的原因。</summary>
@@ -27,18 +31,45 @@ public sealed class DemoSaveTargets
 }
 
 /// <summary>
+/// 录制时给员工看的提示（宿主实现）：框住正在操作的窗口、屏幕上的浮动控制条（录制中 / 已暂停、用时、步数、
+/// 刚记下的那一步，暂停 / 撤销 / 完成 / 放弃）、记下一步时在那个控件上闪一下。
+/// 只是「让员工知道在录」，不参与判断录什么；方法可能在任意线程被调用，宿主自己切到界面线程。
+/// </summary>
+public interface IDemoIndicator
+{
+    /// <summary>
+    /// 开始前倒数（桌面程序：给员工几秒切到要操作的程序，FlyknitBuddy 自己让开）。
+    /// 员工在倒数时点了「取消」返回 false。
+    /// </summary>
+    Task<bool> CountdownAsync(DemoIndicatorState state, CancellationToken ct);
+
+    /// <summary>显示或刷新（开始、暂停 / 继续、步数变了）。</summary>
+    void Update(DemoIndicatorState state);
+
+    /// <summary>新记下（或更新）了一步；<paramref name="bounds"/> 是控件在屏幕上的位置（有的话闪一下）。</summary>
+    void StepRecorded(DemoStep step, DemoBounds? bounds);
+
+    /// <summary>录制结束：收起。</summary>
+    void Hide();
+}
+
+/// <summary>提示上显示的状态。</summary>
+public sealed record DemoIndicatorState(string Source, string Title, bool Paused, DateTime StartedAt, DateTime Deadline, int Count, DemoStep? Last);
+
+/// <summary>
 /// 演示一遍，AI 学会（docs/demonstrations.md）：员工在浏览器或程序里操作一遍，录下步骤，整理成技能或自己的快捷指令。
 ///
 /// - 安全中心 demonstrations（默认关、锁定）打开后才能录；
 /// - 录下来的是给员工审阅的**草稿**：员工可以删步骤、改说明，点保存才落盘；保存的是给 AI 看的做法说明，
 ///   不会自动回放——AI 照着做时每一步照常确认；
 /// - 敏感输入不录（<see cref="DemoPrivacy"/>）：密码框、验证码、卡号、密钥只记「员工自己填」；
-/// - 一次最多录 <see cref="MaxDuration"/>，超时自动停。
+/// - 录的时候屏幕上一直有提示（<see cref="IDemoIndicator"/>）：框住正在录的窗口、浮动控制条，员工随时能暂停、撤销上一步、完成；
+/// - 一次最多录 <see cref="MaxDuration"/>，到时间自动停（没有动作也会停）。
 ///
-/// 界面方法：demo.status / demo.start / demo.stop / demo.cancel / demo.draft / demo.saveSkill / demo.saveShortcut；
-/// 事件：demo.step（新录到一步）、demo.state（开始、停止）。
+/// 界面方法：demo.status / start / stop / cancel / pause / undo / draft / saveSkill / saveShortcut；
+/// 事件：demo.step（新录到一步）、demo.removed（撤销了一步）、demo.state（开始、暂停、停止及原因）。
 /// </summary>
-public sealed class DemonstrationFeature : IBridgeModule
+public sealed class DemonstrationFeature : IBridgeModule, IDisposable
 {
     public static readonly TimeSpan MaxDuration = TimeSpan.FromMinutes(30);
     public static readonly IReadOnlyList<string> SourceNames = new[] { "browser", "desktop" };
@@ -50,8 +81,12 @@ public sealed class DemonstrationFeature : IBridgeModule
     private readonly IChatGateway? _gateway;
     private readonly DemoSaveTargets _save;
     private readonly DemoRecorder _recorder = new();
+    private readonly object _gate = new();
     private IDemoCaptureSource? _active;
     private DateTime _startedAt;
+    private string _title = "";
+    private bool _starting;
+    private Timer? _timer;
 
     public DemonstrationFeature(Func<bool> allowed, Func<string, IDemoCaptureSource?> source, Action<object> post, IChatGateway? gateway, DemoSaveTargets save)
     {
@@ -64,11 +99,16 @@ public sealed class DemonstrationFeature : IBridgeModule
 
     public Func<DateTime> Clock { get; init; } = () => DateTime.Now;
 
+    /// <summary>录制提示（宿主的框线和浮动控制条）。没有时只在 FlyknitBuddy 窗口里显示步骤。</summary>
+    public IDemoIndicator? Indicator { get; init; }
+
     public bool Recording => _recorder.Recording;
+
+    public bool Paused => _recorder.Paused;
 
     public IReadOnlyCollection<string> Methods { get; } = new[]
     {
-        "demo.status", "demo.start", "demo.stop", "demo.cancel", "demo.draft", "demo.saveSkill", "demo.saveShortcut",
+        "demo.status", "demo.start", "demo.stop", "demo.cancel", "demo.pause", "demo.undo", "demo.draft", "demo.saveSkill", "demo.saveShortcut",
     };
 
     public async Task<object?> HandleAsync(string method, BridgeArgs args, CancellationToken ct)
@@ -80,21 +120,23 @@ public sealed class DemonstrationFeature : IBridgeModule
         // 开关关了：正在录的也停掉，别的一律不做
         if (!_allowed())
         {
-            await StopCaptureAsync();
+            await StopCaptureAsync("disabled");
             return new { ok = false, error = "disabled" };
         }
         switch (method)
         {
             case "demo.start":
-                return await StartAsync(args.Str("source"), ct);
+                return await StartAsync(args.Str("source"), args.Str("title"), ct);
             case "demo.stop":
-                await StopCaptureAsync();
+                await StopCaptureAsync("finished");
                 return new { ok = true, steps = _recorder.Steps, dropped = _recorder.Dropped };
             case "demo.cancel":
-                await StopCaptureAsync();
-                _recorder.Start("");
-                _recorder.Stop();
+                await DiscardAsync();
                 return new { ok = true };
+            case "demo.pause":
+                return new { ok = await PauseAsync(args.Bool("paused")), paused = _recorder.Paused };
+            case "demo.undo":
+                return new { ok = true, removed = await UndoAsync() };
             case "demo.draft":
             {
                 var steps = ParseSteps(args);
@@ -123,36 +165,99 @@ public sealed class DemonstrationFeature : IBridgeModule
     {
         allowed = _allowed(),
         recording = _recorder.Recording,
+        paused = _recorder.Paused,
         source = _recorder.Source,
+        title = _title,
+        elapsedSeconds = _recorder.Recording ? (int)Math.Max(0, (Clock() - _startedAt).TotalSeconds) : 0,
+        maxSeconds = (int)MaxDuration.TotalSeconds,
         steps = _recorder.Steps,
         sources = SourceNames.Where(s => _source(s) is not null).ToList(),
     };
 
-    private async Task<object> StartAsync(string sourceName, CancellationToken ct)
+    private DemoIndicatorState IndicatorState() =>
+        new(_recorder.Source, _title, _recorder.Paused, _startedAt, _startedAt + MaxDuration, _recorder.Count, _recorder.Steps.LastOrDefault());
+
+    private object StateEvent(string? reason = null) => new
     {
-        if (_recorder.Recording)
+        type = "demo.state",
+        recording = _recorder.Recording,
+        paused = _recorder.Paused,
+        source = _recorder.Source,
+        title = _title,
+        reason,
+    };
+
+    private async Task<object> StartAsync(string sourceName, string title, CancellationToken ct)
+    {
+        lock (_gate)
         {
-            return new { ok = false, error = "busy" };
+            if (_recorder.Recording || _starting)
+            {
+                return new { ok = false, error = "busy" };
+            }
+            _starting = true;
         }
-        if (!SourceNames.Contains(sourceName) || _source(sourceName) is not { } source)
-        {
-            return new { ok = false, error = "unavailable" };
-        }
-        _recorder.Start(sourceName);
-        _startedAt = Clock();
-        _active = source;
         try
         {
-            await source.StartAsync(OnEvent, ct);
+            if (!SourceNames.Contains(sourceName) || _source(sourceName) is not { } source)
+            {
+                return new { ok = false, error = "unavailable" };
+            }
+            var oneLine = Regex.Replace(title ?? "", @"\s+", " ").Trim();
+            _title = oneLine.Length > 60 ? oneLine[..60] : oneLine;
+            var now = Clock();
+            // 桌面程序：先倒数几秒，让员工切到要操作的程序（倒数时的点击不录）
+            if (sourceName == "desktop" && Indicator is { } indicator)
+            {
+                var go = await Safe(() => indicator.CountdownAsync(new DemoIndicatorState(sourceName, _title, false, now, now + MaxDuration, 0, null), ct), true);
+                if (!go)
+                {
+                    return new { ok = false, error = "cancelled" };
+                }
+            }
+            _recorder.Start(sourceName);
+            _startedAt = Clock();
+            _active = source;
+            try
+            {
+                await source.StartAsync(OnEvent, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _active = null;
+                _recorder.Stop();
+                Safe(() => Indicator?.Hide());
+                return new { ok = false, error = "unavailable", message = ex.Message };
+            }
+            _timer = new Timer(_ => _ = TickAsync(), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+            Safe(() => Indicator?.Update(IndicatorState()));
+            _post(StateEvent());
+            return new { ok = true };
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        finally
         {
-            _active = null;
-            _recorder.Stop();
-            return new { ok = false, error = "unavailable", message = ex.Message };
+            lock (_gate)
+            {
+                _starting = false;
+            }
         }
-        _post(new { type = "demo.state", recording = true, source = sourceName });
-        return new { ok = true };
+    }
+
+    /// <summary>每秒检查一次：到时间了、IT 关了开关就停（员工一直没动作时也会停）。</summary>
+    public async Task TickAsync()
+    {
+        if (!_recorder.Recording)
+        {
+            return;
+        }
+        if (Clock() - _startedAt > MaxDuration)
+        {
+            await StopCaptureAsync("timeout");
+        }
+        else if (!_allowed())
+        {
+            await StopCaptureAsync("disabled");
+        }
     }
 
     /// <summary>捕获端报上来的动作（任意线程）。</summary>
@@ -164,19 +269,69 @@ public sealed class DemonstrationFeature : IBridgeModule
         }
         if (Clock() - _startedAt > MaxDuration || !_allowed())
         {
-            _ = StopCaptureAsync();
+            _ = StopCaptureAsync(_allowed() ? "timeout" : "disabled");
             return;
         }
         if (_recorder.Add(e) is { } step)
         {
             _post(new { type = "demo.step", step });
+            Safe(() =>
+            {
+                // 先刷新步数，再闪一下（闪框上写「第 N 步」）
+                Indicator?.Update(IndicatorState());
+                Indicator?.StepRecorded(step, e.Bounds is { IsEmpty: false } b ? b : null);
+            });
         }
     }
 
-    private async Task StopCaptureAsync()
+    /// <summary>暂停 / 继续（界面按钮、浮动控制条）。暂停时什么都不记。</summary>
+    public async Task<bool> PauseAsync(bool paused)
+    {
+        if (!_recorder.SetPaused(paused))
+        {
+            return false;
+        }
+        if (_active is { } active)
+        {
+            await Safe(async () =>
+            {
+                await active.SetPausedAsync(paused);
+                return true;
+            }, false);
+        }
+        Safe(() => Indicator?.Update(IndicatorState()));
+        _post(StateEvent());
+        return true;
+    }
+
+    /// <summary>撤销上一步（点错了、走了弯路）。返回去掉的那一步的编号。</summary>
+    public Task<int?> UndoAsync()
+    {
+        if (!_recorder.Recording || _recorder.Undo() is not { } id)
+        {
+            return Task.FromResult<int?>(null);
+        }
+        _post(new { type = "demo.removed", id });
+        Safe(() => Indicator?.Update(IndicatorState()));
+        return Task.FromResult<int?>(id);
+    }
+
+    /// <summary>完成：停止录制，步骤留着给员工审阅（界面收到 demo.state 后取步骤）。</summary>
+    public Task FinishAsync() => StopCaptureAsync("finished");
+
+    /// <summary>放弃：停止并清掉录下的步骤。</summary>
+    public async Task DiscardAsync()
+    {
+        await StopCaptureAsync("discarded");
+        _recorder.Start("");
+        _recorder.Stop();
+    }
+
+    private async Task StopCaptureAsync(string reason)
     {
         var wasRecording = _recorder.Recording;
         _recorder.Stop();
+        Interlocked.Exchange(ref _timer, null)?.Dispose();
         var active = Interlocked.Exchange(ref _active, null);
         if (active is not null)
         {
@@ -191,7 +346,34 @@ public sealed class DemonstrationFeature : IBridgeModule
         }
         if (wasRecording)
         {
-            _post(new { type = "demo.state", recording = false });
+            Safe(() => Indicator?.Hide());
+            _post(StateEvent(reason));
+        }
+    }
+
+    public void Dispose() => Interlocked.Exchange(ref _timer, null)?.Dispose();
+
+    /// <summary>提示出错只是看不到提示，不能影响录制本身。</summary>
+    private static void Safe(Action action)
+    {
+        try
+        {
+            action();
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    private static async Task<T> Safe<T>(Func<Task<T>> action, T fallback)
+    {
+        try
+        {
+            return await action();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return fallback;
         }
     }
 
@@ -206,7 +388,10 @@ public sealed class DemonstrationFeature : IBridgeModule
             return new List<DemoStep>();
         }
         var steps = raw.Deserialize<List<DemoStep>>(Json) ?? new List<DemoStep>();
-        return steps.Take(DemoRecorder.MaxSteps).Select(s =>
+        return steps.Take(DemoRecorder.MaxSteps)
+            // 员工自己加的说明：像密钥的不留，空的不留
+            .Where(s => s.Kind != "note" || (s.Label.Trim().Length > 0 && !DemoPrivacy.LooksSecret(s.Label)))
+            .Select(s =>
         {
             var sensitive = s.Sensitive || (s.Value is { } v && DemoPrivacy.LooksSecret(v));
             return s with

@@ -4,19 +4,40 @@
  * 开始 → 员工在浏览器或程序里操作 → 停止 → 审阅步骤（删、改）→ 生成草稿 → 存成技能或自己的快捷指令。
  * 录下来的只是草稿：存的是给 AI 看的做法说明，不会自动回放；密码框等只记「员工自己填」。
  */
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { AppWindow, Globe, Lock, Square, Trash2, X, Zap, Puzzle, RotateCcw, Sparkles } from '@lucide/vue'
 import {
+  AppWindow,
+  ArrowDown,
+  ArrowUp,
+  Check,
+  Globe,
+  Lock,
+  MessageSquarePlus,
+  Pause,
+  Play,
+  Trash2,
+  Undo2,
+  X,
+  Zap,
+  Puzzle,
+  RotateCcw,
+  Sparkles,
+} from '@lucide/vue'
+import {
+  addNote,
   cancelDemo,
   demo,
   makeDraft,
+  moveStep,
   removeStep,
   restartDemo,
   saveShortcut,
   saveSkill,
   startDemo,
   stopDemo,
+  togglePause,
+  undoStep,
 } from './store'
 import type { DemoStep } from './types'
 
@@ -24,12 +45,20 @@ const { t } = useI18n()
 const polish = ref(true)
 
 function kindText(s: DemoStep) {
-  const k = ['open', 'click', 'input', 'select', 'submit', 'key'].includes(s.kind) ? s.kind : 'other'
+  const k = ['open', 'click', 'input', 'select', 'submit', 'key', 'note'].includes(s.kind) ? s.kind : 'other'
   return t(`ui.demo.kind.${k}`)
 }
 function where(s: DemoStep) {
   return s.source === 'browser' ? s.title || s.url : s.app || s.title
 }
+
+const elapsedText = computed(() => {
+  const m = Math.floor(demo.elapsed / 60)
+  const sec = demo.elapsed % 60
+  return `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`
+})
+/** 只剩 5 分钟时提醒 */
+const nearLimit = computed(() => demo.maxSeconds - demo.elapsed <= 300)
 </script>
 
 <template>
@@ -70,19 +99,38 @@ function where(s: DemoStep) {
             <small>{{ t('ui.demo.startDesktopHint') }}</small>
           </button>
         </div>
+        <p v-if="demo.starting" class="starting">{{ t('ui.demo.starting') }}</p>
+        <div class="how">
+          <b>{{ t('ui.demo.howTitle') }}</b>
+          <ul>
+            <li>{{ t('ui.demo.how1') }}</li>
+            <li>{{ t('ui.demo.how2') }}</li>
+            <li>{{ t('ui.demo.how3') }}</li>
+          </ul>
+        </div>
         <p class="note"><Lock :size="13" /> {{ t('ui.demo.privacy') }}</p>
       </template>
 
       <!-- 录制中 -->
       <section v-else-if="demo.phase === 'recording'">
         <div class="sec-head">
-          <h3><span class="dot" /> {{ t('ui.demo.recording', { n: demo.steps.length }) }}</h3>
+          <h3>
+            <span class="dot" :class="{ paused: demo.paused }" />
+            {{ t(demo.paused ? 'ui.demo.paused' : 'ui.demo.recording', { n: demo.steps.length }) }}
+            <span class="clock" :class="{ warn: nearLimit }">
+              {{ t('ui.demo.elapsed', { time: elapsedText, max: Math.round(demo.maxSeconds / 60) }) }}
+            </span>
+          </h3>
           <span class="acts">
-            <button type="button" class="act" :disabled="demo.busy" @click="stopDemo"><Square :size="13" /> {{ t('ui.demo.stop') }}</button>
+            <button type="button" class="act" @click="togglePause">
+              <component :is="demo.paused ? Play : Pause" :size="13" /> {{ t(demo.paused ? 'ui.demo.resume' : 'ui.demo.pause') }}
+            </button>
+            <button type="button" class="act" :disabled="!demo.steps.length" @click="undoStep"><Undo2 :size="13" /> {{ t('ui.demo.undo') }}</button>
+            <button type="button" class="act primary" :disabled="demo.busy" @click="stopDemo"><Check :size="13" /> {{ t('ui.demo.stop') }}</button>
             <button type="button" class="act ghost" @click="cancelDemo"><X :size="13" /> {{ t('ui.demo.cancel') }}</button>
           </span>
         </div>
-        <p class="hint">{{ t(demo.source === 'browser' ? 'ui.demo.recordingBrowser' : 'ui.demo.recordingDesktop') }}</p>
+        <p class="hint">{{ t(demo.paused ? 'ui.demo.pausedHint' : demo.source === 'browser' ? 'ui.demo.recordingBrowser' : 'ui.demo.recordingDesktop') }}</p>
         <ol class="steps">
           <li v-for="s in demo.steps" :key="s.id">
             <span class="kind">{{ kindText(s) }}</span>
@@ -104,9 +152,12 @@ function where(s: DemoStep) {
         <p class="hint">{{ t('ui.demo.reviewHint') }}</p>
         <p v-if="demo.dropped" class="hint">{{ t('ui.demo.dropped', { n: demo.dropped }) }}</p>
         <ol class="steps">
-          <li v-for="s in demo.steps" :key="s.id">
+          <li v-for="(s, i) in demo.steps" :key="s.id" :class="{ isNote: s.kind === 'note' }">
             <span class="kind">{{ kindText(s) }}</span>
-            <span class="main edit">
+            <span v-if="s.kind === 'note'" class="main edit">
+              <input v-model="s.label" maxlength="200" :placeholder="t('ui.demo.notePlaceholder')" :aria-label="t('ui.demo.note')" />
+            </span>
+            <span v-else class="main edit">
               <input v-model="s.label" maxlength="200" :placeholder="where(s)" :aria-label="t('ui.demo.label')" />
               <small v-if="s.sensitive" class="secret"><Lock :size="11" /> {{ t('ui.demo.sensitive') }}</small>
               <input
@@ -118,9 +169,27 @@ function where(s: DemoStep) {
               />
               <small v-if="where(s)" class="where">{{ where(s) }}</small>
             </span>
-            <button type="button" class="icon" :title="t('ui.demo.removeStep')" :aria-label="t('ui.demo.removeStep')" @click="removeStep(s.id)">
-              <Trash2 :size="14" />
-            </button>
+            <span class="tools">
+              <button type="button" class="icon" :disabled="i === 0" :title="t('ui.demo.moveUp')" :aria-label="t('ui.demo.moveUp')" @click="moveStep(i, -1)">
+                <ArrowUp :size="14" />
+              </button>
+              <button
+                type="button"
+                class="icon"
+                :disabled="i === demo.steps.length - 1"
+                :title="t('ui.demo.moveDown')"
+                :aria-label="t('ui.demo.moveDown')"
+                @click="moveStep(i, 1)"
+              >
+                <ArrowDown :size="14" />
+              </button>
+              <button type="button" class="icon" :title="t('ui.demo.addNote')" :aria-label="t('ui.demo.addNote')" @click="addNote(i)">
+                <MessageSquarePlus :size="14" />
+              </button>
+              <button type="button" class="icon" :title="t('ui.demo.removeStep')" :aria-label="t('ui.demo.removeStep')" @click="removeStep(s.id)">
+                <Trash2 :size="14" />
+              </button>
+            </span>
           </li>
         </ol>
         <div class="foot">
@@ -295,6 +364,50 @@ h3 {
   border-radius: 50%;
   background: var(--red);
   animation: blink 1.2s infinite;
+}
+.dot.paused {
+  background: #f5a524;
+  animation: none;
+}
+.clock {
+  margin-left: 6px;
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+}
+.clock.warn {
+  color: #b45309;
+}
+.starting {
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--indigo-wash);
+  color: var(--indigo);
+  font-size: var(--t-sm);
+}
+.how {
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 12px;
+  font-size: var(--t-sm);
+}
+.how ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  color: var(--ink-faint);
+}
+.tools {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+}
+.icon:disabled {
+  opacity: 0.35;
+}
+.steps li.isNote .kind {
+  background: #fef3c7;
+  color: #92400e;
 }
 @keyframes blink {
   50% {

@@ -26,6 +26,7 @@ public sealed class UiaDemoCapture : IDemoCaptureSource
     private int _window;
     private AutomationElement? _edit;
     private string _editBefore = "";
+    private bool _paused;
 
     public Task StartAsync(Action<DemoEvent> sink, CancellationToken ct) => Task.Run(() =>
     {
@@ -34,6 +35,7 @@ public sealed class UiaDemoCapture : IDemoCaptureSource
             _sink = sink;
             _window = 0;
             _edit = null;
+            _paused = false;
         }
         _focus = (sender, _) => Safe(() => OnFocus(sender as AutomationElement));
         _invoked = (sender, _) => Safe(() => OnInvoked(sender as AutomationElement));
@@ -42,6 +44,24 @@ public sealed class UiaDemoCapture : IDemoCaptureSource
         Automation.AddAutomationEventHandler(InvokePattern.InvokedEvent, AutomationElement.RootElement, TreeScope.Descendants, _invoked);
         Automation.AddAutomationEventHandler(SelectionItemPattern.ElementSelectedEvent, AutomationElement.RootElement, TreeScope.Descendants, _selected);
     }, ct);
+
+    /// <summary>
+    /// 暂停：先把正在填的那一格报掉（暂停前填的算数），暂停期间的事件都不看；
+    /// 继续时重新从「当前窗口」算起，第一次切窗口照常记「切到 XX」。
+    /// </summary>
+    public Task SetPausedAsync(bool paused) => Task.Run(() =>
+    {
+        lock (_gate)
+        {
+            if (paused)
+            {
+                FlushEdit();
+            }
+            _paused = paused;
+            _window = 0;
+            _edit = null;
+        }
+    });
 
     public Task StopAsync() => Task.Run(() =>
     {
@@ -75,7 +95,7 @@ public sealed class UiaDemoCapture : IDemoCaptureSource
         }
         lock (_gate)
         {
-            if (_sink is null)
+            if (_sink is null || _paused)
             {
                 return;
             }
@@ -102,8 +122,12 @@ public sealed class UiaDemoCapture : IDemoCaptureSource
         }
         lock (_gate)
         {
+            if (_paused)
+            {
+                return;
+            }
             FlushEdit();
-            Emit(new DemoEvent { Kind = "click", Label = el.Current.Name, Role = Role(el.Current.ControlType), App = ProcessName(el.Current.ProcessId) });
+            Emit(new DemoEvent { Kind = "click", Label = el.Current.Name, Role = Role(el.Current.ControlType), App = ProcessName(el.Current.ProcessId), Bounds = BoundsOf(el) });
         }
     }
 
@@ -117,6 +141,10 @@ public sealed class UiaDemoCapture : IDemoCaptureSource
         var label = container?.Current.Name ?? "";
         lock (_gate)
         {
+            if (_paused)
+            {
+                return;
+            }
             Emit(new DemoEvent
             {
                 Kind = "select",
@@ -124,6 +152,7 @@ public sealed class UiaDemoCapture : IDemoCaptureSource
                 Value = el.Current.Name,
                 Role = "listitem",
                 App = ProcessName(el.Current.ProcessId),
+                Bounds = BoundsOf(el),
             });
         }
     }
@@ -154,6 +183,7 @@ public sealed class UiaDemoCapture : IDemoCaptureSource
                 Value = password ? null : value,
                 Hints = edit.Current.AutomationId,
                 App = ProcessName(edit.Current.ProcessId),
+                Bounds = BoundsOf(edit),
             });
         }
         catch (ElementNotAvailableException)
@@ -179,6 +209,24 @@ public sealed class UiaDemoCapture : IDemoCaptureSource
             current = parent;
         }
         return null;
+    }
+
+    /// <summary>控件在屏幕上的位置（物理像素；本程序按每屏 DPI 感知，UIA 给的就是物理像素），给提示闪一下用。</summary>
+    private static DemoBounds? BoundsOf(AutomationElement el)
+    {
+        try
+        {
+            var r = el.Current.BoundingRectangle;
+            if (r.IsEmpty || double.IsInfinity(r.Width) || r.Width < 1 || r.Height < 1)
+            {
+                return null;
+            }
+            return new DemoBounds((int)r.X, (int)r.Y, (int)r.Width, (int)r.Height);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
     }
 
     private static string ValueOf(AutomationElement el)

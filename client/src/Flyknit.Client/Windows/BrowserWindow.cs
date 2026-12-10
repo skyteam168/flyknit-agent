@@ -474,6 +474,7 @@ public sealed class BrowserWindow : Window, IBrowserDriver
     // ---------- 演示录制（docs/demonstrations.md） ----------
 
     private Action<Flyknit.Core.Demonstrations.DemoEvent>? _demoSink;
+    private bool _demoPaused;
 
     /// <summary>
     /// 员工要演示一遍：打开窗口、员工接管（录制时 AI 不能操作这个浏览器），页面里的录制脚本开始报员工的操作。
@@ -486,7 +487,17 @@ public sealed class BrowserWindow : Window, IBrowserDriver
         Activate();
         Control.TakeOver();
         _demoSink = sink;
+        _demoPaused = false;
         SetAction(NativeStrings.T("browser.recording"));
+        await ApplyRecordingAsync();
+        return true;
+    });
+
+    /// <summary>暂停：页面里的录制脚本停掉（不再闪框、不再报），继续时重新打开。</summary>
+    public Task SetDemoPausedAsync(bool paused) => OnUi(async () =>
+    {
+        _demoPaused = paused;
+        SetAction(NativeStrings.T(paused ? "demo.hud.paused" : "browser.recording"));
         await ApplyRecordingAsync();
         return true;
     });
@@ -494,6 +505,7 @@ public sealed class BrowserWindow : Window, IBrowserDriver
     public Task StopDemoAsync() => OnUi(async () =>
     {
         _demoSink = null;
+        _demoPaused = false;
         SetAction(NativeStrings.T("browser.idle"));
         await ApplyRecordingAsync();
         return true;
@@ -526,7 +538,7 @@ public sealed class BrowserWindow : Window, IBrowserDriver
         }
         try
         {
-            await core.ExecuteScriptAsync(BrowserScripts.SetRecording(_demoSink is not null));
+            await core.ExecuteScriptAsync(BrowserScripts.SetRecording(_demoSink is not null && !_demoPaused, NativeStrings.T("demo.lock")));
         }
         catch (Exception ex)
         {
