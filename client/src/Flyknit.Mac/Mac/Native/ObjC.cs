@@ -19,6 +19,7 @@ internal static class ObjC
     [DllImport(Lib)] public static extern IntPtr object_getClass(IntPtr obj);
     [DllImport(Lib)] public static extern IntPtr class_replaceMethod(IntPtr cls, IntPtr sel, IntPtr imp, string types);
     [DllImport(Lib)] public static extern IntPtr class_getName(IntPtr cls);
+    [DllImport(Lib)] public static extern IntPtr class_getMethodImplementation(IntPtr cls, IntPtr sel);
     [DllImport(Lib)] public static extern IntPtr objc_autoreleasePoolPush();
     [DllImport(Lib)] public static extern void objc_autoreleasePoolPop(IntPtr pool);
 
@@ -32,6 +33,7 @@ internal static class ObjC
     [DllImport(Lib, EntryPoint = "objc_msgSend")] public static extern IntPtr SendBool(IntPtr receiver, IntPtr selector, [MarshalAs(UnmanagedType.I1)] bool a);
     [DllImport(Lib, EntryPoint = "objc_msgSend")] public static extern IntPtr SendSize(IntPtr receiver, IntPtr selector, NSSize a);
     [DllImport(Lib, EntryPoint = "objc_msgSend")] [return: MarshalAs(UnmanagedType.I1)] public static extern bool SendReturnBool(IntPtr receiver, IntPtr selector);
+    [DllImport(Lib, EntryPoint = "objc_msgSend")] [return: MarshalAs(UnmanagedType.I1)] public static extern bool SendReturnBool(IntPtr receiver, IntPtr selector, IntPtr a);
     [DllImport(Lib, EntryPoint = "objc_msgSend")] public static extern nint SendReturnNInt(IntPtr receiver, IntPtr selector);
     [DllImport(Lib, EntryPoint = "objc_msgSend")] public static extern IntPtr SendIndex(IntPtr receiver, IntPtr selector, nuint index);
 

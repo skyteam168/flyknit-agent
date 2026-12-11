@@ -18,14 +18,18 @@ public sealed class CoreWebView2
 
     public void PostWebMessageAsJson(string json) => _post(json);
 
-    /// <summary>页面发来一条消息（Photino 的 WebMessageReceived）。</summary>
-    internal void Receive(string json) =>
-        WebMessageReceived?.Invoke(this, new CoreWebView2WebMessageReceivedEventArgs(json));
+    /// <summary>页面发来一条消息（Photino 的 WebMessageReceived）。additional：拖进来的文件（MacDrops 对回的真实路径）。</summary>
+    internal void Receive(string json, IReadOnlyList<object>? additional = null) =>
+        WebMessageReceived?.Invoke(this, new CoreWebView2WebMessageReceivedEventArgs(json, additional));
 }
 
 public sealed class CoreWebView2WebMessageReceivedEventArgs : EventArgs
 {
-    public CoreWebView2WebMessageReceivedEventArgs(string json) => WebMessageAsJson = json;
+    public CoreWebView2WebMessageReceivedEventArgs(string json, IReadOnlyList<object>? additional = null)
+    {
+        WebMessageAsJson = json;
+        AdditionalObjects = additional;
+    }
 
     /// <summary>
     /// Photino 不告诉消息来自哪个页面。界面只从自己的 app:// 页面加载（MacMainWindow 拦掉了所有外部导航），
@@ -35,8 +39,11 @@ public sealed class CoreWebView2WebMessageReceivedEventArgs : EventArgs
 
     public string WebMessageAsJson { get; }
 
-    /// <summary>WKWebView 拖进来的文件拿不到真实路径：Mac 版用「添加附件」选文件。</summary>
-    public IReadOnlyList<object>? AdditionalObjects => null;
+    /// <summary>
+    /// 拖进来的文件：WKWebView 不给路径，由外壳在原生层记下真实路径、按页面报的名字和大小对回来（见 MacDrops），
+    /// 和 WebView2 一样是 CoreWebView2File 列表。
+    /// </summary>
+    public IReadOnlyList<object>? AdditionalObjects { get; }
 }
 
 public sealed class CoreWebView2File

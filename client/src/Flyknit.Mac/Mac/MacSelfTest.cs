@@ -1,5 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Threading.Tasks;
 using Flyknit.Client.Services;
 
@@ -168,6 +173,10 @@ internal static class MacSelfTest
             }
         });
 
+        // 本机文件服务（资料库 / 媒体 / 通知图片）：起来了；令牌不对一律 404；媒体文件按范围读回 206；拖入文件的钩子装上了
+        await CheckLocalFilesAsync(main, Check);
+        await OnMain(() => Check(MacDrops.Installed, "拖入文件的钩子没装上（拖文件进聊天窗口拿不到路径）"));
+
         // Cmd+Q：应该先问；回答「不退出」后程序还在、窗口还在
         var original = main.ConfirmClose;
         var asked = 0;
@@ -188,12 +197,54 @@ internal static class MacSelfTest
 
         if (failures.Count == 0)
         {
-            Log.Info("Mac 自检通过：菜单栏图标、关窗留后台、从菜单栏打开、全局快捷键、编辑菜单、悬浮球、任务面板、划词翻译、Cmd+Q 先问");
+            Log.Info("Mac 自检通过：菜单栏图标、关窗留后台、从菜单栏打开、全局快捷键、编辑菜单、悬浮球、任务面板、划词翻译、本机文件服务、拖入文件、Cmd+Q 先问");
         }
         else
         {
             Log.Error("Mac 自检失败：" + string.Join("；", failures));
         }
         main.Quit();
+    }
+
+    private static async Task CheckLocalFilesAsync(MacMainWindow main, Action<bool, string> check)
+    {
+        var files = main.Files;
+        check(files is not null, "本机文件服务没起来（资料库、视频、通知图片打不开）");
+        if (files is null)
+        {
+            return;
+        }
+        var temp = Path.Combine(Path.GetTempPath(), $"flyknit-selftest-{Guid.NewGuid():N}.mp4");
+        try
+        {
+            await File.WriteAllBytesAsync(temp, Enumerable.Range(0, 1000).Select(i => (byte)(i % 251)).ToArray());
+            var id = MediaService.Tokens.Register(temp);
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+
+            var wrong = await http.GetAsync($"http://127.0.0.1:{files.Port}/{new string('0', 32)}/media/{id}");
+            check(wrong.StatusCode == HttpStatusCode.NotFound, $"本机文件服务令牌不对也能读（{(int)wrong.StatusCode}）");
+
+            var missing = await http.GetAsync($"{files.Base}media/not-a-token");
+            check(missing.StatusCode == HttpStatusCode.NotFound, $"本机文件服务找不到的媒体没回 404（{(int)missing.StatusCode}）");
+
+            using var req = new HttpRequestMessage(HttpMethod.Get, $"{files.Base}media/{id}");
+            req.Headers.Range = new RangeHeaderValue(100, 199);
+            var part = await http.SendAsync(req);
+            var bytes = await part.Content.ReadAsByteArrayAsync();
+            check(part.StatusCode == HttpStatusCode.PartialContent && bytes.Length == 100 && bytes[0] == 100 % 251,
+                $"视频按范围读不对（{(int)part.StatusCode}，{bytes.Length} 字节）");
+
+            // 页面里的地址改写：宿主发出去的 https://media.flyknit.local/ 换成本机地址
+            var rewritten = files.ToPage("{\"src\":\"https://media.flyknit.local/" + id + "\"}");
+            check(rewritten.Contains(files.Base + "media/" + id), "发给页面的媒体地址没换成本机地址");
+        }
+        catch (Exception ex)
+        {
+            check(false, "本机文件服务自检出错：" + ex.Message);
+        }
+        finally
+        {
+            try { File.Delete(temp); } catch { }
+        }
     }
 }

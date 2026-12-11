@@ -179,8 +179,42 @@ public sealed class LibraryService
             return thumb;
         }
 #if MACOS
-        // Mac 版先不生成缩略图（Windows 用 WPF 的图片解码），界面上显示文件图标
-        return null;
+        // Mac 用系统自带的 sips 缩放（不另加依赖）。小图直接给原图，省一次转换；sips 只往缩略图目录写
+        if (source.Length < 300 * 1024)
+        {
+            return null;
+        }
+        try
+        {
+            Directory.CreateDirectory(dir);
+            var psi = new System.Diagnostics.ProcessStartInfo("/usr/bin/sips")
+            {
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            };
+            foreach (var arg in new[] { "-Z", ThumbSize.ToString(), "-s", "format", "jpeg", "-s", "formatOptions", "85", source.FullName, "--out", thumb })
+            {
+                psi.ArgumentList.Add(arg);
+            }
+            using var p = System.Diagnostics.Process.Start(psi);
+            if (p is null)
+            {
+                return null;
+            }
+            if (!p.WaitForExit(15000))
+            {
+                p.Kill();
+                Log.Warn($"生成缩略图超时：{item.Path}");
+                return null;
+            }
+            return p.ExitCode == 0 && File.Exists(thumb) ? thumb : null;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"生成缩略图失败：{item.Path}", ex);
+            return null;
+        }
 #else
         try
         {

@@ -419,28 +419,6 @@ public sealed unsafe class MacFloatingBall
 
     // —— 拖文件 ——
 
-    private static string[] DroppedFiles(IntPtr info)
-    {
-        var board = ObjC.Send(info, ObjC.Sel("draggingPasteboard"));
-        var classes = ObjC.Send(ObjC.Class("NSArray"), ObjC.Sel("arrayWithObject:"), ObjC.Class("NSURL"));
-        var urls = ObjC.Send(board, ObjC.Sel("readObjectsForClasses:options:"), classes, IntPtr.Zero);
-        if (urls == IntPtr.Zero)
-        {
-            return Array.Empty<string>();
-        }
-        var list = new List<string>();
-        var count = ObjC.SendReturnNInt(urls, ObjC.Sel("count"));
-        for (nint i = 0; i < count; i++)
-        {
-            var url = ObjC.SendIndex(urls, ObjC.Sel("objectAtIndex:"), (nuint)i);
-            if (ObjC.SendReturnBool(url, ObjC.Sel("isFileURL")) && ObjC.ToManaged(ObjC.Send(url, ObjC.Sel("path"))) is { Length: > 0 } path)
-            {
-                list.Add(path);
-            }
-        }
-        return list.ToArray();
-    }
-
     // —— 图层小工具 ——
 
     private static IntPtr Layer(IntPtr parent, ObjC.NSRect frame, byte r = 0, byte g = 0, byte b = 0, bool fill = true)
@@ -576,7 +554,7 @@ public sealed unsafe class MacFloatingBall
         var ok = false;
         Guard(() =>
         {
-            var files = DroppedFiles(info);
+            var files = MacDrops.Paths(info);
             if (files.Length > 0)
             {
                 _current?.FilesDropped?.Invoke(files);

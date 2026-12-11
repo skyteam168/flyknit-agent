@@ -55,6 +55,9 @@ public sealed unsafe class MacWindowKeeper
 
     public bool Attached => _window != IntPtr.Zero;
 
+    /// <summary>主窗口的 NSWindow（没找到时是 0）</summary>
+    internal IntPtr Window => _window;
+
     /// <summary>
     /// 接管「点红色关闭按钮」：Photino 在 Mac 上不理会关窗回调里的「不要关」（CI 自检里窗口直接关了、程序退出），
     /// 所以直接换掉窗口 delegate 的 windowShouldClose:。shouldClose 返回 false = 不关（藏起来）；

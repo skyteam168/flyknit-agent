@@ -40,6 +40,9 @@ public sealed class MacMainWindow : IWindowActions
     /// <summary>这次启动的通道口令（见 Core 的 HostChannel）：只有带着它的消息才交给 WebBridge。</summary>
     private readonly string _token = Flyknit.Core.Platform.HostChannel.NewToken();
 
+    /// <summary>资料库文件、视频、通知图片的本机服务（见 MacLocalFiles）；起不来时为 null，这几样看不了，其他照常。</summary>
+    private readonly Flyknit.Core.Platform.LocalFileServer? _files;
+
     public WebBridge Bridge { get; }
 
     public Dispatcher Dispatcher { get; }
@@ -66,6 +69,8 @@ public sealed class MacMainWindow : IWindowActions
     internal MacFloatingBall? Ball => _ball;
 
     internal AgentHost Host => _host;
+
+    internal Flyknit.Core.Platform.LocalFileServer? Files => _files;
 
     internal AppSettings Settings => _settings;
 
@@ -96,12 +101,15 @@ public sealed class MacMainWindow : IWindowActions
         }
         // Photino 的 Invoke 把动作排到主线程（AppKit 只能在主线程上动界面）
         Dispatcher = new Dispatcher(action => _window.Invoke(action));
-        _web = new CoreWebView2(json => _window.SendWebMessage(json));
+        _files = MacLocalFiles.Start(host);
+        // 宿主发给页面的消息：https://files|media|notices.flyknit.local/ 换成本机服务地址（共用的桥接代码照 Windows 的地址写）
+        _web = new CoreWebView2(json => _window.SendWebMessage(_files?.ToPage(json) ?? json));
         _window.RegisterWebMessageReceivedHandler((_, message) =>
         {
             if (Flyknit.Core.Platform.HostChannel.Open(message, _token) is { } inner)
             {
-                _web.Receive(inner);
+                // 页面发回来的地址换回虚拟主机地址；拖进来的文件按名字和大小对回真实路径
+                _web.Receive(_files?.FromPage(inner) ?? inner, MacDrops.Resolve(inner));
             }
             else
             {
@@ -214,6 +222,7 @@ public sealed class MacMainWindow : IWindowActions
     private void OnCreated()
     {
         _keeper.Attach("FlyknitBuddy");
+        MacDrops.Install(_keeper.Window);
         // 红色关闭按钮：OnClosing 返回 true = 不关
         _closeHooked = _keeper.HookClose(() => !OnClosing());
         var icon = Path.Combine(AppContext.BaseDirectory, "Assets", "flyknitbuddy.png");

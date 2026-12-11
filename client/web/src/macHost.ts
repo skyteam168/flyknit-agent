@@ -43,8 +43,13 @@ if (!window.chrome?.webview && typeof external?.sendMessage === 'function' && ty
   })
   const webview: WebView2Bridge = {
     postMessage: send,
-    // WKWebView 拿不到拖进来的文件在磁盘上的路径：只把消息发过去，宿主收到的是没有附件的请求（Mac 版暂不支持拖入文件）
-    postMessageWithAdditionalObjects: (message) => send(message),
+    // WKWebView 拿不到拖进来的文件在磁盘上的路径：报上名字和大小，宿主从原生层刚记下的拖入路径里对回来（见 Mac/MacDrops.cs）。
+    // 只报这两项，页面造不出别的路径
+    postMessageWithAdditionalObjects: (message, files) =>
+      send({
+        ...(message as object),
+        __files: Array.from(files as ArrayLike<File>).map((f) => ({ name: f.name, size: f.size })),
+      }),
     addEventListener: (_type, listener) => {
       listeners.push(listener)
     },
