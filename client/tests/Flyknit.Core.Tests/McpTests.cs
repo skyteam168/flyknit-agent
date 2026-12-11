@@ -290,8 +290,9 @@ public class McpTests
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             Requests.Add(request);
-            if (request.Method == HttpMethod.Delete)
+            if (request.Method == HttpMethod.Delete || request.Method == HttpMethod.Get)
             {
+                // 不提供推送通道（GET）：客户端应该就此作罢，靠定时刷新
                 return new HttpResponseMessage(HttpStatusCode.MethodNotAllowed);
             }
             if (RequireAuth && request.Headers.Authorization?.Parameter != "good-token")

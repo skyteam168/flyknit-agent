@@ -48,6 +48,12 @@ public sealed class McpService : IDisposable
     /// <summary>健康检查：每分钟 ping 一次，10 秒没回算一次失败，连续两次就断开重连。</summary>
     private static readonly TimeSpan HealthInterval = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan HealthTimeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// 多久重新拉一次已连接服务的工具列表。对方加了工具会发通知的（本机进程、有推送通道的 HTTP 服务）立刻同步；
+    /// 不发通知的靠这里兜底，最多晚这么久，不用断开重连。
+    /// </summary>
+    private static readonly TimeSpan ToolsRefreshInterval = TimeSpan.FromMinutes(2);
     private HttpClient _http;
     /// <summary>仅用于管理员勾了「不校验证书」的连接器；正规 HTTPS 仍走 _http。</summary>
     private HttpClient _httpInsecure;
@@ -225,7 +231,31 @@ public sealed class McpService : IDisposable
         {
             Log.Warn($"刷新 MCP 连接器列表失败，先用上次的：{ex.Message}");
         }
+        if (refresh)
+        {
+            // 员工点了「刷新」：已连上的也重新拉一次工具列表（对方刚加的工具不用断开重连就能用）
+            await RefreshConnectedToolsAsync();
+        }
         return Vendors().Select(View).ToList();
+    }
+
+    /// <summary>已连上的连接器各自重新拉一次工具列表（并行，每个最多等 15 秒，拉不到的先用旧的）。</summary>
+    private async Task RefreshConnectedToolsAsync()
+    {
+        var connections = _runtime.Values.Where(rt => rt.Status == McpStatus.Connected).Select(rt => rt.Connection).OfType<McpConnection>().ToList();
+        await Task.WhenAll(connections.Select(async c =>
+        {
+            try
+            {
+                using var cts = CancellationTokenSource.CreateLinkedTokenSource(_life.Token);
+                cts.CancelAfter(TimeSpan.FromSeconds(15));
+                await c.RefreshToolsAsync(cts.Token);
+            }
+            catch (Exception ex)
+            {
+                c.Log?.Write("手动刷新工具列表失败：" + ex.Message);
+            }
+        }));
     }
 
     public McpVendorView? Get(string id) => Vendors().FirstOrDefault(v => v.Id == id) is { } v ? View(v) : null;
@@ -368,7 +398,7 @@ public sealed class McpService : IDisposable
             connection.ToolsChanged += () => Register(id, vendor, connection);
             Register(id, vendor, connection);
             // 进程没退、连接没断，但对方不再回话（卡死）：健康检查发现后断开重连
-            var health = new McpHealthMonitor(connection, HealthInterval, HealthTimeout);
+            var health = new McpHealthMonitor(connection, HealthInterval, HealthTimeout, ToolsRefreshInterval);
             health.Unhealthy += reason => OnUnhealthy(id, connection, reason);
             health.Latency += _ => Changed?.Invoke(id);
             rt.Health = health;
