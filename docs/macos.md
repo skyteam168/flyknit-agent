@@ -74,6 +74,12 @@ Mac 端在 `claude/macos-client` 分支上单独开发。Windows 端（`main`）
   - Info.plist 加了 `NSAllowsLocalNetworking`，让 WKWebView 能读 `http://127.0.0.1`。
   - 资料库缩略图用系统自带的 `sips` 缩到 480 像素宽的 JPEG（300KB 以下的图直接用原图）。
 - **拖文件进窗口**（`Mac/MacDrops.cs`）：WKWebView 里网页拿不到文件在磁盘上的路径，所以换掉 WKWebView 的 `performDragOperation:`，在交给网页之前先从拖放板读出真实路径记下来；网页发「拖进来了这几个文件（名字 + 大小）」时，宿主按名字和大小对回路径（文件夹只对名字），两分钟内有效、每条路径只用一次，然后和 Windows 一样交给附件流程。对不上的就当没拖进来，不会猜路径。
+- **内置终端**（`Core/Terminal/UnixPty.cs`）：编码模式底部的终端，Windows 是 ConPTY 里的 PowerShell，Mac 是伪终端里员工的登录 shell（`$SHELL`，只认 `/etc/shells` 里登记的，没有就用 `/bin/zsh`，带 `-l`，和打开「终端」App 一样读 `~/.zprofile`）。开关和 Windows 一样：只在 IT 打开开发者工具时能开，员工敲的命令不经过 AI、不进日志。AI 的后台命令（`run_shell` 后台跑的开发服务器之类）在 Mac 上也放进伪终端，带颜色、员工能往里敲字；AI 读到的还是去掉控制字符的纯文本，命令确认照旧。
+  - 没用 forkpty：.NET 是多线程程序，fork 之后子进程要回到托管代码才能 exec，碰上垃圾回收就会卡死。改用 `posix_spawn`（子进程里不跑我们的代码）：新建会话、信号恢复默认（.NET 把 SIGPIPE 设成了忽略）、信号屏蔽清空、本程序的其他句柄不带过去。
+  - 控制终端（Ctrl+C、后台任务要靠它）posix_spawn 设不了，所以先跑 `/bin/sh` 把伪终端重新打开一次再 exec 真正的 shell；参数都从 `"$@"` 传，不拼字符串。
+  - 改窗口大小用 `ioctl(TIOCSWINSZ)`。它是可变参数函数，Apple 芯片上可变参数放在栈上，普通调用会传错，代码里单独处理了。
+  - 关终端：给整个会话发 SIGHUP（和关掉「终端」窗口一样），2 秒后还在的强制结束。
+  - 验证：Core 测试在 Linux 和 macOS CI（Apple 芯片）上真的起 shell：是终端、有控制终端、窗口大小、改大小、中文输入、Ctrl+C 打断前台程序、SIGPIPE 恢复默认、工作目录带空格、关终端后后台子进程一起结束、员工终端从打开到退出码。去掉「重新打开」或「信号恢复」这两步，对应的测试会失败（本地验证过）。Mac 程序的 CI 自检也在打包好的 .app 里开一次终端、敲命令看输出。vim、top 这类全屏程序和真键盘输入还要在员工的 Mac 上点一遍。
 
 **登录**：同一个 `login.html`。Windows 的「授权登录」靠 Windows 替员工担保账号，Mac 没有这个担保，所以 Mac 上只走「服务器地址 + 注册密钥」，开通文件里的服务器地址会预先填好。
 
@@ -103,7 +109,6 @@ IT 批量装可以在终端里去掉下载标记，员工就不用自己点了�
 - 通知按钮（UNUserNotificationCenter，要正式签名后才能用）。
 
 **第 3 步：其他能力**
-- 内置终端：Windows 的 ConPTY 换成 forkpty。
 - 会议录音、语音（CoreAudio）。
 - AI 浏览器（WKWebView 窗口）、电脑操作（Mac 辅助功能接口，或 Cua Driver）。
 - 资源管理器右键菜单：换成访达服务。

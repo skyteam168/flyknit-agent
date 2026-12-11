@@ -217,7 +217,7 @@ public sealed class TerminalHub : IDisposable
     /// 启动一条命令。输出一边存一边推给界面。后台命令超出上限时抛 <see cref="InvalidOperationException"/>。
     /// </summary>
     /// <summary>
-    /// 后台命令放进伪控制台跑（宿主在 Windows 上打开）：开发服务器之类的输出带颜色，员工能在终端里直接和它交互。
+    /// 后台命令放进伪控制台跑（宿主在 Windows、Mac 上打开）：开发服务器之类的输出带颜色，员工能在终端里直接和它交互。
     /// AI 读到的输出去掉了控制序列，和普通进程的一样。前台命令照旧用普通进程（要等结束、拿退出码、超时转后台）。
     /// </summary>
     public bool UsePseudoConsole { get; set; }
@@ -271,7 +271,7 @@ public sealed class TerminalHub : IDisposable
             }
         }
 
-        if (background && UsePseudoConsole && (StartConsole is not null || OperatingSystem.IsWindows()))
+        if (background && UsePseudoConsole && (StartConsole is not null || OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()))
         {
             StartInConsole(run, psi, onLine);
             return run;
@@ -418,6 +418,8 @@ public sealed class TerminalHub : IDisposable
         {
             console = StartConsole is { } start ? start(commandLine, psi.WorkingDirectory)
                 : OperatingSystem.IsWindows() ? new WindowsConsole(PseudoConsole.Start(commandLine, psi.WorkingDirectory, 120, 30))
+                // Mac：程序和参数原样交给伪终端（不拼命令行），环境变量用 run_shell 准备好的那份
+                : OperatingSystem.IsMacOS() ? UnixPty.Start(psi.FileName, psi.ArgumentList.ToList(), psi.WorkingDirectory, 120, 30, psi.Environment)
                 : throw new PlatformNotSupportedException();
         }
         catch (Exception)

@@ -636,7 +636,7 @@ public sealed partial class AgentHost : IDisposable
             message => Log.Info(message));
         UserTerminals = new Flyknit.Core.Terminal.UserTerminalFeature(
             WorkspaceOf,
-            () => OperatingSystem.IsWindows() && Security.On(Flyknit.Core.Security.SecuritySettings.DeveloperTools, fallback: false),
+            () => (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()) && Security.On(Flyknit.Core.Security.SecuritySettings.DeveloperTools, fallback: false),
             evt => Events?.Post(evt),
             message => Log.Info(message))
         {

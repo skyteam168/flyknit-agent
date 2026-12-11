@@ -177,6 +177,9 @@ internal static class MacSelfTest
         await CheckLocalFilesAsync(main, Check);
         await OnMain(() => Check(MacDrops.Installed, "拖入文件的钩子没装上（拖文件进聊天窗口拿不到路径）"));
 
+        // 内置终端：在打包好的程序里真的开一个登录 shell（不走开发者工具开关，只验伪终端本身），敲命令能看到输出
+        await CheckTerminalAsync(Check);
+
         // Cmd+Q：应该先问；回答「不退出」后程序还在、窗口还在
         var original = main.ConfirmClose;
         var asked = 0;
@@ -197,7 +200,7 @@ internal static class MacSelfTest
 
         if (failures.Count == 0)
         {
-            Log.Info("Mac 自检通过：菜单栏图标、关窗留后台、从菜单栏打开、全局快捷键、编辑菜单、悬浮球、任务面板、划词翻译、本机文件服务、拖入文件、Cmd+Q 先问");
+            Log.Info("Mac 自检通过：菜单栏图标、关窗留后台、从菜单栏打开、全局快捷键、编辑菜单、悬浮球、任务面板、划词翻译、本机文件服务、拖入文件、内置终端、Cmd+Q 先问");
         }
         else
         {
@@ -245,6 +248,45 @@ internal static class MacSelfTest
         finally
         {
             try { File.Delete(temp); } catch { }
+        }
+    }
+
+    private static async Task CheckTerminalAsync(Action<bool, string> check)
+    {
+        var events = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        using var feature = new Flyknit.Core.Terminal.UserTerminalFeature(_ => Path.GetTempPath(), () => true,
+            e => events.Enqueue(System.Text.Json.JsonSerializer.Serialize(e)), m => Log.Info("自检：" + m));
+        try
+        {
+            var opened = System.Text.Json.JsonSerializer.SerializeToElement(feature.Open("selftest", 100, 30));
+            if (!opened.GetProperty("ok").GetBoolean())
+            {
+                check(false, "内置终端打不开：" + opened.GetProperty("message").GetString());
+                return;
+            }
+            var id = opened.GetProperty("id").GetString()!;
+            Log.Info($"自检：终端「{opened.GetProperty("title").GetString()}」已打开");
+            feature.Write(id, "echo flyknit-$((6*7)); stty size\r");
+            var text = new System.Text.StringBuilder();
+            for (var i = 0; i < 150 && !(text.ToString().Contains("flyknit-42") && text.ToString().Contains("30 100")); i++)
+            {
+                while (events.TryDequeue(out var e))
+                {
+                    var el = System.Text.Json.JsonDocument.Parse(e).RootElement;
+                    if (el.GetProperty("type").GetString() == "pty.output")
+                    {
+                        text.Append(el.GetProperty("data").GetString());
+                    }
+                }
+                await Task.Delay(100);
+            }
+            check(text.ToString().Contains("flyknit-42"), "内置终端敲命令没有输出");
+            check(text.ToString().Contains("30 100"), "内置终端窗口大小不对");
+            feature.Close(id);
+        }
+        catch (Exception ex)
+        {
+            check(false, "内置终端自检出错：" + ex.Message);
         }
     }
 }

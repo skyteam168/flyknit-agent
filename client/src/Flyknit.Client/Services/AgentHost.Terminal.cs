@@ -32,8 +32,8 @@ public sealed partial class AgentHost
                 {
                     return _terminal;
                 }
-                // 后台命令放进 Windows 伪控制台跑：编码模式的终端里带颜色、员工能直接和它交互（AI 读到的仍是纯文本）
-                var hub = new TerminalHub { UsePseudoConsole = OperatingSystem.IsWindows() };
+                // 后台命令放进伪控制台跑（Windows ConPTY、Mac 伪终端）：编码模式的终端里带颜色、员工能直接和它交互（AI 读到的仍是纯文本）
+                var hub = new TerminalHub { UsePseudoConsole = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() };
                 hub.RawOutput += (run, text) =>
                 {
                     lock (_terminalGate)
