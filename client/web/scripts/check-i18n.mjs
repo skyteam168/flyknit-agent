@@ -8,6 +8,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL, fileURLToPath } from 'node:url'
+import { coreBlockReasons, shape } from './block-reasons.mjs'
 
 const dir = mkdtempSync(join(tmpdir(), 'i18n-check-'))
 const out = join(dir, 'messages.mjs')
@@ -46,6 +47,29 @@ try {
         if (!it || typeof it.title !== 'string' || !it.title || typeof it.risk !== 'string') {
           bad.push(`${lang}.ui.security.items.${key}: 服务端安全设置有这一项，界面缺 title / risk 翻译`)
         }
+      }
+    }
+  }
+  // 拦截原因：Core 里每一句 PolicyDecision.Blocked("…") 都要在 ui.blockReasons 有中文模板（界面靠它认回来翻译），
+  // 三种语言的占位 {名字} 要一致
+  const zhReasons = messages['zh-CN']?.ui?.blockReasons ?? {}
+  const coreDir = fileURLToPath(new URL('../../src/Flyknit.Core', import.meta.url))
+  if (existsSync(coreDir)) {
+    const known = new Set(Object.values(zhReasons).map(shape))
+    for (const r of coreBlockReasons(coreDir)) {
+      if (!known.has(shape(r.text))) {
+        bad.push(`ui.blockReasons: ${r.file.split(/[\\/]src[\\/]/).pop()} 的拦截原因没有模板：${r.text}`)
+      }
+    }
+  }
+  const slots = (s) => [...String(s).matchAll(/\{([a-zA-Z0-9_]+)\}/g)].map((m) => m[1]).sort().join(',')
+  for (const [lang, msg] of Object.entries(messages)) {
+    for (const group of ['blockReasons', 'blockReasonTerms']) {
+      const zh = messages['zh-CN']?.ui?.[group] ?? {}
+      const mine = msg?.ui?.[group] ?? {}
+      for (const [key, text] of Object.entries(zh)) {
+        if (typeof mine[key] !== 'string' || !mine[key]) bad.push(`${lang}.ui.${group}.${key}: 缺翻译`)
+        else if (slots(mine[key]) !== slots(text)) bad.push(`${lang}.ui.${group}.${key}: 占位和中文不一致（${slots(text)}）`)
       }
     }
   }
