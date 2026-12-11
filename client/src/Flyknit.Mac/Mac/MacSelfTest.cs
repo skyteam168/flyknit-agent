@@ -237,6 +237,9 @@ internal static class MacSelfTest
         // 内置终端：在打包好的程序里真的开一个登录 shell（不走开发者工具开关，只验伪终端本身），敲命令能看到输出
         await CheckTerminalAsync(Check);
 
+        // 麦克风：找设备、查权限不能把程序弄崩；有设备又已经允许时真录半秒（CI 机器一般没有麦克风，也不会弹权限提示）
+        await CheckMicrophoneAsync(Check);
+
         // Cmd+Q：应该先问；回答「不退出」后程序还在、窗口还在
         var original = main.ConfirmClose;
         var asked = 0;
@@ -257,7 +260,7 @@ internal static class MacSelfTest
 
         if (failures.Count == 0)
         {
-            Log.Info("Mac 自检通过：菜单栏图标、关窗留后台、从菜单栏打开、全局快捷键、编辑菜单、悬浮球、任务面板、划词翻译、本机文件服务、拖入文件、内置终端、PATH、文件放进剪贴板、排版成图、分享长图、Cmd+Q 先问");
+            Log.Info("Mac 自检通过：菜单栏图标、关窗留后台、从菜单栏打开、全局快捷键、编辑菜单、悬浮球、任务面板、划词翻译、本机文件服务、拖入文件、内置终端、PATH、文件放进剪贴板、排版成图、分享长图、麦克风、Cmd+Q 先问");
         }
         else
         {
@@ -305,6 +308,30 @@ internal static class MacSelfTest
         finally
         {
             try { File.Delete(temp); } catch { }
+        }
+    }
+
+    private static async Task CheckMicrophoneAsync(Action<bool, string> check)
+    {
+        try
+        {
+            var hasDevice = Flyknit.Client.Services.Audio.WaveInRecorder.HasDevice();
+            var permission = Flyknit.Client.Services.Audio.WaveInRecorder.Permission();
+            Log.Info($"自检：麦克风 设备={hasDevice} 权限={permission}");
+            if (!hasDevice || permission != 3)
+            {
+                return;
+            }
+            using var recorder = new Flyknit.Client.Services.Audio.WaveInRecorder();
+            recorder.Start();
+            await Task.Delay(TimeSpan.FromMilliseconds(600));
+            var wav = recorder.Stop();
+            Log.Info($"自检：麦克风录了 {recorder.ByteCount} 字节，WAV {wav.Length} 字节");
+            check(recorder.ByteCount > 0 && wav.Length > 44, "麦克风开了但没录到数据");
+        }
+        catch (Exception ex)
+        {
+            check(false, "麦克风出错：" + ex.Message);
         }
     }
 

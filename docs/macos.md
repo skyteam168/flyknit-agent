@@ -36,7 +36,7 @@ Mac 端在 `claude/macos-client` 分支上单独开发。Windows 端（`main`）
 
 **怎么和 Windows 共用代码**
 - `Flyknit.Client` 的 `Bridge/` 和 `Services/` 直接编进 Mac 工程（csproj 里链接源文件），`AgentHost`、`WebBridge` 是同一份。
-- 只有 Windows 能用的文件在 csproj 的 `WindowsOnly` 里排除，Mac 版在 `Flyknit.Mac/Mac/` 下有同名替身：通知（`osascript` 横幅）、提示音（`afplay`）、锁屏运行（`caffeinate -w`）、开机自启（`~/Library/LaunchAgents`）、废纸篓删除、录音 / 唤醒词 / 生图渲染（先报用不了）。
+- 只有 Windows 能用的文件在 csproj 的 `WindowsOnly` 里排除，Mac 版在 `Flyknit.Mac/Mac/` 下有同名替身：通知（`osascript` 横幅）、提示音（`afplay`）、锁屏运行（`caffeinate -w`）、开机自启（`~/Library/LaunchAgents`）、废纸篓删除、麦克风（AudioQueue）、录扬声器 / 唤醒词（先报用不了）。
 - `WebBridge` 用到的 `CoreWebView2`、`Dispatcher` 在 Mac 上是 `Mac/Compat` 里的同名兼容类，桥接代码不改。
 - 共用文件里的改动都是 `#if MACOS`（Windows 编译结果不变），只有 `AppSettings` 的数据目录改成走 Core 的 `AppPaths`，Windows 上还是原来的目录。
 
@@ -90,12 +90,17 @@ Mac 端在 `claude/macos-client` 分支上单独开发。Windows 端（`main`）
   - 关终端：给整个会话发 SIGHUP（和关掉「终端」窗口一样），2 秒后还在的强制结束。
   - 验证：Core 测试在 Linux 和 macOS CI（Apple 芯片）上真的起 shell：是终端、有控制终端、窗口大小、改大小、中文输入、Ctrl+C 打断前台程序、SIGPIPE 恢复默认、工作目录带空格、关终端后后台子进程一起结束、员工终端从打开到退出码。去掉「重新打开」或「信号恢复」这两步，对应的测试会失败（本地验证过）。Mac 程序的 CI 自检也在打包好的 .app 里开一次终端、敲命令看输出。vim、top 这类全屏程序和真键盘输入还要在员工的 Mac 上点一遍。
 
+**麦克风**（语音输入、语音对话、录音纪要）：`Mac/Services/Audio/MacAudio.cs` 用系统自带的 AudioQueue（AudioToolbox 的 C 接口）直接要 16kHz 单声道 16 位，和 Windows 的 waveIn 版本对外一样，上层代码不用改。
+  - 权限：第一次用时系统会弹「允许使用麦克风」，这次会提示员工点完允许再试一次；拒绝过的说明去「系统设置 → 隐私与安全性 → 麦克风」打开。Info.plist 里写了 `NSMicrophoneUsageDescription`（没有它系统会直接结束程序）。临时签名的版本每次装新版本可能要重新允许。
+  - 还没有：录电脑正在播放的声音（录音纪要里会议对方的声音，要用 ScreenCaptureKit 或音频抓取）、回声消除（语音对话时不能说话打断 AI 的朗读）、唤醒词。录音纪要在 Mac 上只录麦克风。
+  - 验证：CI 自检只确认找设备、查权限不会崩（CI 机器没有麦克风）；真录音要在员工的 Mac 上试一次。
+
 **登录**：同一个 `login.html`。Windows 的「授权登录」靠 Windows 替员工担保账号，Mac 没有这个担保，所以 Mac 上只走「服务器地址 + 注册密钥」，开通文件里的服务器地址会预先填好。
 
 **第一版里 Mac 上没有 / 用不了的**（界面上按已有逻辑显示为不可用，或者点了没效果）
 - 截图提问（悬浮球菜单里也就没有这一项）。
 - AI 浏览器（`browser_*`）、电脑操作（`desktop_*`）、`open_app`：不注册这些工具，和 IT 没开开关时一样。`open_app` 要等 `.app` / `.command` 的启动规则分好级再开。
-- 演示录制、语音输入、语音对话、录音纪要（还没接 CoreAudio）。
+- 演示录制；录电脑播放的声音、语音对话的回声消除、唤醒词。
 - 系统通知只有横幅，没有「允许 / 拒绝」按钮，点通知也不会回到任务；确认要回窗口里点。
 
 **打包**：CI 的 `client-macos` 任务构建聊天界面，发布 Apple 芯片和 Intel 两份，用 `pack-app.sh` 装成 `FlyknitBuddy.app`（临时签名），启动 20 秒确认没崩、日志没有错误，然后上传 zip。目前没有 Apple 开发者账号，先用临时签名（ad-hoc）发。
@@ -117,7 +122,7 @@ IT 批量装可以在终端里去掉下载标记，员工就不用自己点了�
 - 通知按钮（UNUserNotificationCenter，要正式签名后才能用）。
 
 **第 3 步：其他能力**
-- 会议录音、语音（CoreAudio）。
+- 录电脑播放的声音（ScreenCaptureKit / 音频抓取）、回声消除、唤醒词。
 - AI 浏览器（WKWebView 窗口）、电脑操作（Mac 辅助功能接口，或 Cua Driver）。
 - 资源管理器右键菜单：换成访达服务。
 

@@ -39,6 +39,8 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <dict>
     <key>NSAllowsLocalNetworking</key><true/>
   </dict>
+  <!-- 语音输入、语音对话、录音纪要要用麦克风；没有这一项系统会在第一次打开麦克风时直接结束程序 -->
+  <key>NSMicrophoneUsageDescription</key><string>FlyknitBuddy 用麦克风做语音输入、语音对话和录音纪要。Microphone is used for voice input, voice chat and meeting minutes.</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
 </dict>
 </plist>
