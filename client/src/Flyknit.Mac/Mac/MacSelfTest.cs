@@ -527,7 +527,9 @@ internal static class MacSelfTest
         await Task.Delay(500);
         var got = events.ToArray();
         Log.Info($"自检：演示录制（网页）收到 {got.Length} 步");
-        check(got.Length == 1 && got[0].Source == "browser" && got[0].Label == "下一页", "演示录制收不到网页报上来的一步");
+        // 打开录制时脚本先报一步「打开了这个页面」，然后才是网页报上来的那一步
+        check(got.Length == 2 && got[0].Kind == "open" && got.All(e => e.Source == "browser") && got[1].Label == "下一页",
+            $"演示录制收到的不对（{string.Join("、", got.Select(e => e.Kind + ":" + e.Label))}）");
         await browser.StopDemoAsync();
         browser.Control.HandBack();
         browser.Control.Release();
@@ -631,10 +633,10 @@ internal static class MacSelfTest
             await Task.Run(source.Dispose).WaitAsync(limit);
             Log.Info($"自检：录电脑声音 回调 {source.Callbacks} 次，{samples} 个样本");
         }
-        catch (TimeoutException) when (source.Stage.StartsWith("开始录", StringComparison.Ordinal))
+        catch (TimeoutException) when (source.Stage.Contains("等系统授权", StringComparison.Ordinal))
         {
             // CI 机器上没人点「允许录制系统音频」：系统一直在等授权，录不到不算这边的错（要在真 Mac 上点一次允许再试）
-            Log.Warn($"自检：录电脑声音 建好了抓取和录音设备，开始时系统在等授权（CI 机器上没人点允许），没有真的录到");
+            Log.Warn($"自检：录电脑声音 建好了音频抓取，「{source.Stage}」这一步没返回（CI 机器上没人点允许），没有真的录到");
         }
         catch (TimeoutException)
         {

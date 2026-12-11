@@ -133,7 +133,8 @@ public sealed unsafe class LoopbackAudioSource : IAudioSource
             ObjC.Send(tapEntry, ObjC.Sel("setObject:forKey:"), Bool(true), ObjC.Str("drift"));
             Set("taps", ObjC.Send(ObjC.Class("NSArray"), ObjC.Sel("arrayWithObject:"), tapEntry));
             ObjC.Send(tapEntry, ObjC.Sel("release"));
-            Stage = "建录音设备";
+            // 聚合设备里带着 tap：系统可能在这一步就要「允许录制系统音频」，员工点之前不返回
+            Stage = "建录音设备（可能在等系统授权）";
             status = AudioHardwareCreateAggregateDevice(dict, out _device);
             ObjC.Send(dict, ObjC.Sel("release"));
             Check(status, "建录音设备");
@@ -143,7 +144,7 @@ public sealed unsafe class LoopbackAudioSource : IAudioSource
             Check(AudioDeviceCreateIOProcID(_device, &OnAudio, GCHandle.ToIntPtr(_self), out _proc), "开录音回调");
             _running = true;
             // 第一次开始时系统会弹「允许录制系统音频」，员工点之前这一步不返回
-            Stage = "开始录（等系统授权）";
+            Stage = "开始录（可能在等系统授权）";
             status = AudioDeviceStart(_device, _proc);
             Stage = "录音中";
             if (status != 0)
