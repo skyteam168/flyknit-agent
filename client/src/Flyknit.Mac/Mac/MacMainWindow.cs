@@ -157,6 +157,7 @@ public sealed class MacMainWindow : IWindowActions
         {
             return;
         }
+        Log.Info($"退出流程：开始（已确认过：{_quitting}）");
         if (!_quitting && ConfirmClose is { } ask)
         {
             if (_keeper.Attached && !_keeper.IsVisible)
@@ -171,6 +172,7 @@ public sealed class MacMainWindow : IWindowActions
         }
         _quitting = true;
         _finalQuitStarted = true;
+        Log.Info("退出流程：收尾后结束进程");
         // 先收尾（存设置、停后台服务、要重开的话重开），再让 AppKit 结束进程。
         // 不靠关窗：Photino 是「最后一个窗口关了 → terminate」，进程直接结束，Run() 之后的代码走不到
         try
@@ -219,7 +221,7 @@ public sealed class MacMainWindow : IWindowActions
             _ignoreActivationUntil = DateTime.UtcNow.AddSeconds(3);
             _keeper.Hide();
         }
-        Log.Info($"Mac 主窗口就绪：窗口{(_keeper.Attached ? "已找到" : "没找到")}，关窗{(_closeHooked ? "已接管" : "没接管")}，菜单栏图标{(_status is null ? "没建成" : "已建")}");
+        Log.Info($"Mac 主窗口就绪：窗口{(_keeper.Attached ? "已找到" : "没找到")}，关窗{(_closeHooked ? "已接管" : "没接管")}，菜单栏图标{(_status is null ? "没建成" : "已建")}，悬浮球{(_ball is null ? "没建成" : _ball.IsVisible ? "已显示" : "已建未显示")}");
         Ready?.Invoke();
     }
 
@@ -252,6 +254,7 @@ public sealed class MacMainWindow : IWindowActions
         {
             return false;
         }
+        Log.Info($"点了关闭：{(CanHide ? "藏到后台" : "不能藏，走退出流程")}");
         if (CanHide)
         {
             _keeper.Hide();

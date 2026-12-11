@@ -158,6 +158,7 @@ public static unsafe class MacAppHooks
                 return TerminateNow;
             }
             var appleEvent = ObjC.Send(ObjC.Send(ObjC.Class("NSAppleEventManager"), ObjC.Sel("sharedAppleEventManager")), ObjC.Sel("currentAppleEvent"));
+            Log.Info($"收到退出请求（{(appleEvent != IntPtr.Zero ? "带 Apple Event" : "程序内 / 员工按的")}）");
             if (appleEvent != IntPtr.Zero)
             {
                 Log.Info("系统要求退出（注销 / 关机 / 脚本），收好后台服务后退出");

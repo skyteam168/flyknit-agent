@@ -43,6 +43,7 @@ internal static class MacSelfTest
             Check(main.Keeper.Attached, "没找到主窗口");
             Check(main.StatusItem is not null, "菜单栏图标没建成");
             Check(main.Keeper.IsVisible, "启动后窗口不可见");
+            Log.Info("自检：模拟点关闭按钮");
             main.Keeper.PerformClose();
         });
         await Task.Delay(TimeSpan.FromSeconds(1.5));

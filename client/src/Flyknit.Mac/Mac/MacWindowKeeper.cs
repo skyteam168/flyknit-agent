@@ -86,8 +86,10 @@ public sealed unsafe class MacWindowKeeper
         {
             if (_shouldClose is { } ask && !ask())
             {
+                Log.Info("关窗：不关（藏到后台或交给退出流程）");
                 return 0;
             }
+            Log.Info("关窗：真的关");
         }
         catch (Exception ex)
         {
