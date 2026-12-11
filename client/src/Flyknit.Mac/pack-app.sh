@@ -41,6 +41,8 @@ cat > "$app/Contents/Info.plist" <<PLIST
   </dict>
   <!-- 语音输入、语音对话、录音纪要要用麦克风；没有这一项系统会在第一次打开麦克风时直接结束程序 -->
   <key>NSMicrophoneUsageDescription</key><string>FlyknitBuddy 用麦克风做语音输入、语音对话和录音纪要。Microphone is used for voice input, voice chat and meeting minutes.</string>
+  <!-- 录音纪要录会议里对方的声音（电脑正在播放的声音，macOS 14.2 起） -->
+  <key>NSAudioCaptureUsageDescription</key><string>FlyknitBuddy 录电脑正在播放的声音，用来做录音纪要。System audio is recorded for meeting minutes.</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
 </dict>
 </plist>

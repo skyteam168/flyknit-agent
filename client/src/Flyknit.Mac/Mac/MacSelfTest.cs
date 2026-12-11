@@ -260,7 +260,7 @@ internal static class MacSelfTest
 
         if (failures.Count == 0)
         {
-            Log.Info("Mac 自检通过：菜单栏图标、关窗留后台、从菜单栏打开、全局快捷键、编辑菜单、悬浮球、任务面板、划词翻译、本机文件服务、拖入文件、内置终端、PATH、文件放进剪贴板、排版成图、分享长图、麦克风、Cmd+Q 先问");
+            Log.Info("Mac 自检通过：菜单栏图标、关窗留后台、从菜单栏打开、全局快捷键、编辑菜单、悬浮球、任务面板、划词翻译、本机文件服务、拖入文件、内置终端、PATH、文件放进剪贴板、排版成图、分享长图、麦克风、录电脑声音、Cmd+Q 先问");
         }
         else
         {
@@ -318,6 +318,7 @@ internal static class MacSelfTest
             var hasDevice = Flyknit.Client.Services.Audio.WaveInRecorder.HasDevice();
             var permission = Flyknit.Client.Services.Audio.WaveInRecorder.Permission();
             Log.Info($"自检：麦克风 设备={hasDevice} 权限={permission}");
+            await CheckSystemAudioAsync(check);
             if (!hasDevice || permission != 3)
             {
                 return;
@@ -332,6 +333,35 @@ internal static class MacSelfTest
         catch (Exception ex)
         {
             check(false, "麦克风出错：" + ex.Message);
+        }
+    }
+
+    // 录电脑声音：建 tap 和聚合设备、开始、停下、拆掉都不能出错或崩。
+    // CI 机器上没人点「允许录制系统音频」，系统给的是静音或不给数据，所以只记录收到几次，不按有没有声音判断。
+    private static async Task CheckSystemAudioAsync(Action<bool, string> check)
+    {
+        var source = Flyknit.Client.Services.Audio.LoopbackAudioSource.TryCreate();
+        if (source is null)
+        {
+            Log.Info($"自检：录电脑声音 这个系统用不了（{Environment.OSVersion.Version}）");
+            return;
+        }
+        var samples = 0;
+        source.Samples += s => System.Threading.Interlocked.Add(ref samples, s.Length);
+        try
+        {
+            source.Start();
+            await Task.Delay(TimeSpan.FromSeconds(1.5));
+            source.Stop();
+            source.Start(); // 第二次开（录音纪要暂停再继续）也要能用
+            await Task.Delay(TimeSpan.FromMilliseconds(300));
+            source.Dispose();
+            Log.Info($"自检：录电脑声音 回调 {source.Callbacks} 次，{samples} 个样本");
+        }
+        catch (Exception ex)
+        {
+            source.Dispose();
+            check(false, "录电脑声音出错：" + ex.Message);
         }
     }
 

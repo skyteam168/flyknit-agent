@@ -36,7 +36,7 @@ Mac 端在 `claude/macos-client` 分支上单独开发。Windows 端（`main`）
 
 **怎么和 Windows 共用代码**
 - `Flyknit.Client` 的 `Bridge/` 和 `Services/` 直接编进 Mac 工程（csproj 里链接源文件），`AgentHost`、`WebBridge` 是同一份。
-- 只有 Windows 能用的文件在 csproj 的 `WindowsOnly` 里排除，Mac 版在 `Flyknit.Mac/Mac/` 下有同名替身：通知（`osascript` 横幅）、提示音（`afplay`）、锁屏运行（`caffeinate -w`）、开机自启（`~/Library/LaunchAgents`）、废纸篓删除、麦克风（AudioQueue）、录扬声器 / 唤醒词（先报用不了）。
+- 只有 Windows 能用的文件在 csproj 的 `WindowsOnly` 里排除，Mac 版在 `Flyknit.Mac/Mac/` 下有同名替身：通知（`osascript` 横幅）、提示音（`afplay`）、锁屏运行（`caffeinate -w`）、开机自启（`~/Library/LaunchAgents`）、废纸篓删除、麦克风（AudioQueue）、录电脑声音（音频抓取，14.2 起）、唤醒词（先报用不了）。
 - `WebBridge` 用到的 `CoreWebView2`、`Dispatcher` 在 Mac 上是 `Mac/Compat` 里的同名兼容类，桥接代码不改。
 - 共用文件里的改动都是 `#if MACOS`（Windows 编译结果不变），只有 `AppSettings` 的数据目录改成走 Core 的 `AppPaths`，Windows 上还是原来的目录。
 
@@ -92,7 +92,13 @@ Mac 端在 `claude/macos-client` 分支上单独开发。Windows 端（`main`）
 
 **麦克风**（语音输入、语音对话、录音纪要）：`Mac/Services/Audio/MacAudio.cs` 用系统自带的 AudioQueue（AudioToolbox 的 C 接口）直接要 16kHz 单声道 16 位，和 Windows 的 waveIn 版本对外一样，上层代码不用改。
   - 权限：第一次用时系统会弹「允许使用麦克风」，这次会提示员工点完允许再试一次；拒绝过的说明去「系统设置 → 隐私与安全性 → 麦克风」打开。Info.plist 里写了 `NSMicrophoneUsageDescription`（没有它系统会直接结束程序）。临时签名的版本每次装新版本可能要重新允许。
-  - 还没有：录电脑正在播放的声音（录音纪要里会议对方的声音，要用 ScreenCaptureKit 或音频抓取）、回声消除（语音对话时不能说话打断 AI 的朗读）、唤醒词。录音纪要在 Mac 上只录麦克风。
+  - 还没有：回声消除（Windows 版语音对话的麦克风会减掉扬声器里 AI 的声音）、唤醒词。
+
+**录电脑正在播放的声音**（录音纪要里会议对方说的话；语音对话的「说话打断」也用它分辨回声）：`Mac/Services/Audio/MacSystemAudio.cs`，用 macOS 14.2 起系统自带的音频抓取（Core Audio process tap），不装虚拟声卡、不要「屏幕录制」权限。
+  - 做法和苹果示例一样：建一个抓全部播放声音的 tap（只本程序看得见），挂到只给本程序用的聚合设备上读输入，换成 16kHz 单声道 16 位，和 Windows 的环回录音对外一样。
+  - 权限：第一次开始录时系统问「允许录制系统音频」（Info.plist 的 `NSAudioCaptureUsageDescription`）。拒绝了系统只给静音、不报错，也没有公开接口能查到——录出来对方没声音时，去「系统设置 → 隐私与安全性 → 屏幕与系统录音（系统录音）」打开 FlyknitBuddy。
+  - 14.2 以前的系统：用不了，录音纪要只录麦克风，和以前一样。
+  - 验证：CI 自检在打包好的 .app 里建 tap、开始、停下、再开、拆掉，不能出错；CI 上没人点允许，录不到真声音。会议软件里的声音能不能录到，要在员工的 Mac 上试一次。
   - 验证：CI 自检只确认找设备、查权限不会崩（CI 机器没有麦克风）；真录音要在员工的 Mac 上试一次。
 
 **登录**：同一个 `login.html`。Windows 的「授权登录」靠 Windows 替员工担保账号，Mac 没有这个担保，所以 Mac 上只走「服务器地址 + 注册密钥」，开通文件里的服务器地址会预先填好。
@@ -100,7 +106,7 @@ Mac 端在 `claude/macos-client` 分支上单独开发。Windows 端（`main`）
 **第一版里 Mac 上没有 / 用不了的**（界面上按已有逻辑显示为不可用，或者点了没效果）
 - 截图提问（悬浮球菜单里也就没有这一项）。
 - AI 浏览器（`browser_*`）、电脑操作（`desktop_*`）、`open_app`：不注册这些工具，和 IT 没开开关时一样。`open_app` 要等 `.app` / `.command` 的启动规则分好级再开。
-- 演示录制；录电脑播放的声音、语音对话的回声消除、唤醒词。
+- 演示录制；语音对话的回声消除、唤醒词。
 - 系统通知只有横幅，没有「允许 / 拒绝」按钮，点通知也不会回到任务；确认要回窗口里点。
 
 **打包**：CI 的 `client-macos` 任务构建聊天界面，发布 Apple 芯片和 Intel 两份，用 `pack-app.sh` 装成 `FlyknitBuddy.app`（临时签名），启动 20 秒确认没崩、日志没有错误，然后上传 zip。目前没有 Apple 开发者账号，先用临时签名（ad-hoc）发。
@@ -122,7 +128,7 @@ IT 批量装可以在终端里去掉下载标记，员工就不用自己点了�
 - 通知按钮（UNUserNotificationCenter，要正式签名后才能用）。
 
 **第 3 步：其他能力**
-- 录电脑播放的声音（ScreenCaptureKit / 音频抓取）、回声消除、唤醒词。
+- 语音对话的回声消除（VoiceProcessingIO）、唤醒词。
 - AI 浏览器（WKWebView 窗口）、电脑操作（Mac 辅助功能接口，或 Cua Driver）。
 - 资源管理器右键菜单：换成访达服务。
 

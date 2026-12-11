@@ -12,8 +12,8 @@ using Flyknit.Core.Voice;
 namespace Flyknit.Client.Services.Audio;
 
 // Mac 的声音：麦克风用 AudioQueue（语音输入、语音对话、录音纪要都能用）。
-// 录电脑正在播放的声音（会议里对方说的话）、带回声消除的麦克风、唤醒词还没做：报「这台电脑用不了」，
-// 录音纪要就只录麦克风，语音对话不能说话打断 AI。
+// 录电脑正在播放的声音见 MacSystemAudio.cs（macOS 14.2 起）。
+// 带回声消除的麦克风、唤醒词还没做：报「这台电脑用不了」。
 
 public sealed class AudioDeviceException : Exception
 {
@@ -329,11 +329,6 @@ public sealed class MicAudioSource : IAudioSource
 }
 
 public static class AecMicAudioSource
-{
-    public static IAudioSource? TryCreate() => null;
-}
-
-public static class LoopbackAudioSource
 {
     public static IAudioSource? TryCreate() => null;
 }
