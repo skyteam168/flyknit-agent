@@ -1,3 +1,4 @@
+using Flyknit.Client.Mac.Native;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -648,8 +649,66 @@ public sealed class MacMainWindow : IWindowActions
         return string.IsNullOrEmpty(path) ? null : path;
     }
 
-    /// <summary>分享长图要把页面截下来；WKWebView 截图（takeSnapshot）下一步接，现在界面会提示用不了。</summary>
-    public Task<byte[]?> CapturePageAsync(int width, int height, double scale) => Task.FromResult<byte[]?>(null);
+    /// <summary>
+    /// 分享长图：界面已经把长图挪到左上角（features/share/SharePoster）。Windows 用 DevTools 把页面撑到长图大小再截，
+    /// WKWebView 没有这个，所以临时把网页视图的大小改成（宽，高）、顶边对齐（窗口外的部分看不见，但截得到），
+    /// 截下左上角这一块，按倍率画成 PNG，马上改回原来的大小。
+    /// </summary>
+    public async Task<byte[]?> CapturePageAsync(int width, int height, double scale)
+    {
+        var web = MacDrops.WebView;
+        if (web == IntPtr.Zero)
+        {
+            Log.Warn("分享长图：没找到网页视图");
+            return null;
+        }
+        ObjC.NSRect original = default;
+        var image = IntPtr.Zero;
+        try
+        {
+            await MacMain.Run(() =>
+            {
+                original = ObjC.SendReturnRect(web, ObjC.Sel("frame"));
+                var parent = ObjC.Send(web, ObjC.Sel("superview"));
+                var flipped = parent != IntPtr.Zero && ObjC.SendReturnBool(parent, ObjC.Sel("isFlipped"));
+                // 不翻转的父视图原点在左下角：要让顶边不动，新的 y = 原来的顶边 - 新高度
+                var y = flipped ? original.Y : original.Y + original.Height - height;
+                ObjC.SendRect(web, ObjC.Sel("setFrame:"), new ObjC.NSRect(original.X, y, width, height));
+                return true;
+            });
+            await Task.Delay(400); // 等重新排版、画好
+            image = await HtmlImageRenderer.SnapshotAsync(web, width, height);
+            if (image == IntPtr.Zero)
+            {
+                Log.Warn("分享长图：截图失败");
+                return null;
+            }
+            var img = image;
+            return await MacMain.Run(() => HtmlImageRenderer.ToPng(img, (int)Math.Round(width * scale), (int)Math.Round(height * scale)));
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            Log.Warn("生成分享图片失败", ex);
+            return null;
+        }
+        finally
+        {
+            var img = image;
+            var frame = original;
+            await MacMain.Run(() =>
+            {
+                if (frame.Width > 0)
+                {
+                    ObjC.SendRect(web, ObjC.Sel("setFrame:"), frame);
+                }
+                if (img != IntPtr.Zero)
+                {
+                    ObjC.Send(img, ObjC.Sel("release"));
+                }
+                return true;
+            });
+        }
+    }
 
     public bool CopyPng(byte[] png)
     {

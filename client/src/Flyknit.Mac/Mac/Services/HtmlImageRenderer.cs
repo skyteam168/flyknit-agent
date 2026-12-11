@@ -216,7 +216,7 @@ public sealed class HtmlImageRenderer : IHtmlImageRenderer
         }).WaitAsync(TimeSpan.FromSeconds(10));
 
     /// <summary>截下 (0,0,width,height) 这一块，返回 NSImage（已 retain，用完要 release）。</summary>
-    private static Task<IntPtr> SnapshotAsync(IntPtr web, int width, int height) =>
+    internal static Task<IntPtr> SnapshotAsync(IntPtr web, int width, int height) =>
         MacMain.RunAsync<IntPtr>(done =>
         {
             var config = ObjC.New("WKSnapshotConfiguration");
@@ -229,7 +229,7 @@ public sealed class HtmlImageRenderer : IHtmlImageRenderer
         }).WaitAsync(TimeSpan.FromSeconds(20));
 
     /// <summary>NSImage 画到 pixelWidth×pixelHeight 的位图上（白底），存成 PNG。</summary>
-    private static byte[]? ToPng(IntPtr image, int pixelWidth, int pixelHeight)
+    internal static byte[]? ToPng(IntPtr image, int pixelWidth, int pixelHeight)
     {
         var pool = ObjC.objc_autoreleasePoolPush();
         var space = IntPtr.Zero;

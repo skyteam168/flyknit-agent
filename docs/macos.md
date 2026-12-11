@@ -79,6 +79,7 @@ Mac 端在 `claude/macos-client` 分支上单独开发。Windows 端（`main`）
   - 不许连网：WebKit 内容拦截规则把除 `about:` / `data:` 以外的地址全拦掉，规则编译不出来就不画（宁可画不了也不放行）；页面最前面再加一条内容安全策略兜底（`Core/Images/HtmlSandbox.cs`，放在 `<!DOCTYPE>` 后面，免得排版走样）；用不落盘的数据存储（没有 Cookie、缓存）；不许脚本开新窗口。
   - WebKit 的完成回调要传 Objective-C block，`Mac/Native/ObjCBlock.cs` 造「全局 block」（系统 copy / release 是空操作），按地址找到 C# 回调。
   - CI 自检：画一个故意到处连网的页面（图片、fetch、XHR、外部样式和脚本、iframe、WebSocket、sendBeacon、跳转、prefetch、CSS 背景图，全指向自检开的本机端口），连接数必须是 0；PNG 尺寸是 2 倍、像素颜色对。
+- **分享长图**（`MacMainWindow.CapturePageAsync`）：界面把长图挪到左上角后（`features/share/SharePoster`），Windows 用 DevTools 把页面撑到长图大小再截；WKWebView 没有 DevTools，就临时把网页视图改成长图的大小（顶边对齐，窗口外的部分看不见但截得到），用 `takeSnapshot` 截下来按倍率画成 sRGB 的 PNG，马上改回原来的大小（截图时界面会闪一下，Windows 也一样）。复制图片走 osascript 放 PNG 到剪贴板。CI 自检截一张比窗口还长的图（400×1500，2 倍）检查尺寸，并检查截完网页视图大小改回原样；真的在对话里选消息、保存 / 复制长图要在 Mac 上点一遍。
 - **PATH**（`Core/Platform/LoginShellPath.cs`）：从访达、程序坞打开的程序 PATH 只有 `/usr/bin:/bin:/usr/sbin:/sbin`，MCP 连接器的 npx / uvx、语言服务、AI 的命令找不到 Homebrew、nvm 装的程序。和 VS Code 一样，启动时在后台问一次员工的登录 shell（`$SHELL -i -l -c`，只认 zsh / bash / fish / sh，否则用 `/bin/zsh`）它的 PATH，和登录窗口同时进行，建 AgentHost 之前等它（最多 5 秒，超时就用系统的）。
   - 只拿 PATH，不拿别的环境变量（员工 shell 配置里可能有 API Key、令牌）；只认绝对路径（相对路径、`.`、带 `..` 的项去掉）。登录 shell 的在前，再接原来的，最后补上存在的 Homebrew 目录。
   - 输出用标记包起来再取，`.zshrc` 打印欢迎词不影响；标准输入是空的，要等输入的配置不会卡住。员工的 shell 配置可以看环境变量 `FLYKNIT_RESOLVING_ENVIRONMENT=1` 跳过耗时的初始化。
@@ -95,7 +96,6 @@ Mac 端在 `claude/macos-client` 分支上单独开发。Windows 端（`main`）
 - 截图提问（悬浮球菜单里也就没有这一项）。
 - AI 浏览器（`browser_*`）、电脑操作（`desktop_*`）、`open_app`：不注册这些工具，和 IT 没开开关时一样。`open_app` 要等 `.app` / `.command` 的启动规则分好级再开。
 - 演示录制、语音输入、语音对话、录音纪要（还没接 CoreAudio）。
-- 分享长图截屏。
 - 系统通知只有横幅，没有「允许 / 拒绝」按钮，点通知也不会回到任务；确认要回窗口里点。
 
 **打包**：CI 的 `client-macos` 任务构建聊天界面，发布 Apple 芯片和 Intel 两份，用 `pack-app.sh` 装成 `FlyknitBuddy.app`（临时签名），启动 20 秒确认没崩、日志没有错误，然后上传 zip。目前没有 Apple 开发者账号，先用临时签名（ad-hoc）发。

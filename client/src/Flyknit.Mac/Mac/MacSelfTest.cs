@@ -212,6 +212,28 @@ internal static class MacSelfTest
         // 排版成图（render_image）：画得出来、尺寸和颜色对；页面里各种连网办法一个也连不出去
         await CheckRenderAsync(Check);
 
+        // 分享长图：把界面截成比窗口还长的图（400x1500，2 倍），尺寸对，截完网页视图大小改回原样
+        {
+            var web = MacDrops.WebView;
+            Native.ObjC.NSRect before = default;
+            await OnMain(() => before = Native.ObjC.SendReturnRect(web, Native.ObjC.Sel("frame")));
+            var png = await main.CapturePageAsync(400, 1500, 2);
+            Native.ObjC.NSRect after = default;
+            await OnMain(() => after = Native.ObjC.SendReturnRect(web, Native.ObjC.Sel("frame")));
+            if (png is null || png.Length < 24)
+            {
+                Check(false, "分享长图截不出来");
+            }
+            else
+            {
+                int Be(int at) => (png[at] << 24) | (png[at + 1] << 16) | (png[at + 2] << 8) | png[at + 3];
+                Log.Info($"自检：分享长图 {Be(16)}x{Be(20)}，{png.Length} 字节");
+                Check(Be(16) == 800 && Be(20) == 3000, $"分享长图尺寸不对（{Be(16)}x{Be(20)}）");
+            }
+            Check(before.Width == after.Width && before.Height == after.Height && before.X == after.X && before.Y == after.Y,
+                $"分享长图截完网页视图没改回原样（{before.Width}x{before.Height} → {after.Width}x{after.Height}）");
+        }
+
         // 内置终端：在打包好的程序里真的开一个登录 shell（不走开发者工具开关，只验伪终端本身），敲命令能看到输出
         await CheckTerminalAsync(Check);
 
@@ -235,7 +257,7 @@ internal static class MacSelfTest
 
         if (failures.Count == 0)
         {
-            Log.Info("Mac 自检通过：菜单栏图标、关窗留后台、从菜单栏打开、全局快捷键、编辑菜单、悬浮球、任务面板、划词翻译、本机文件服务、拖入文件、内置终端、PATH、文件放进剪贴板、排版成图、Cmd+Q 先问");
+            Log.Info("Mac 自检通过：菜单栏图标、关窗留后台、从菜单栏打开、全局快捷键、编辑菜单、悬浮球、任务面板、划词翻译、本机文件服务、拖入文件、内置终端、PATH、文件放进剪贴板、排版成图、分享长图、Cmd+Q 先问");
         }
         else
         {

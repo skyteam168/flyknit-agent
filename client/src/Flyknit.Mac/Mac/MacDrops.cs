@@ -21,6 +21,9 @@ internal static unsafe class MacDrops
 
     public static bool Installed { get; private set; }
 
+    /// <summary>主窗口里的 WKWebView（分享长图截图也用它）。没找到是 0。</summary>
+    public static IntPtr WebView { get; private set; }
+
     /// <summary>主窗口建好后调。找不到网页视图返回 false（拖进来的文件照旧当成没附件）。</summary>
     public static bool Install(IntPtr nsWindow)
     {
@@ -34,6 +37,7 @@ internal static unsafe class MacDrops
             Log.Warn("没找到网页视图，拖入文件用不了");
             return false;
         }
+        WebView = web;
         var cls = ObjC.object_getClass(web);
         var sel = ObjC.Sel("performDragOperation:");
         // 先拿到现在生效的实现（可能是父类 WKWebView 的），换掉之后由我们转交
