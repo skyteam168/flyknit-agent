@@ -34,6 +34,7 @@ import {
   Search,
   Volume2,
 } from '@lucide/vue'
+import { auditDetail } from '../audit'
 import { bridge } from '../bridge'
 import { errorText, fail, mcpToolLabel, state, toast } from '../store'
 import type { SecurityDecision, SecurityEvent, UsageStats } from '../types'
@@ -277,7 +278,7 @@ const close = () => (state.usageOpen = false)
                   <span class="tool">{{ toolName(e.tool) }}</span>
                   <span class="when">{{ time(e.createdAt) }}</span>
                 </span>
-                <code>{{ e.detail }}</code>
+                <code>{{ auditDetail(e, t) }}</code>
                 <small v-if="e.reason" class="reason">{{ e.reason }}</small>
                 <small v-if="e.title" class="from">{{ t('ui.usagePanel.fromTask', { title: e.title }) }}</small>
               </span>
