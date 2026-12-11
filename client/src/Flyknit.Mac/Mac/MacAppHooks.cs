@@ -113,6 +113,9 @@ public static unsafe class MacAppHooks
         {
             // Photino 自己的 delegate：只换掉这一个方法（没有就加上），其余照旧
             ObjC.class_replaceMethod(ObjC.object_getClass(del), ObjC.Sel("applicationShouldTerminate:"), imp, "Q@:@");
+            // Photino 的 delegate 说「最后一个窗口关掉就退出」：我们关窗只是藏起来、还有菜单栏图标和悬浮球，不能这样退
+            ObjC.class_replaceMethod(ObjC.object_getClass(del), ObjC.Sel("applicationShouldTerminateAfterLastWindowClosed:"),
+                (IntPtr)(delegate* unmanaged<IntPtr, IntPtr, IntPtr, byte>)&NoTerminateAfterLastWindow, "c@:@");
             // NSApplication 在设 delegate 时就记下了它会哪些方法，后加的不会被调用：重新设一次让它重新看
             ObjC.Send(app, ObjC.Sel("setDelegate:"), IntPtr.Zero);
             ObjC.Send(app, ObjC.Sel("setDelegate:"), del);
@@ -129,6 +132,9 @@ public static unsafe class MacAppHooks
         }
         return true;
     }
+
+    [UnmanagedCallersOnly]
+    private static byte NoTerminateAfterLastWindow(IntPtr self, IntPtr cmd, IntPtr app) => 0;
 
     [UnmanagedCallersOnly]
     private static int OnHotKeyEvent(IntPtr callRef, IntPtr evt, IntPtr userData)
@@ -159,6 +165,12 @@ public static unsafe class MacAppHooks
             }
             var appleEvent = ObjC.Send(ObjC.Send(ObjC.Class("NSAppleEventManager"), ObjC.Sel("sharedAppleEventManager")), ObjC.Sel("currentAppleEvent"));
             Log.Info($"收到退出请求（{(appleEvent != IntPtr.Zero ? "带 Apple Event" : "程序内 / 员工按的")}）");
+            if (Environment.GetEnvironmentVariable("FLYKNIT_MAC_SELFTEST") == "1")
+            {
+                // 自检时记下是谁发起的（AppKit 调用栈），方便查
+                var stack = ObjC.ToManaged(ObjC.Send(ObjC.Send(ObjC.Class("NSThread"), ObjC.Sel("callStackSymbols")), ObjC.Sel("description")));
+                Log.Info("退出请求调用栈：" + stack);
+            }
             if (appleEvent != IntPtr.Zero)
             {
                 Log.Info("系统要求退出（注销 / 关机 / 脚本），收好后台服务后退出");
