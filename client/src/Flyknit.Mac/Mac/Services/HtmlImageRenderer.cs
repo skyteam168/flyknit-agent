@@ -242,7 +242,9 @@ public sealed class HtmlImageRenderer : IHtmlImageRenderer
             {
                 return null;
             }
-            space = CGColorSpaceCreateDeviceRGB();
+            // 用 sRGB 画、PNG 也标成 sRGB：截图是屏幕的色彩空间（多半是 Display P3），用「设备 RGB」画会偏色
+            // （#ff0000 在真 Mac 上变成了 255,38,0），换到别的电脑、发到微信里颜色就不对了
+            space = SrgbSpace();
             context = CGBitmapContextCreate(IntPtr.Zero, (nuint)pixelWidth, (nuint)pixelHeight, 8, 0, space, 1 /* PremultipliedLast */);
             if (context == IntPtr.Zero)
             {
@@ -277,6 +279,24 @@ public sealed class HtmlImageRenderer : IHtmlImageRenderer
     }
 
     private const string CoreGraphics = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics";
+
+    /// <summary>sRGB 色彩空间（要 CGColorSpaceRelease）。拿不到时退回设备 RGB。</summary>
+    private static IntPtr SrgbSpace()
+    {
+        var lib = NativeLibrary.Load(CoreGraphics);
+        if (NativeLibrary.TryGetExport(lib, "kCGColorSpaceSRGB", out var symbol))
+        {
+            var name = Marshal.ReadIntPtr(symbol);
+            var space = CGColorSpaceCreateWithName(name);
+            if (space != IntPtr.Zero)
+            {
+                return space;
+            }
+        }
+        return CGColorSpaceCreateDeviceRGB();
+    }
+
+    [DllImport(CoreGraphics)] private static extern IntPtr CGColorSpaceCreateWithName(IntPtr name);
 
     [DllImport(CoreGraphics)] private static extern IntPtr CGColorSpaceCreateDeviceRGB();
     [DllImport(CoreGraphics)] private static extern void CGColorSpaceRelease(IntPtr space);
