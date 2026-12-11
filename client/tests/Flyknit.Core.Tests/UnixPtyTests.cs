@@ -126,18 +126,17 @@ public class UnixPtyTests
         using var pty = Flyknit.Core.Terminal.UnixPty.Start(file, args, Path.GetTempPath(), 80, 24);
         var all = new StringBuilder();
         await ReadUntilAsync(pty, all, "READY", 5);
-        await Task.Delay(300);
-        pty.Write("\x03");
+        // 打印 READY 之后 shell 还要起 sleep：子进程刚分出来、还没换成 sleep 的那一瞬间收到 Ctrl+C 可能躲过去
+        // （CI 机器忙的时候碰到过）。所以和人一样，没停就每半秒再按一次；控制终端真没设好的话按多少次都没用
+        var exit = pty.WaitForExitAsync(CancellationToken.None);
         var reading = ReadUntilAsync(pty, all, "\u0000never", seconds);
-        try
+        var deadline = DateTime.UtcNow.AddSeconds(seconds);
+        while (!exit.IsCompleted && DateTime.UtcNow < deadline)
         {
-            var code = await pty.WaitForExitAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(seconds));
-            return (code, all.ToString());
+            pty.Write("\x03");
+            await Task.WhenAny(exit, Task.Delay(500));
         }
-        catch (TimeoutException)
-        {
-            return (null, all.ToString());
-        }
+        return exit.IsCompleted ? (await exit, all.ToString()) : (null, all.ToString());
     }
 
     private static async Task<string> RunAsync(string file, string[] args)
