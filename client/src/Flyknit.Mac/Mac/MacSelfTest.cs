@@ -185,6 +185,30 @@ internal static class MacSelfTest
             Check(path.Split(':').Contains("/opt/homebrew/bin"), "装了 Homebrew 但 PATH 里没有 /opt/homebrew/bin");
         }
 
+        // 文件放进剪贴板（资料库「复制」）：放上去读得回来，自检完把剪贴板原样放回去
+        await OnMain(() =>
+        {
+            var dir = Path.Combine(Path.GetTempPath(), "flyknit-clip-" + Guid.NewGuid().ToString("N")[..6]);
+            Directory.CreateDirectory(dir);
+            var files = new[] { Path.Combine(dir, "报告 一.txt"), Path.Combine(dir, "b.png") };
+            foreach (var f in files)
+            {
+                File.WriteAllText(f, "x");
+            }
+            using var saved = MacSelection.Snapshot.Take();
+            try
+            {
+                Check(MacClipboard.SetFiles(files) == 2, "文件放不进剪贴板");
+                var back = MacClipboard.ReadFiles().Select(Path.GetFileName).ToList();
+                Check(back.Count == 2 && back.Contains("报告 一.txt") && back.Contains("b.png"), $"剪贴板里的文件不对（{string.Join(", ", back)}）");
+            }
+            finally
+            {
+                saved.Restore();
+                try { Directory.Delete(dir, true); } catch { }
+            }
+        });
+
         // 内置终端：在打包好的程序里真的开一个登录 shell（不走开发者工具开关，只验伪终端本身），敲命令能看到输出
         await CheckTerminalAsync(Check);
 
@@ -208,7 +232,7 @@ internal static class MacSelfTest
 
         if (failures.Count == 0)
         {
-            Log.Info("Mac 自检通过：菜单栏图标、关窗留后台、从菜单栏打开、全局快捷键、编辑菜单、悬浮球、任务面板、划词翻译、本机文件服务、拖入文件、内置终端、PATH、Cmd+Q 先问");
+            Log.Info("Mac 自检通过：菜单栏图标、关窗留后台、从菜单栏打开、全局快捷键、编辑菜单、悬浮球、任务面板、划词翻译、本机文件服务、拖入文件、内置终端、PATH、文件放进剪贴板、Cmd+Q 先问");
         }
         else
         {

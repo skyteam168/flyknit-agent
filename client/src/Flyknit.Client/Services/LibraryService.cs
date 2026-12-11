@@ -253,8 +253,8 @@ public sealed class LibraryService
             return 0;
         }
 #if MACOS
-        // Mac 版剪贴板放文件要走 NSPasteboard，还没做；先告诉界面一个也没放
-        return 0;
+        // Mac：放文件地址到系统剪贴板（NSPasteboard），和访达里按 ⌘C 一样
+        return Flyknit.Client.Mac.MacClipboard.SetFiles(files.Cast<string>());
 #else
         Application.Current.Dispatcher.Invoke(() => Clipboard.SetFileDropList(files));
         return files.Count;
