@@ -36,6 +36,12 @@ public static class Program
 
         var settings = AppSettings.Load();
         NativeStrings.Language = settings.ResolveUiLanguage();
+        if (Environment.GetEnvironmentVariable("FLYKNIT_MAC_SELFTEST") == "1" && !settings.IsRegistered)
+        {
+            // CI 自检：不登录，直接用一个连不上的假服务器把主窗口开起来（令牌是假的，服务端什么也不会给）
+            settings.ServerUrl = "http://127.0.0.1:9";
+            settings.DeviceToken = "selftest";
+        }
         if (!settings.IsRegistered && !new MacLogin(settings).Run())
         {
             Log.Info("没有登录，退出");
@@ -52,21 +58,21 @@ public static class Program
         host.Experts.Changed += () => bridge.Post(new { type = "experts.changed" });
         host.Mcp.Changed += id => bridge.Post(new { type = "mcp.changed", id, vendor = host.Mcp.Get(id) });
         host.ActiveRunsChanged += count => Interlocked.Exchange(ref _activeRuns, count);
-        host.ExitRequested += main.Close;
+        host.ExitRequested += main.Quit;
         host.LogoutRequested += () =>
         {
             // 清掉令牌再重开：新进程看到「未登录」就先出登录窗口
             settings.DeviceToken = "";
             settings.Save();
             relaunch = true;
-            main.Close();
+            main.Quit();
         };
         host.ReregistrationRequired += () =>
         {
             settings.DeviceToken = "";
             settings.Save();
             relaunch = true;
-            main.Close();
+            main.Quit();
         };
         host.VoiceWakeRequested += main.ShowAndFocus;
         host.DemoMainWindowRequested += show =>
@@ -128,7 +134,13 @@ public static class Program
             }
         });
 
-        main.Run(); // 阻塞到主窗口关掉
+        main.BackgroundNotice = text => notifications.ShowNotice("FlyknitBuddy", text);
+        if (Environment.GetEnvironmentVariable("FLYKNIT_MAC_SELFTEST") == "1")
+        {
+            MacSelfTest.Attach(main);
+        }
+
+        main.Run(silent: Array.IndexOf(args, "--silent") >= 0); // 阻塞到真的退出
 
         Shutdown(settings, host, notifications, noticeWatcher, instructions, channels);
         if (relaunch)

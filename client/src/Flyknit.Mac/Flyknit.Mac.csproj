@@ -7,6 +7,8 @@
     共用源文件里少数用到 WPF 的地方用 #if MACOS 分开，Windows 那边编译出来的代码不变。
   -->
   <PropertyGroup>
+    <!-- 菜单栏图标用 ObjC 回调函数指针（Mac/MacStatusItem.cs） -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0</TargetFramework>
     <ImplicitUsings>disable</ImplicitUsings>

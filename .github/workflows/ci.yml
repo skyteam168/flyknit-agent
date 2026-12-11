@@ -173,6 +173,18 @@ jobs:
           kill -0 $pid || { echo "FlyknitBuddy exited early"; exit 1; }
           kill $pid
           if [ -n "$log" ] && grep -E "^[0-9:.]+ ERROR |界面文件不存在" "$log"; then exit 1; fi
+      - name: Self-test the Mac app (menu bar icon, close keeps it running, reopen from the menu bar)
+        run: |
+          export HOME="$RUNNER_TEMP/selftest-home" && mkdir -p "$HOME"
+          app=artifacts/app-osx-arm64/FlyknitBuddy.app/Contents/MacOS/FlyknitBuddy
+          FLYKNIT_MAC_SELFTEST=1 "$app" > "$RUNNER_TEMP/selftest.out" 2>&1 &
+          pid=$!
+          for i in $(seq 1 60); do kill -0 $pid 2>/dev/null || break; sleep 1; done
+          if kill -0 $pid 2>/dev/null; then echo "self-test did not finish in 60s"; kill $pid; fi
+          log=$(ls "$HOME/Library/Application Support/Flyknit/logs/"* 2>/dev/null | head -1 || true)
+          cat "$RUNNER_TEMP/selftest.out"
+          [ -n "$log" ] && grep -E "Mac 主窗口就绪|Mac 自检|ERROR" "$log" | tail -n 30
+          [ -n "$log" ] && grep -q "Mac 自检通过" "$log"
       - uses: actions/upload-artifact@v4
         continue-on-error: true
         with:
