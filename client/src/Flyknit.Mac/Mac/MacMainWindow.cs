@@ -177,6 +177,14 @@ public sealed class MacMainWindow : IWindowActions
         _quitting = true;
         _finalQuitStarted = true;
         Log.Info("退出流程：收尾后结束进程");
+        // 收尾最多要几秒（停后台服务）：先把窗口、悬浮球、面板都收起来，员工看到的是马上退了
+        _translatePopup?.Close();
+        _taskPanel?.Hide();
+        _ball?.Hide();
+        if (_keeper.Attached)
+        {
+            _keeper.Hide();
+        }
         // 先收尾（存设置、停后台服务、要重开的话重开），再让 AppKit 结束进程。
         // 不靠关窗：Photino 是「最后一个窗口关了 → terminate」，进程直接结束，Run() 之后的代码走不到
         try

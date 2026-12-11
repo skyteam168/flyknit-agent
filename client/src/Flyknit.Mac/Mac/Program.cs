@@ -185,7 +185,12 @@ public static class Program
         try { notifications.ClearAll(); } catch (Exception) { /* 尽力而为 */ }
         foreach (var service in services)
         {
+            var started = Stopwatch.StartNew();
             try { service.Dispose(); } catch (Exception) { /* 尽力而为 */ }
+            if (started.ElapsedMilliseconds > 300)
+            {
+                Log.Info($"退出时停 {service.GetType().Name} 用了 {started.ElapsedMilliseconds} ms");
+            }
         }
         if (!Task.Run(() =>
             {
