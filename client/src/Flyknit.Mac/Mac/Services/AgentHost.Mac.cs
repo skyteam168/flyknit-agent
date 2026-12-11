@@ -33,6 +33,12 @@ public sealed partial class AgentHost
         {
             return null;
         }
+        return EnsureBrowserWindow();
+    }
+
+    /// <summary>AI 浏览器窗口（AI 用、员工演示录制共用一个）。窗口本身第一次显示时才建（建在主线程上）。</summary>
+    private Flyknit.Client.Mac.MacBrowserWindow EnsureBrowserWindow()
+    {
         lock (_browserGate)
         {
             if (_browserWindow is null)

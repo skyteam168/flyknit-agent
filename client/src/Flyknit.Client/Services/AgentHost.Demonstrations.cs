@@ -30,8 +30,10 @@ public sealed partial class AgentHost
         Server,
         DemoSaves())
 #if MACOS
-    ;
-    // Mac 版还没有录制来源（AI 浏览器窗口、桌面程序录制都是 Windows 专用），界面上的「演示一遍」不会开始录
+    {
+        // 屏幕下方的浮动控制条（Mac/MacDemoHud.cs）：录制中 / 暂停、用时、步数、暂停 / 撤销 / 完成 / 放弃
+        Indicator = new Flyknit.Client.Mac.MacDemoHud(() => Demonstrations, show => DemoMainWindowRequested?.Invoke(show)),
+    };
 #else
     {
         // 屏幕上的录制提示：框住正在录的窗口、浮动控制条、记下一步时闪一下（Windows/DemoOverlay.cs）
@@ -58,7 +60,25 @@ public sealed partial class AgentHost
         };
 
 #if MACOS
-    private IDemoCaptureSource? DemoSource(string name) => null;
+    // Mac：网页在 AI 浏览器窗口里录（Mac/MacBrowserWindow.cs，和 Windows 共用录制脚本）；桌面程序录制还没有
+    private IDemoCaptureSource? DemoSource(string name) => name switch
+    {
+        "browser" when Events is not null => new MacBrowserDemoSource(this),
+        _ => null,
+    };
+
+    private sealed class MacBrowserDemoSource : IDemoCaptureSource
+    {
+        private readonly AgentHost _host;
+
+        public MacBrowserDemoSource(AgentHost host) => _host = host;
+
+        public Task StartAsync(Action<DemoEvent> sink, CancellationToken ct) => _host.EnsureBrowserWindow().StartDemoAsync(sink);
+
+        public Task StopAsync() => _host._browserWindow?.StopDemoAsync() ?? Task.CompletedTask;
+
+        public Task SetPausedAsync(bool paused) => _host._browserWindow?.SetDemoPausedAsync(paused) ?? Task.CompletedTask;
+    }
 #else
     private IDemoCaptureSource? DemoSource(string name) => name switch
     {

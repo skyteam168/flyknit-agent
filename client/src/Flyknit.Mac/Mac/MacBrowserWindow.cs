@@ -351,6 +351,92 @@ public sealed class MacBrowserWindow : IBrowserDriver
         return true;
     });
 
+    // ---------- 演示录制（docs/demonstrations.md） ----------
+
+    private Action<Flyknit.Core.Demonstrations.DemoEvent>? _demoSink;
+    private bool _demoPaused;
+
+    public bool DemoRecording => _demoSink is not null;
+
+    /// <summary>
+    /// 员工要演示一遍：打开窗口、员工接管（录制时 AI 不能操作这个浏览器），页面里的录制脚本开始报员工的操作。
+    /// 只录员工真实的点击和输入；密码框不取值（BrowserScripts.Recorder），Core 的 DemoRecorder 再过滤一遍。
+    /// </summary>
+    public async Task StartDemoAsync(Action<Flyknit.Core.Demonstrations.DemoEvent> sink)
+    {
+        await EnsureAsync();
+        await Ui(() =>
+        {
+            Control.TakeOver();
+            _demoSink = sink;
+            _demoPaused = false;
+            ObjC.Send(_window, ObjC.Sel("makeKeyAndOrderFront:"), IntPtr.Zero);
+            ObjC.SendBool(ObjC.App, ObjC.Sel("activateIgnoringOtherApps:"), true);
+            ObjC.Send(_statusLabel, ObjC.Sel("setStringValue:"), ObjC.Str(NativeStrings.T("browser.recording")));
+            return true;
+        });
+        await ApplyRecordingAsync();
+    }
+
+    /// <summary>暂停：页面里的录制脚本停掉（不再闪框、不再报），继续时重新打开。</summary>
+    public async Task SetDemoPausedAsync(bool paused)
+    {
+        await Ui(() =>
+        {
+            _demoPaused = paused;
+            ObjC.Send(_statusLabel, ObjC.Sel("setStringValue:"), ObjC.Str(NativeStrings.T(paused ? "demo.hud.paused" : "browser.recording")));
+            return true;
+        });
+        await ApplyRecordingAsync();
+    }
+
+    public async Task StopDemoAsync()
+    {
+        await Ui(() =>
+        {
+            _demoSink = null;
+            _demoPaused = false;
+            ApplyControl();
+            return true;
+        });
+        await ApplyRecordingAsync();
+    }
+
+    /// <summary>录制脚本报上来的一步。网页自己的脚本也能发消息，所以内容只当草稿素材，员工保存前会审阅。</summary>
+    private static void OnDemoMessage(string json, Action<Flyknit.Core.Demonstrations.DemoEvent> sink)
+    {
+        try
+        {
+            if (System.Text.Json.JsonSerializer.Deserialize<Flyknit.Core.Demonstrations.DemoEvent>(json) is { } e)
+            {
+                sink(e with { Source = "browser" });
+            }
+        }
+        catch (System.Text.Json.JsonException)
+        {
+        }
+    }
+
+    /// <summary>自检用：直接在页面里跑一段脚本（不经过 AI 的接管等待）。</summary>
+    internal Task<string> EvaluateForSelfTestAsync(string script) => EvaluateAsync(script);
+
+    private async Task ApplyRecordingAsync()
+    {
+        if (_web == IntPtr.Zero)
+        {
+            return;
+        }
+        try
+        {
+            await EvaluateAsync(BrowserScripts.SetRecording(_demoSink is not null && !_demoPaused, NativeStrings.T("demo.lock")), quiet: true);
+        }
+        catch (Exception ex)
+        {
+            // 页面正在跳转等：下一次页面就绪 / 跳转完成会再设
+            Log.Info($"录制开关没设上：{ex.Message}");
+        }
+    }
+
     private async Task ApplyGuardAsync()
     {
         await EvaluateAsync(BrowserScripts.SetGuard(
@@ -450,6 +536,8 @@ public sealed class MacBrowserWindow : IBrowserDriver
         AddScript(controller, Shim, atStart: true);
         // 每个新页面都带上遮罩脚本；开不开由 ApplyGuard 决定
         AddScript(controller, BrowserScripts.Guard, atStart: true);
+        // 演示录制脚本：平时不动，SetRecording 打开后才报员工的点击和输入（密码框不取值）
+        AddScript(controller, BrowserScripts.Recorder, atStart: true);
         // 页面结构出来了（相当于 DOMContentLoaded）
         AddScript(controller, DomReady, atStart: false);
         var web = SendRectObj(ObjC.Send(ObjC.Class("WKWebView"), ObjC.Sel("alloc")), ObjC.Sel("initWithFrame:configuration:"),
@@ -560,6 +648,11 @@ public sealed class MacBrowserWindow : IBrowserDriver
                 text = NativeStrings.T("browser.idle");
                 break;
         }
+        if (_demoSink is not null)
+        {
+            // 录制中：状态栏一直说「正在录制」，免得员工以为是普通接管
+            text = NativeStrings.T(_demoPaused ? "demo.hud.paused" : "browser.recording");
+        }
         ObjC.Send(ObjC.Send(_statusBar, ObjC.Sel("layer")), ObjC.Sel("setBackgroundColor:"), background);
         ObjC.Send(_statusLabel, ObjC.Sel("setTextColor:"), foreground);
         ObjC.Send(_statusLabel, ObjC.Sel("setStringValue:"), ObjC.Str(text));
@@ -611,6 +704,7 @@ public sealed class MacBrowserWindow : IBrowserDriver
         ShowAddress(CurrentUrl());
         UpdateNavButtons();
         _ = ApplyGuardAsync();
+        _ = ApplyRecordingAsync();
     }
 
     private void OnMessage(string message)
@@ -619,10 +713,15 @@ public sealed class MacBrowserWindow : IBrowserDriver
         {
             _domReady?.TrySetResult(true);
             _ = ApplyGuardAsync();
+            _ = ApplyRecordingAsync();
         }
         else if (message == BrowserScripts.TakeControlMessage)
         {
             Control.TakeOver();
+        }
+        else if (message.StartsWith(BrowserScripts.DemoMessagePrefix, StringComparison.Ordinal) && _demoSink is { } sink)
+        {
+            OnDemoMessage(message[BrowserScripts.DemoMessagePrefix.Length..], sink);
         }
     }
 
@@ -768,7 +867,8 @@ public sealed class MacBrowserWindow : IBrowserDriver
             return;
         }
         var text = ObjC.ToManaged(body) ?? "";
-        if (text.Length <= 200)
+        // 演示录制报的一步是一小段 JSON（上限和 Windows 一样 8000）；别的消息都很短
+        if (text.Length <= 200 || (text.StartsWith(BrowserScripts.DemoMessagePrefix, StringComparison.Ordinal) && text.Length <= 8000 + BrowserScripts.DemoMessagePrefix.Length))
         {
             w.OnMessage(text);
         }

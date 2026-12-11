@@ -48,6 +48,9 @@ public sealed unsafe class LoopbackAudioSource : IAudioSource
         }
     }
 
+    /// <summary>正在做哪一步（自检卡住时看是哪一步）。</summary>
+    public string Stage { get; private set; } = "";
+
     public void Start()
     {
         lock (_gate)
@@ -85,6 +88,7 @@ public sealed unsafe class LoopbackAudioSource : IAudioSource
                 ObjC.SendBool(description, ObjC.Sel("setPrivateTap:"), true);
             }
             var tapUid = ObjC.Send(ObjC.Send(description, ObjC.Sel("UUID")), ObjC.Sel("UUIDString"));
+            Stage = "建音频抓取";
             var status = AudioHardwareCreateProcessTap(description, out _tap);
             ObjC.Send(description, ObjC.Sel("release"));
             Check(status, "建音频抓取");
@@ -129,6 +133,7 @@ public sealed unsafe class LoopbackAudioSource : IAudioSource
             ObjC.Send(tapEntry, ObjC.Sel("setObject:forKey:"), Bool(true), ObjC.Str("drift"));
             Set("taps", ObjC.Send(ObjC.Class("NSArray"), ObjC.Sel("arrayWithObject:"), tapEntry));
             ObjC.Send(tapEntry, ObjC.Sel("release"));
+            Stage = "建录音设备";
             status = AudioHardwareCreateAggregateDevice(dict, out _device);
             ObjC.Send(dict, ObjC.Sel("release"));
             Check(status, "建录音设备");
@@ -137,7 +142,10 @@ public sealed unsafe class LoopbackAudioSource : IAudioSource
             _self = GCHandle.Alloc(this);
             Check(AudioDeviceCreateIOProcID(_device, &OnAudio, GCHandle.ToIntPtr(_self), out _proc), "开录音回调");
             _running = true;
+            // 第一次开始时系统会弹「允许录制系统音频」，员工点之前这一步不返回
+            Stage = "开始录（等系统授权）";
             status = AudioDeviceStart(_device, _proc);
+            Stage = "录音中";
             if (status != 0)
             {
                 _running = false;

@@ -287,7 +287,7 @@ internal static class MacSelfTest
 
         if (failures.Count == 0)
         {
-            Log.Info("Mac 自检通过：菜单栏图标、关窗留后台、从菜单栏打开、全局快捷键、编辑菜单、悬浮球、任务面板、划词翻译、本机文件服务、拖入文件、内置终端、PATH、文件放进剪贴板、排版成图、分享长图、麦克风、录电脑声音、访达服务、AI 浏览器、电脑操作提示条、AI 鼠标、Cmd+Q 先问");
+            Log.Info("Mac 自检通过：菜单栏图标、关窗留后台、从菜单栏打开、全局快捷键、编辑菜单、悬浮球、任务面板、划词翻译、本机文件服务、拖入文件、内置终端、PATH、文件放进剪贴板、排版成图、分享长图、麦克风、录电脑声音、访达服务、AI 浏览器、演示录制（网页）、电脑操作提示条、AI 鼠标、Cmd+Q 先问");
         }
         else
         {
@@ -498,6 +498,8 @@ internal static class MacSelfTest
                 $"网页里点「接管」没生效（{browser.Control.State}）");
             browser.Control.HandBack();
             browser.Control.Release();
+
+            await CheckBrowserDemoAsync(browser, check);
         }
         catch (Exception ex)
         {
@@ -509,6 +511,37 @@ internal static class MacSelfTest
             listener.Stop();
             await browser.HideAsync();
         }
+    }
+
+    // 演示录制（网页）：开始后浏览器归员工、页面里有录制脚本；网页报上来的一步（经垫片转给 WebKit）收得到；
+    // 浮动控制条显示 / 收起。真实点击要 isTrusted 的用户事件，CI 上点不了，录到真实点击要在真 Mac 上试。
+    private static async Task CheckBrowserDemoAsync(MacBrowserWindow browser, Action<bool, string> check)
+    {
+        var events = new System.Collections.Concurrent.ConcurrentQueue<Flyknit.Core.Demonstrations.DemoEvent>();
+        await browser.StartDemoAsync(events.Enqueue);
+        check(browser.Control.State == Flyknit.Core.Browser.BrowserController.User, $"开始录制后浏览器没归员工（{browser.Control.State}）");
+        var installed = await browser.EvaluateForSelfTestAsync("typeof window.__fkRec");
+        check(installed == "function", $"页面里没有录制脚本（{installed}）");
+        await browser.EvaluateForSelfTestAsync("(() => { window.chrome.webview.postMessage('" + Flyknit.Core.Browser.BrowserScripts.DemoMessagePrefix
+            + "' + JSON.stringify({ kind: 'click', label: '下一页', role: 'link' })); return 'OK'; })()");
+        await Task.Delay(500);
+        var got = events.ToArray();
+        Log.Info($"自检：演示录制（网页）收到 {got.Length} 步");
+        check(got.Length == 1 && got[0].Source == "browser" && got[0].Label == "下一页", "演示录制收不到网页报上来的一步");
+        await browser.StopDemoAsync();
+        browser.Control.HandBack();
+        browser.Control.Release();
+
+        var hud = new MacDemoHud(() => null, _ => { });
+        var now = DateTime.Now;
+        hud.Update(new Flyknit.Core.Demonstrations.DemoIndicatorState("browser", "自检", false, now, now.AddMinutes(30), 0, null));
+        await Task.Delay(400);
+        var (state, line) = await MacMain.Run(() => hud.Texts);
+        Log.Info($"自检：演示控制条「{state}」「{line}」");
+        check(await MacMain.Run(() => hud.IsVisible) && state.Length > 2, "演示录制控制条没显示");
+        hud.Hide();
+        await Task.Delay(400);
+        check(!await MacMain.Run(() => hud.IsVisible), "演示录制控制条没收起");
     }
 
     private static void CheckServices(MacMainWindow main, Action<bool, string> check)
@@ -598,9 +631,14 @@ internal static class MacSelfTest
             await Task.Run(source.Dispose).WaitAsync(limit);
             Log.Info($"自检：录电脑声音 回调 {source.Callbacks} 次，{samples} 个样本");
         }
+        catch (TimeoutException) when (source.Stage.StartsWith("开始录", StringComparison.Ordinal))
+        {
+            // CI 机器上没人点「允许录制系统音频」：系统一直在等授权，录不到不算这边的错（要在真 Mac 上点一次允许再试）
+            Log.Warn($"自检：录电脑声音 建好了抓取和录音设备，开始时系统在等授权（CI 机器上没人点允许），没有真的录到");
+        }
         catch (TimeoutException)
         {
-            check(false, "录电脑声音卡住了（10 秒没返回）");
+            check(false, $"录电脑声音卡住了（「{source.Stage}」这一步 10 秒没返回）");
         }
         catch (Exception ex)
         {
