@@ -6,6 +6,7 @@ import type { ToolActivity } from '../types'
 import { mcpToolInfo, mcpToolLabel } from '../store'
 import VendorIcon from './VendorIcon.vue'
 import EditDiff from '../features/code/EditDiff.vue'
+import { blockedOutputReason } from '../blockReasons'
 
 const props = defineProps<{ tool: ToolActivity; conversationId?: string }>()
 const { t, te } = useI18n()
@@ -80,7 +81,7 @@ const expandable = computed(() => !quiet.value && (!!props.tool.output || (!!mcp
       <ShieldAlert :size="16" />
       <div>
         <strong>{{ t('tool.blockedTitle') }}</strong>
-        <p>{{ tool.output.replace(/^已被安全策略阻止：/, '').split('。请不要')[0] }}</p>
+        <p>{{ blockedOutputReason(tool.output, t) }}</p>
       </div>
     </div>
 
