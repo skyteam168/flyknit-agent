@@ -160,6 +160,69 @@ public class DesktopTests
     }
 
     [Theory]
+    [InlineData("Ctrl+Tab")]
+    [InlineData("Cmd+Tab")]
+    [InlineData("Command+Space")]
+    [InlineData("Ctrl+Space")]
+    [InlineData("Cmd+Shift+Q")]
+    [InlineData("Cmd+Option+Esc")]
+    [InlineData("Win+R")]
+    public void MacSystemCombosAreNotAccepted(string keys)
+    {
+        Assert.Null(DesktopKeys.Parse(keys, out var error, mac: true));
+        Assert.NotEmpty(error);
+    }
+
+    [Fact]
+    public void MacCommandMeansCtrlAndWindowsStillRejectsIt()
+    {
+        // Mac：⌘ 和 Ctrl 是同一个（工具说 Ctrl+S，驱动按 ⌘S 发）
+        Assert.Equal("Ctrl+S", DesktopKeys.Parse("Cmd+S", out _, mac: true)!.ToString());
+        Assert.Equal("Ctrl+Shift+Z", DesktopKeys.Parse("command+shift+z", out _, mac: true)!.ToString());
+        Assert.Equal("Alt+Left", DesktopKeys.Parse("Option+Left", out _, mac: true)!.ToString());
+        // Windows：Cmd 当 Win 键拦下；Ctrl+Tab 照常（切标签页）
+        Assert.Null(DesktopKeys.Parse("Cmd+S", out _, mac: false));
+        Assert.Null(DesktopKeys.Parse("Option+Left", out _, mac: false));
+        Assert.Equal("Ctrl+Tab", DesktopKeys.Parse("Ctrl+Tab", out _, mac: false)!.ToString());
+    }
+
+    [Fact]
+    public void QuitAndDeleteShortcutsNeedConfirmation()
+    {
+        var snap = new DesktopSnapshot(new DesktopWindow(1, "ERP", "erp", 1), Array.Empty<DesktopElement>());
+        foreach (var keys in new[] { "Ctrl+Q", "Ctrl+Backspace" })
+        {
+            Assert.Equal(RiskLevel.Confirm, DesktopRisk.Key(snap, DesktopKeys.Parse(keys, out _, mac: true), "", new[] { "erp" }, PermissionMode.Workspace, false).Level);
+        }
+    }
+
+    [Theory]
+    [InlineData("Terminal")]
+    [InlineData("iTerm2")]
+    [InlineData("Finder")]
+    [InlineData("System Settings")]
+    [InlineData("Activity Monitor")]
+    [InlineData("Keychain Access")]
+    [InlineData("Script Editor")]
+    [InlineData("Safari")]
+    [InlineData("Google Chrome")]
+    [InlineData("/Applications/Utilities/Terminal.app")]
+    [InlineData("FlyknitBuddy")]
+    public void MacSystemAppsAreNeverAllowed(string app)
+    {
+        Assert.False(DesktopRisk.AppAllowed(app, new[] { app, DesktopRisk.Normalize(app) }, out var reason));
+        Assert.NotEmpty(reason);
+    }
+
+    [Fact]
+    public void MacAppNamesMatchWithOrWithoutDotApp()
+    {
+        Assert.Equal("Microsoft Excel", DesktopRisk.Normalize("/Applications/Microsoft Excel.app/"));
+        Assert.True(DesktopRisk.AppAllowed("Microsoft Excel", new[] { "Microsoft Excel.app" }, out _));
+        Assert.True(DesktopRisk.AppAllowed("microsoft excel", new[] { "Microsoft Excel" }, out _));
+    }
+
+    [Theory]
     [InlineData("tab", "Tab")]
     [InlineData("shift+Tab", "Shift+Tab")]
     [InlineData("Control+s", "Ctrl+S")]

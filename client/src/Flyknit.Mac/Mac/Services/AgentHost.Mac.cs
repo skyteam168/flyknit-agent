@@ -1,3 +1,4 @@
+using System;
 using Flyknit.Core.Agent;
 using Flyknit.Core.Browser;
 using Flyknit.Core.Desktop;
@@ -8,11 +9,15 @@ namespace Flyknit.Client.Services;
 
 /// <summary>
 /// Mac 版：AI 浏览器用 WKWebView 窗口（Mac/MacBrowserWindow.cs），和 Windows 一样要 IT 在安全中心打开「浏览器操作」（默认关）。
-/// 电脑操作还没有（Windows 版靠 UI Automation）：返回 null，办事对话里就不注册 desktop_* 工具，和 IT 没开开关时一样。
+/// 电脑操作用辅助功能接口（Mac/Services/MacDesktopDriver.cs），和 Windows 一样要 IT 在安全中心打开「电脑操作」（默认关），
+/// 只能操作命令策略 desktop_apps 里的程序；AI 操作时屏幕顶部有提示条，员工点「停止」或按实体 Esc 立刻停掉。
 /// </summary>
 public sealed partial class AgentHost
 {
-    private bool DesktopEnabled => false;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, MacDesktopDriver> _desktopDrivers = new();
+    private bool _desktopHooked;
+
+    private bool DesktopEnabled => Security.On(SecuritySettings.ComputerUse, fallback: false);
 
     private DesktopOptions DesktopOptionsNow() =>
         new(_policy.Config.DesktopApps, Security.On(SecuritySettings.ComputerUseConfirmAll, fallback: true));
@@ -50,7 +55,56 @@ public sealed partial class AgentHost
         }
     }
 
-    private IDesktopDriver? DesktopFor(Conversation conv) => null;
+    /// <summary>这个对话能不能用电脑操作：办事对话、IT 打开了开关、界面已就绪（提示条要能显示）。</summary>
+    private IDesktopDriver? DesktopFor(Conversation conv)
+    {
+        if (conv.Mode != ConversationMode.Agent || Events is null || !DesktopEnabled)
+        {
+            return null;
+        }
+        return _desktopDrivers.GetOrAdd(conv.Id, id => new MacDesktopDriver(window => ShowDesktopBanner(id, window)));
+    }
+
+    /// <summary>
+    /// 同步等提示条摆好再操作：员工要在 AI 动手之前就看到。主线程忙时最多等 2 秒；
+    /// 提示条出错只记日志，不影响这一步（底座的确认照常生效）。
+    /// </summary>
+    private void ShowDesktopBanner(string conversationId, DesktopWindow window)
+    {
+        try
+        {
+            Flyknit.Client.Mac.MacMain.Run(() =>
+            {
+                HookDesktopOnce();
+                Flyknit.Client.Mac.MacDesktopBanner.ShowFor(conversationId, window.Title);
+                return true;
+            }).Wait(TimeSpan.FromSeconds(2));
+        }
+        catch (Exception ex)
+        {
+            Log.Error("电脑操作：提示条显示失败", ex);
+        }
+    }
+
+    private void HookDesktopOnce()
+    {
+        if (_desktopHooked)
+        {
+            return;
+        }
+        _desktopHooked = true;
+        Flyknit.Client.Mac.MacDesktopBanner.StopRequested = id => Stop(id);
+        // 任务结束（做完、停止、出错）：提示条收起、Esc 监听停掉，这个对话的编号作废（下次重新读）
+        RunFinished += info =>
+        {
+            _desktopDrivers.TryRemove(info.ConversationId, out _);
+            _ = Flyknit.Client.Mac.MacMain.Run(() =>
+            {
+                Flyknit.Client.Mac.MacDesktopBanner.HideFor(info.ConversationId);
+                return true;
+            });
+        };
+    }
 
     /// <summary>员工点了「显示浏览器窗口」。还没用过浏览器时什么都不做。</summary>
     public void ShowBrowser() => _browserWindow?.ShowFront();

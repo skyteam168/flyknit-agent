@@ -243,6 +243,10 @@ internal static class MacSelfTest
         // AI 浏览器：在本机起一个小网页，打开、读、填、点链接跳页、截图、网页里点「接管」
         await CheckBrowserAsync(Check);
 
+        // 电脑操作：Esc 规则、顶部提示条；有辅助功能权限时真的操作一个「文本编辑」窗口
+        await OnMain(() => CheckDesktopBanner(Check));
+        await CheckDesktopAsync(Check);
+
         // 访达右键「服务」：Info.plist 里登记了四项、方法名对得上；像访达那样把文件放在一块剪贴板上调登记的方法，收得到。
         // 调的时候先关掉设置里的右键菜单，免得自检真的开一个「总结」对话
         await OnMain(() => CheckServices(main, Check));
@@ -267,7 +271,7 @@ internal static class MacSelfTest
 
         if (failures.Count == 0)
         {
-            Log.Info("Mac 自检通过：菜单栏图标、关窗留后台、从菜单栏打开、全局快捷键、编辑菜单、悬浮球、任务面板、划词翻译、本机文件服务、拖入文件、内置终端、PATH、文件放进剪贴板、排版成图、分享长图、麦克风、录电脑声音、访达服务、AI 浏览器、Cmd+Q 先问");
+            Log.Info("Mac 自检通过：菜单栏图标、关窗留后台、从菜单栏打开、全局快捷键、编辑菜单、悬浮球、任务面板、划词翻译、本机文件服务、拖入文件、内置终端、PATH、文件放进剪贴板、排版成图、分享长图、麦克风、录电脑声音、访达服务、AI 浏览器、电脑操作提示条、Cmd+Q 先问");
         }
         else
         {
@@ -315,6 +319,89 @@ internal static class MacSelfTest
         finally
         {
             try { File.Delete(temp); } catch { }
+        }
+    }
+
+    private static void CheckDesktopBanner(Action<bool, string> check)
+    {
+        // 员工按的 Esc 才停；AI 自己发的 Esc（带标记）、员工在 FlyknitBuddy 里按的 Esc、别的键都不停
+        check(MacDesktopEscape.IsStop(53, 0, false), "Esc 规则：员工按 Esc 应该停");
+        check(!MacDesktopEscape.IsStop(53, MacDesktopDriver.InjectedMarker, false), "Esc 规则：AI 自己发的 Esc 不该停");
+        check(!MacDesktopEscape.IsStop(53, 0, true), "Esc 规则：在 FlyknitBuddy 里按 Esc 不该停");
+        check(!MacDesktopEscape.IsStop(36, 0, false), "Esc 规则：回车不该停");
+
+        string? stopped = null;
+        var original = MacDesktopBanner.StopRequested;
+        MacDesktopBanner.StopRequested = id => stopped = id;
+        MacDesktopBanner.ShowFor("selftest", "TextEdit");
+        check(MacDesktopBanner.IsVisible, "电脑操作提示条没显示");
+        Log.Info($"自检：电脑操作提示条显示，Esc 监听{(MacDesktopEscape.Active ? "已装上" : "没装上（没有辅助功能权限）")}");
+        MacDesktopBanner.HideFor("selftest");
+        check(!MacDesktopBanner.IsVisible, "电脑操作提示条没收起");
+        MacDesktopBanner.StopRequested = original;
+        _ = stopped;
+    }
+
+    private static async Task CheckDesktopAsync(Action<bool, string> check)
+    {
+        var trusted = MacDesktopDriver.Trusted();
+        Log.Info($"自检：电脑操作 辅助功能权限={trusted}");
+        if (!trusted)
+        {
+            return; // 不弹系统提示：CI 上没人点
+        }
+        var file = Path.Combine(Path.GetTempPath(), $"flyknit-desktop-{Guid.NewGuid():N}.txt");
+        File.WriteAllText(file, "");
+        System.Diagnostics.Process? editor = null;
+        try
+        {
+            editor = System.Diagnostics.Process.Start("/usr/bin/open", new[] { "-a", "TextEdit", file });
+            var driver = new MacDesktopDriver(_ => { });
+            using var timeout = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(40));
+            Flyknit.Core.Desktop.DesktopWindow? window = null;
+            for (var i = 0; i < 20 && window is null; i++)
+            {
+                await Task.Delay(500);
+                var windows = await driver.WindowsAsync(timeout.Token);
+                window = windows.FirstOrDefault(w => w.Process == "TextEdit" && w.Title.Contains(Path.GetFileNameWithoutExtension(file), StringComparison.Ordinal));
+                if (i == 19)
+                {
+                    Log.Info("自检：电脑操作 看到的窗口：" + string.Join("、", windows.Select(w => $"{w.Process}「{w.Title}」")));
+                }
+            }
+            check(window is not null, "电脑操作：列不出「文本编辑」的窗口");
+            if (window is null)
+            {
+                return;
+            }
+            var read = await driver.ReadAsync(window.Handle, timeout.Token);
+            var edit = read.Snapshot?.Elements.FirstOrDefault(e => e.Role == "edit");
+            Log.Info($"自检：电脑操作 读到 {read.Snapshot?.Elements.Count ?? 0} 个控件{(read.Ok ? "" : "：" + read.Error)}");
+            check(read.Ok && edit is not null, "电脑操作：读不到「文本编辑」的输入区");
+            if (edit is null)
+            {
+                return;
+            }
+            var typed = await driver.TypeAsync(edit.Index, "flyknit selftest", false, timeout.Token);
+            var value = typed.Snapshot?.Elements.FirstOrDefault(e => e.Role == "edit")?.Value ?? "";
+            Log.Info($"自检：电脑操作 填写后「{value}」{(typed.Ok ? "" : "：" + typed.Error)}");
+            check(typed.Ok && value.Contains("flyknit selftest", StringComparison.Ordinal), "电脑操作：填不进「文本编辑」");
+        }
+        catch (Exception ex)
+        {
+            check(false, "电脑操作出错：" + ex.Message);
+        }
+        finally
+        {
+            editor?.Dispose();
+            try
+            {
+                System.Diagnostics.Process.Start("/usr/bin/pkill", new[] { "-9", "-x", "TextEdit" })?.WaitForExit(3000);
+                File.Delete(file);
+            }
+            catch (Exception)
+            {
+            }
         }
     }
 
@@ -485,13 +572,19 @@ internal static class MacSelfTest
         source.Samples += s => System.Threading.Interlocked.Add(ref samples, s.Length);
         try
         {
-            source.Start();
+            // 系统接口卡住时不拖垮整个自检：每一步最多等 10 秒
+            var limit = TimeSpan.FromSeconds(10);
+            await Task.Run(source.Start).WaitAsync(limit);
             await Task.Delay(TimeSpan.FromSeconds(1.5));
-            source.Stop();
-            source.Start(); // 第二次开（录音纪要暂停再继续）也要能用
+            await Task.Run(source.Stop).WaitAsync(limit);
+            await Task.Run(source.Start).WaitAsync(limit); // 第二次开（录音纪要暂停再继续）也要能用
             await Task.Delay(TimeSpan.FromMilliseconds(300));
-            source.Dispose();
+            await Task.Run(source.Dispose).WaitAsync(limit);
             Log.Info($"自检：录电脑声音 回调 {source.Callbacks} 次，{samples} 个样本");
+        }
+        catch (TimeoutException)
+        {
+            check(false, "录电脑声音卡住了（10 秒没返回）");
         }
         catch (Exception ex)
         {
