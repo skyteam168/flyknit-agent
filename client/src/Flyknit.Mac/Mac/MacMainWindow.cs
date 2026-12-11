@@ -101,6 +101,7 @@ public sealed class MacMainWindow : IWindowActions
         }
         // Photino 的 Invoke 把动作排到主线程（AppKit 只能在主线程上动界面）
         Dispatcher = new Dispatcher(action => _window.Invoke(action));
+        MacMain.Dispatcher = Dispatcher;
         _files = MacLocalFiles.Start(host);
         // 宿主发给页面的消息：https://files|media|notices.flyknit.local/ 换成本机服务地址（共用的桥接代码照 Windows 的地址写）
         _web = new CoreWebView2(json => _window.SendWebMessage(_files?.ToPage(json) ?? json));

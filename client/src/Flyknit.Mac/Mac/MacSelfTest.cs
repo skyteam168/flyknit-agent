@@ -209,6 +209,9 @@ internal static class MacSelfTest
             }
         });
 
+        // 排版成图（render_image）：画得出来、尺寸和颜色对；页面里各种连网办法一个也连不出去
+        await CheckRenderAsync(Check);
+
         // 内置终端：在打包好的程序里真的开一个登录 shell（不走开发者工具开关，只验伪终端本身），敲命令能看到输出
         await CheckTerminalAsync(Check);
 
@@ -232,7 +235,7 @@ internal static class MacSelfTest
 
         if (failures.Count == 0)
         {
-            Log.Info("Mac 自检通过：菜单栏图标、关窗留后台、从菜单栏打开、全局快捷键、编辑菜单、悬浮球、任务面板、划词翻译、本机文件服务、拖入文件、内置终端、PATH、文件放进剪贴板、Cmd+Q 先问");
+            Log.Info("Mac 自检通过：菜单栏图标、关窗留后台、从菜单栏打开、全局快捷键、编辑菜单、悬浮球、任务面板、划词翻译、本机文件服务、拖入文件、内置终端、PATH、文件放进剪贴板、排版成图、Cmd+Q 先问");
         }
         else
         {
@@ -319,6 +322,91 @@ internal static class MacSelfTest
         catch (Exception ex)
         {
             check(false, "内置终端自检出错：" + ex.Message);
+        }
+    }
+
+    private static async Task CheckRenderAsync(Action<bool, string> check)
+    {
+        var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var hits = 0;
+        using var stop = new System.Threading.CancellationTokenSource();
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                while (!stop.IsCancellationRequested)
+                {
+                    using var client = await listener.AcceptTcpClientAsync(stop.Token);
+                    System.Threading.Interlocked.Increment(ref hits);
+                }
+            }
+            catch (Exception)
+            {
+            }
+        });
+        var url = $"http://127.0.0.1:{port}";
+        var html = $@"<!DOCTYPE html><html><head>
+<link rel=""stylesheet"" href=""{url}/css""><link rel=""prefetch"" href=""{url}/prefetch""><script src=""{url}/js""></script>
+<style>body{{margin:0;background:#ff0000}} .bg{{background:url({url}/bg)}}</style></head>
+<body><div class=""bg"" style=""height:500px""></div><img src=""{url}/img""><iframe src=""{url}/frame""></iframe>
+<script>
+try{{fetch('{url}/fetch')}}catch(e){{}}
+try{{var x=new XMLHttpRequest();x.open('GET','{url}/xhr');x.send()}}catch(e){{}}
+try{{new WebSocket('ws://127.0.0.1:{port}/ws')}}catch(e){{}}
+try{{navigator.sendBeacon('{url}/beacon','x')}}catch(e){{}}
+setTimeout(function(){{try{{location.href='{url}/nav'}}catch(e){{}}}},50);
+</script></body></html>";
+        try
+        {
+            var renderer = new HtmlImageRenderer();
+            var png = await renderer.RenderAsync(html, 300, System.Threading.CancellationToken.None);
+            await Task.Delay(1500); // 晚到的请求也算
+            check(hits == 0, $"排版成图时页面连出去了（{hits} 次）");
+            if (png is null || png.Length < 24)
+            {
+                check(false, "排版成图画不出来");
+                return;
+            }
+            int Be(int at) => (png[at] << 24) | (png[at + 1] << 16) | (png[at + 2] << 8) | png[at + 3];
+            var (w, h) = (Be(16), Be(20));
+            Log.Info($"自检：排版成图 {w}x{h}，{png.Length} 字节");
+            check(w == 600 && h >= 1000, $"排版成图尺寸不对（{w}x{h}）");
+            var (r, g, b) = PixelAt(png, 10, 10);
+            check(r > 0.9 && g < 0.1 && b < 0.1, $"排版成图颜色不对（{r:0.00},{g:0.00},{b:0.00}）");
+        }
+        catch (Exception ex)
+        {
+            check(false, "排版成图自检出错：" + ex.Message);
+        }
+        finally
+        {
+            stop.Cancel();
+            listener.Stop();
+        }
+    }
+
+    /// <summary>用系统解码 PNG，读一个像素的颜色（0～1）。</summary>
+    private static (double R, double G, double B) PixelAt(byte[] png, int x, int y)
+    {
+        var pool = Native.ObjC.objc_autoreleasePoolPush();
+        var pin = System.Runtime.InteropServices.GCHandle.Alloc(png, System.Runtime.InteropServices.GCHandleType.Pinned);
+        try
+        {
+            var data = Native.ObjC.Send(Native.ObjC.Class("NSData"), Native.ObjC.Sel("dataWithBytes:length:"), pin.AddrOfPinnedObject(), (IntPtr)png.Length);
+            var rep = Native.ObjC.Send(Native.ObjC.Class("NSBitmapImageRep"), Native.ObjC.Sel("imageRepWithData:"), data);
+            var color = Native.ObjC.SendNIntNInt(rep, Native.ObjC.Sel("colorAtX:y:"), x, y);
+            var rgb = Native.ObjC.Send(color, Native.ObjC.Sel("colorUsingColorSpace:"),
+                Native.ObjC.Send(Native.ObjC.Class("NSColorSpace"), Native.ObjC.Sel("sRGBColorSpace")));
+            return (Native.ObjC.SendReturnDouble(rgb, Native.ObjC.Sel("redComponent")),
+                Native.ObjC.SendReturnDouble(rgb, Native.ObjC.Sel("greenComponent")),
+                Native.ObjC.SendReturnDouble(rgb, Native.ObjC.Sel("blueComponent")));
+        }
+        finally
+        {
+            pin.Free();
+            Native.ObjC.objc_autoreleasePoolPop(pool);
         }
     }
 }

@@ -75,6 +75,10 @@ Mac 端在 `claude/macos-client` 分支上单独开发。Windows 端（`main`）
   - 资料库缩略图用系统自带的 `sips` 缩到 480 像素宽的 JPEG（300KB 以下的图直接用原图）。
 - **拖文件进窗口**（`Mac/MacDrops.cs`）：WKWebView 里网页拿不到文件在磁盘上的路径，所以换掉 WKWebView 的 `performDragOperation:`，在交给网页之前先从拖放板读出真实路径记下来；网页发「拖进来了这几个文件（名字 + 大小）」时，宿主按名字和大小对回路径（文件夹只对名字），两分钟内有效、每条路径只用一次，然后和 Windows 一样交给附件流程。对不上的就当没拖进来，不会猜路径。
 - **文件放进剪贴板**（`Mac/MacClipboard.cs`）：资料库里「复制」把文件地址放到系统剪贴板（NSPasteboard 写 NSURL），和访达里按 ⌘C 一样，之后在访达里 ⌘V 是拷贝文件，在微信、邮件里 ⌘V 是发文件；不读文件内容。CI 自检放两个文件（含中文和空格的文件名）读回来比对，再把剪贴板原样放回去；真粘贴到微信、邮件没在 CI 里试。
+- **排版成图**（`render_image`，`Mac/Services/HtmlImageRenderer.cs`）：Windows 用隐藏的 WebView2，Mac 用屏幕外窗口里的 WKWebView 打开 AI 写的 HTML，截成 PNG（短图 2 倍清晰度、太长 1 倍、超过 16000 像素算画不了，和 Windows 一样）。
+  - 不许连网：WebKit 内容拦截规则把除 `about:` / `data:` 以外的地址全拦掉，规则编译不出来就不画（宁可画不了也不放行）；页面最前面再加一条内容安全策略兜底（`Core/Images/HtmlSandbox.cs`，放在 `<!DOCTYPE>` 后面，免得排版走样）；用不落盘的数据存储（没有 Cookie、缓存）；不许脚本开新窗口。
+  - WebKit 的完成回调要传 Objective-C block，`Mac/Native/ObjCBlock.cs` 造「全局 block」（系统 copy / release 是空操作），按地址找到 C# 回调。
+  - CI 自检：画一个故意到处连网的页面（图片、fetch、XHR、外部样式和脚本、iframe、WebSocket、sendBeacon、跳转、prefetch、CSS 背景图，全指向自检开的本机端口），连接数必须是 0；PNG 尺寸是 2 倍、像素颜色对。
 - **PATH**（`Core/Platform/LoginShellPath.cs`）：从访达、程序坞打开的程序 PATH 只有 `/usr/bin:/bin:/usr/sbin:/sbin`，MCP 连接器的 npx / uvx、语言服务、AI 的命令找不到 Homebrew、nvm 装的程序。和 VS Code 一样，启动时在后台问一次员工的登录 shell（`$SHELL -i -l -c`，只认 zsh / bash / fish / sh，否则用 `/bin/zsh`）它的 PATH，和登录窗口同时进行，建 AgentHost 之前等它（最多 5 秒，超时就用系统的）。
   - 只拿 PATH，不拿别的环境变量（员工 shell 配置里可能有 API Key、令牌）；只认绝对路径（相对路径、`.`、带 `..` 的项去掉）。登录 shell 的在前，再接原来的，最后补上存在的 Homebrew 目录。
   - 输出用标记包起来再取，`.zshrc` 打印欢迎词不影响；标准输入是空的，要等输入的配置不会卡住。员工的 shell 配置可以看环境变量 `FLYKNIT_RESOLVING_ENVIRONMENT=1` 跳过耗时的初始化。
@@ -91,7 +95,7 @@ Mac 端在 `claude/macos-client` 分支上单独开发。Windows 端（`main`）
 - 截图提问（悬浮球菜单里也就没有这一项）。
 - AI 浏览器（`browser_*`）、电脑操作（`desktop_*`）、`open_app`：不注册这些工具，和 IT 没开开关时一样。`open_app` 要等 `.app` / `.command` 的启动规则分好级再开。
 - 演示录制、语音输入、语音对话、录音纪要（还没接 CoreAudio）。
-- 分享长图截屏、HTML 渲染成图片。
+- 分享长图截屏。
 - 系统通知只有横幅，没有「允许 / 拒绝」按钮，点通知也不会回到任务；确认要回窗口里点。
 
 **打包**：CI 的 `client-macos` 任务构建聊天界面，发布 Apple 芯片和 Intel 两份，用 `pack-app.sh` 装成 `FlyknitBuddy.app`（临时签名），启动 20 秒确认没崩、日志没有错误，然后上传 zip。目前没有 Apple 开发者账号，先用临时签名（ad-hoc）发。

@@ -35,6 +35,9 @@ internal static class ObjC
     [DllImport(Lib, EntryPoint = "objc_msgSend")] [return: MarshalAs(UnmanagedType.I1)] public static extern bool SendReturnBool(IntPtr receiver, IntPtr selector);
     [DllImport(Lib, EntryPoint = "objc_msgSend")] [return: MarshalAs(UnmanagedType.I1)] public static extern bool SendReturnBool(IntPtr receiver, IntPtr selector, IntPtr a);
     [DllImport(Lib, EntryPoint = "objc_msgSend")] public static extern nint SendReturnNInt(IntPtr receiver, IntPtr selector);
+    [DllImport(Lib, EntryPoint = "objc_msgSend")] public static extern double SendReturnDouble(IntPtr receiver, IntPtr selector);
+    [DllImport(Lib, EntryPoint = "objc_msgSend")] public static extern IntPtr SendUIntObj(IntPtr receiver, IntPtr selector, nuint a, IntPtr b);
+    [DllImport(Lib, EntryPoint = "objc_msgSend")] public static extern IntPtr SendNIntNInt(IntPtr receiver, IntPtr selector, nint a, nint b);
     [DllImport(Lib, EntryPoint = "objc_msgSend")] public static extern IntPtr SendIndex(IntPtr receiver, IntPtr selector, nuint index);
 
     [DllImport(Lib, EntryPoint = "objc_msgSend")] public static extern IntPtr SendFloat(IntPtr receiver, IntPtr selector, float a);
