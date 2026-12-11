@@ -240,6 +240,9 @@ internal static class MacSelfTest
         // 麦克风：找设备、查权限不能把程序弄崩；有设备又已经允许时真录半秒（CI 机器一般没有麦克风，也不会弹权限提示）
         await CheckMicrophoneAsync(Check);
 
+        // AI 浏览器：在本机起一个小网页，打开、读、填、点链接跳页、截图、网页里点「接管」
+        await CheckBrowserAsync(Check);
+
         // 访达右键「服务」：Info.plist 里登记了四项、方法名对得上；像访达那样把文件放在一块剪贴板上调登记的方法，收得到。
         // 调的时候先关掉设置里的右键菜单，免得自检真的开一个「总结」对话
         await OnMain(() => CheckServices(main, Check));
@@ -264,7 +267,7 @@ internal static class MacSelfTest
 
         if (failures.Count == 0)
         {
-            Log.Info("Mac 自检通过：菜单栏图标、关窗留后台、从菜单栏打开、全局快捷键、编辑菜单、悬浮球、任务面板、划词翻译、本机文件服务、拖入文件、内置终端、PATH、文件放进剪贴板、排版成图、分享长图、麦克风、录电脑声音、访达服务、Cmd+Q 先问");
+            Log.Info("Mac 自检通过：菜单栏图标、关窗留后台、从菜单栏打开、全局快捷键、编辑菜单、悬浮球、任务面板、划词翻译、本机文件服务、拖入文件、内置终端、PATH、文件放进剪贴板、排版成图、分享长图、麦克风、录电脑声音、访达服务、AI 浏览器、Cmd+Q 先问");
         }
         else
         {
@@ -312,6 +315,96 @@ internal static class MacSelfTest
         finally
         {
             try { File.Delete(temp); } catch { }
+        }
+    }
+
+    private static async Task CheckBrowserAsync(Action<bool, string> check)
+    {
+        var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        using var stop = new System.Threading.CancellationTokenSource();
+        _ = Task.Run(async () =>
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                System.Net.Sockets.TcpClient client;
+                try
+                {
+                    client = await listener.AcceptTcpClientAsync(stop.Token);
+                }
+                catch (Exception)
+                {
+                    return;
+                }
+                _ = Task.Run(async () =>
+                {
+                    using (client)
+                    {
+                        var stream = client.GetStream();
+                        var buffer = new byte[4096];
+                        var read = await stream.ReadAsync(buffer);
+                        var line = System.Text.Encoding.ASCII.GetString(buffer, 0, read).Split('\n')[0];
+                        var body = line.Contains("/next")
+                            ? "<!doctype html><html><head><meta charset=utf-8><title>第二页</title></head><body><p>到了第二页</p></body></html>"
+                            : "<!doctype html><html><head><meta charset=utf-8><title>自检表单</title></head><body>"
+                              + "<label>数量 <input name=qty></label> <a href=\"/next\">下一页</a></body></html>";
+                        var bytes = System.Text.Encoding.UTF8.GetBytes(body);
+                        var head = System.Text.Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {bytes.Length}\r\nConnection: close\r\n\r\n");
+                        await stream.WriteAsync(head);
+                        await stream.WriteAsync(bytes);
+                    }
+                });
+            }
+        });
+
+        var browser = new MacBrowserWindow();
+        var shots = 0;
+        browser.StateChanged += (_, _, shot) =>
+        {
+            if (shot is { Length: > 100 } && shot.StartsWith("data:image/jpeg;base64,", StringComparison.Ordinal))
+            {
+                System.Threading.Interlocked.Increment(ref shots);
+            }
+        };
+        using var timeout = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(90));
+        try
+        {
+            var page = await browser.OpenAsync($"http://127.0.0.1:{port}/", timeout.Token);
+            Log.Info($"自检：AI 浏览器打开「{page.Title}」，{page.Elements.Count} 个元素，截图 {shots} 张");
+            check(page.Title == "自检表单", $"AI 浏览器读不到页面标题（{page.Title}）");
+            var input = page.Elements.Find(e => e.Tag == "input");
+            var link = page.Elements.Find(e => e.Tag == "a");
+            check(input is not null && link is not null, "AI 浏览器读不到输入框 / 链接");
+            check(browser.IsVisible, "AI 浏览器窗口没显示");
+            if (input is not null && link is not null)
+            {
+                var (_, typed) = await browser.RunAsync(Flyknit.Core.Browser.BrowserScripts.Type(input.Index, "12", false), "填写", timeout.Token);
+                check(typed.Elements.Find(e => e.Tag == "input")?.Value == "12", "AI 浏览器填不进输入框");
+                var (_, next) = await browser.RunAsync(Flyknit.Core.Browser.BrowserScripts.Click(link.Index), "点击", timeout.Token);
+                Log.Info($"自检：AI 浏览器点链接后「{next.Title}」{next.Url}");
+                check(next.Title == "第二页", $"AI 浏览器点链接没跳到第二页（{next.Title}）");
+            }
+            check(shots > 0, "AI 浏览器没有截图");
+
+            // 网页里遮罩上的「接管」按钮发的消息（经垫片转给 WebKit）要能让员工接管
+            await browser.RunAsync("(() => { window.chrome.webview.postMessage('" + Flyknit.Core.Browser.BrowserScripts.TakeControlMessage + "'); return 'OK'; })()",
+                "接管", timeout.Token);
+            await Task.Delay(500);
+            check(browser.Control.State == Flyknit.Core.Browser.BrowserController.User,
+                $"网页里点「接管」没生效（{browser.Control.State}）");
+            browser.Control.HandBack();
+            browser.Control.Release();
+        }
+        catch (Exception ex)
+        {
+            check(false, "AI 浏览器出错：" + ex.Message);
+        }
+        finally
+        {
+            stop.Cancel();
+            listener.Stop();
+            await browser.HideAsync();
         }
     }
 

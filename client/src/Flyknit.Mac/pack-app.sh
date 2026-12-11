@@ -38,6 +38,8 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>NSAppTransportSecurity</key>
   <dict>
     <key>NSAllowsLocalNetworking</key><true/>
+    <!-- AI 浏览器（Mac/MacBrowserWindow.cs）要能打开内网的 http 系统，和 Windows 的 WebView2 一样；只放开网页内容，程序自己的请求照旧 -->
+    <key>NSAllowsArbitraryLoadsInWebContent</key><true/>
   </dict>
   <!-- 语音输入、语音对话、录音纪要要用麦克风；没有这一项系统会在第一次打开麦克风时直接结束程序 -->
   <key>NSMicrophoneUsageDescription</key><string>FlyknitBuddy 用麦克风做语音输入、语音对话和录音纪要。Microphone is used for voice input, voice chat and meeting minutes.</string>
