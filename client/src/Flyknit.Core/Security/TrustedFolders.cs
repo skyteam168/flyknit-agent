@@ -155,6 +155,13 @@ public sealed class TrustedFolders
                 // 认不出盘的类型：按本地盘算，后面的检查照常
             }
         }
+        if (OperatingSystem.IsMacOS() || MacRulesForTests)
+        {
+            if (MacCheck(full) is { } mac)
+            {
+                return mac;
+            }
+        }
         foreach (var system in SystemFolders())
         {
             if (PathResolver.IsUnder(full, system) || PathResolver.IsUnder(system, full))
@@ -183,6 +190,66 @@ public sealed class TrustedFolders
             }
         }
         return null;
+    }
+
+    /// <summary>单测用：在 Linux 上也按 Mac 的规则判。</summary>
+    internal static bool MacRulesForTests { get; set; }
+
+    /// <summary>Mac 的系统目录（只读系统卷、系统资料库、程序）：里面、或者包含它们的上层，都不能标。</summary>
+    private static readonly string[] MacSystemFolders =
+    {
+        "/System", "/Library", "/Applications", "/usr", "/bin", "/sbin", "/private", "/etc", "/var", "/opt", "/cores", "/Volumes",
+    };
+
+    private static string? MacCheck(string full)
+    {
+        // 外接盘、网络盘挂在 /Volumes/<名字>：这一层就是磁盘根目录
+        var parts = full.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 2 && parts[0] == "Volumes")
+        {
+            return "磁盘根目录不能设为 AI 专用，请在里面新建一个文件夹专门给 AI 用";
+        }
+        if (parts.Length >= 2 && parts[0] == "Volumes" && IsNetworkMount(full))
+        {
+            return "网络盘上的文件夹不能设为 AI 专用（别人也在用，里面的东西不一定能随便改）";
+        }
+        foreach (var system in MacSystemFolders)
+        {
+            // /Volumes 下面的外接盘可以标（上面已经挡了盘的根目录），其余系统目录里面一律不行
+            var inside = system != "/Volumes" && PathResolver.IsUnder(full, system);
+            if (inside || PathResolver.IsUnder(system, full))
+            {
+                return $"{system} 是系统目录（或者在这个文件夹里面），不能设为 AI 专用";
+            }
+        }
+        var home = Folder(Environment.SpecialFolder.UserProfile);
+        if (home is not null)
+        {
+            var library = Path.Combine(home, "Library");
+            if (PathResolver.IsUnder(full, library) || PathResolver.IsUnder(library, full))
+            {
+                return "资源库（~/Library，程序的数据和设置）不能设为 AI 专用";
+            }
+        }
+        return null;
+    }
+
+    /// <summary>挂载点是 smbfs / afpfs / nfs / webdav 这类网络文件系统。</summary>
+    private static bool IsNetworkMount(string full)
+    {
+        try
+        {
+            var drive = DriveInfo.GetDrives()
+                .Where(d => full.StartsWith(d.RootDirectory.FullName.TrimEnd('/') + "/", StringComparison.Ordinal) || Same(full, d.RootDirectory.FullName))
+                .OrderByDescending(d => d.RootDirectory.FullName.Length)
+                .FirstOrDefault();
+            return drive is not null && (drive.DriveType == DriveType.Network
+                || drive.DriveFormat is "smbfs" or "afpfs" or "nfs" or "webdav" or "cifs");
+        }
+        catch (Exception)
+        {
+            return true; // 认不出挂载类型：按网络盘算，宁可不让标
+        }
     }
 
     private static IEnumerable<string> SystemFolders()

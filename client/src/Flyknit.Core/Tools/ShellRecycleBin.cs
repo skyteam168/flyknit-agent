@@ -5,12 +5,18 @@ namespace Flyknit.Core.Tools;
 /// <summary>
 /// 删除时移入回收站（Windows 外壳 SHFileOperation）。员工端用 VisualBasic 的实现（要 WPF 运行时）；
 /// 命令行 flyknit.exe 不带 WPF，用这一份。安全中心「删除进回收站」开着时命令行和员工端行为一致。
-/// 非 Windows 没有回收站：直接拒绝删除，而不是悄悄变成永久删除。
+/// Mac 移到废纸篓（NSFileManager，访达里能「放回原处」）。
+/// 其他系统没有回收站：直接拒绝删除，而不是悄悄变成永久删除。
 /// </summary>
 public sealed class ShellRecycleBin : IFileDeleter
 {
     public void Delete(string path)
     {
+        if (OperatingSystem.IsMacOS())
+        {
+            Platform.MacTrash.Move(path);
+            return;
+        }
         if (!OperatingSystem.IsWindows())
         {
             throw new IOException("这台电脑没有回收站，按安全设置不做永久删除");

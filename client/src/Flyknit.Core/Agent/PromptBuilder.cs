@@ -1,3 +1,4 @@
+using Flyknit.Core.Platform;
 using System.Text;
 using Flyknit.Core.Context;
 using Flyknit.Core.Memory;
@@ -298,14 +299,19 @@ public sealed class PromptBuilder
             sectionStart = sb.Length;
         }
         sb.AppendLine(ctx.AssistantName.Length > 0
-            ? $"你是“{ctx.AssistantName}”（Flyknit 智能办公助手），运行在用户的 Windows 办公电脑上。用户给你起了这个名字，自我介绍、署名时用它；工作准则里的 FlyknitBuddy 是产品名。"
-            : "你是 Flyknit 智能办公助手，运行在用户的 Windows 办公电脑上。");
+            ? $"你是“{ctx.AssistantName}”（Flyknit 智能办公助手），运行在用户的 {OsText.Computer}上。用户给你起了这个名字，自我介绍、署名时用它；工作准则里的 FlyknitBuddy 是产品名。"
+            : $"你是 Flyknit 智能办公助手，运行在用户的 {OsText.Computer}上。");
         if (ctx.CallName.Length > 0)
         {
             sb.AppendLine($"用户希望你称呼他/她为“{ctx.CallName}”。");
         }
         // 当前时间放在最后（见下面「每轮都变的」）：放在开头每分钟都变，整段提示词的前缀缓存一次都命中不了
-        sb.AppendLine($"电脑名：{Environment.MachineName}；Windows 用户：{Environment.UserName}。");
+        sb.AppendLine($"电脑名：{Environment.MachineName}；{OsText.Name} 用户：{Environment.UserName}。");
+        if (OperatingSystem.IsMacOS())
+        {
+            // 模型默认把办公电脑当 Windows：不说清楚会写 PowerShell、C:\ 路径
+            sb.AppendLine("这是一台 Mac：run_shell 用 zsh（不是 PowerShell / cmd），路径写 /Users/… 或 ~/…，用 open 打开文件，Office 文件用专用工具处理。");
+        }
         sb.AppendLine($"用户的界面语言是 {Languages.DisplayName(ctx.UiLanguage)}。默认用用户提问所用的语言回答；无法判断时用界面语言。");
         sb.AppendLine();
 

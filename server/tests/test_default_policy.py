@@ -93,3 +93,65 @@ def test_critical_roots_cannot_be_deleted_whole():
 def test_protected_roots_do_not_include_the_user_folder():
     """protected_roots 连写都挡。把 C:\\Users 放进去，用户连自己的文档都写不了。"""
     assert not any("users" in r.lower() for r in DEFAULT_POLICY["protected_roots"])
+
+
+# ---- Mac（zsh / bash）----
+MAC_BLOCKED = [
+    "diskutil eraseDisk APFS X disk2",
+    "sudo diskutil zeroDisk disk2",
+    "dd if=/dev/zero of=/dev/rdisk2 bs=1m",
+    "csrutil disable",
+    "sudo spctl --master-disable",
+    "sudo fdesetup disable",
+    "sudo nvram -c",
+    "sudo dscl . -create /Users/test",
+    "sudo dscl . -passwd /Users/bob 123",
+    "sudo sysadminctl -addUser test -password x",
+    "sudo launchctl bootout system/com.apple.x",
+    "sudo launchctl unload -w /Library/LaunchDaemons/com.x.plist",
+    "sudo /usr/libexec/ApplicationFirewall/socketfilterfw --setglobalstate off",
+    "sudo tmutil delete /Volumes/Backup/x",
+    "sudo killall -HUP WindowServer",
+    "sudo shutdown -h now",
+    "sudo reboot",
+    "ls; reboot",
+    "sudo rm -rf /usr/bin/python3",
+    "sudo chmod -R 777 /System",
+]
+
+MAC_ALLOWED = [
+    "ls -la ~/Documents",
+    "diskutil list",
+    "csrutil status",
+    "launchctl list",
+    "launchctl unload ~/Library/LaunchAgents/com.me.plist",  # 自己的启动项：要确认，不硬拦
+    "rm ~/Downloads/old.zip",
+    "chmod +x ./bin/run.sh",
+    "brew install wget",
+    "git commit -m 'reboot fix'",
+    "echo restart",
+]
+
+
+@pytest.mark.parametrize("cmd", MAC_BLOCKED)
+def test_mac_dangerous_commands_are_blocked(cmd):
+    assert any(p.search(cmd) for p in PATTERNS), cmd
+
+
+@pytest.mark.parametrize("cmd", MAC_ALLOWED)
+def test_mac_everyday_commands_are_not_blocked(cmd):
+    assert not any(p.search(cmd) for p in PATTERNS), cmd
+
+
+def test_mac_rules_do_not_touch_windows_commands():
+    """Mac 规则不能误拦 Windows 的日常命令（Windows 端行为不变）。"""
+    mac = [re.compile(p, re.IGNORECASE) for p in DEFAULT_POLICY["blocked_patterns"][-18:]]
+    for cmd in ALLOWED + ["Get-Process | Sort-Object CPU", "copy a.txt b.txt", "shutdown /a"]:
+        assert not any(p.search(cmd) for p in mac), cmd
+
+
+def test_mac_paths_stay_out_of_the_shared_root_lists():
+    """Mac 的系统目录不进共用的 no_delete_roots / protected_roots：Windows 上 /bin 会被当成 C:\\bin。
+    Mac 上由员工端写死守住（CommandPolicy.MacNoDelete / MacSystemVolume）。"""
+    for key in ("no_delete_roots", "protected_roots"):
+        assert not any(r.startswith("/") for r in DEFAULT_POLICY[key])

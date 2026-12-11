@@ -53,14 +53,10 @@ public sealed class InstructionLoader
     public static readonly string[] FileNames = { "FLYKNIT.md", "AGENTS.md", "CLAUDE.md" };
 
     /// <summary>组织级目录（IT 管理，只读）。</summary>
-    public static string ManagedDirectory => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-        "FlyknitBuddy");
+    public static string ManagedDirectory => Platform.AppPaths.MachineData;
 
     /// <summary>用户级目录。</summary>
-    public static string UserDirectory => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "Flyknit");
+    public static string UserDirectory => Platform.AppPaths.UserData;
 
     private readonly string _workspaceRoot;
     private readonly string _currentDirectory;

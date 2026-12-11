@@ -106,7 +106,7 @@ public sealed class LspCatalog
     }
 
     public static string DefaultMachineDir =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "FlyknitBuddy", "lsp");
+        Path.Combine(Platform.AppPaths.MachineData, "lsp");
 
     public LspServerSpec? ForFile(string path)
     {

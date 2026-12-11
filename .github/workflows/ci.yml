@@ -2,7 +2,8 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    # claude/macos-client：Mac 端单独开发的分支，推上去就在真 Mac 上跑一遍
+    branches: [main, claude/macos-client]
   pull_request:
 
 jobs:
@@ -112,4 +113,32 @@ jobs:
           name: FlyknitBuddy-win-x64
           path: artifacts/FlyknitBuddy
           # 每次推送都会生成一份一百多 MB 的包，只留 7 天，免得把配额堆满
+          retention-days: 7
+
+  client-macos:
+    # Mac 端：Core 的全部单测在真 Mac 上跑（zsh 执行命令、钥匙串、废纸篓这些只有 Mac 上才测得到），
+    # 再发布命令行 flyknit（Apple 芯片和 Intel 各一份）。Windows 端的检查在上面的 client 里，互不影响
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Test core library on macOS
+        run: dotnet test client/tests/Flyknit.Core.Tests -c Release
+      - name: Publish command line (Apple silicon + Intel)
+        run: |
+          set -e
+          dotnet publish client/src/Flyknit.Cli -c Release -r osx-arm64 --self-contained true -o artifacts/flyknit-osx-arm64
+          dotnet publish client/src/Flyknit.Cli -c Release -r osx-x64 --self-contained true -o artifacts/flyknit-osx-x64
+      - name: Smoke test the command line
+        run: |
+          set -e
+          ./artifacts/flyknit-osx-arm64/flyknit --version
+          ./artifacts/flyknit-osx-arm64/flyknit --help | head -5
+      - uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: flyknit-cli-macos
+          path: artifacts/flyknit-osx-*
           retention-days: 7

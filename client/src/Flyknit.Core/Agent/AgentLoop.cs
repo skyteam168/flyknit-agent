@@ -100,6 +100,8 @@ public sealed class AgentLoop
             var args = new System.Text.Json.Nodes.JsonObject { ["command"] = command };
             var shell = call.Name.ToLowerInvariant() switch
             {
+                // Mac 上 run_shell 本来就是 zsh / bash
+                "bash" or "sh" or "zsh" or "shell" or "terminal" when OperatingSystem.IsMacOS() => call.Name.ToLowerInvariant() == "bash" ? "bash" : null,
                 "cmd" => "cmd",
                 "powershell" or "pwsh" => "powershell",
                 // 模型常在 bash 的名义下写 cmd 语法（2>nul、&、&&），PowerShell 5 不认这些

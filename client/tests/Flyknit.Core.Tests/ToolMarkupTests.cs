@@ -115,13 +115,21 @@ public class ToolMarkupTests : IDisposable
         // 截图里那条：bash 名义下的 cmd 语法 → run_shell + cmd
         var shell = AgentLoop.MapLeaked(ToolMarkup.Extract(Dsml).Calls[0], registry)!;
         Assert.Equal("run_shell", shell.Name);
-        Assert.Equal("cmd", Args(shell).GetProperty("shell").GetString());
+        // Mac 上 run_shell 是 zsh / bash，没有 cmd：bash 名义的就用 bash 跑
+        Assert.Equal(OperatingSystem.IsMacOS() ? "bash" : "cmd", Args(shell).GetProperty("shell").GetString());
         Assert.StartsWith("dir D:\\报表", Args(shell).GetProperty("command").GetString());
 
         var ps = AgentLoop.MapLeaked(new LeakedToolCall("powershell", new() { ["command"] = "Get-ChildItem" }), registry)!;
         Assert.Equal("powershell", Args(ps).GetProperty("shell").GetString());
         var plain = AgentLoop.MapLeaked(new LeakedToolCall("bash", new() { ["command"] = "Get-Date" }), registry)!;
-        Assert.False(Args(plain).TryGetProperty("shell", out _));      // 交给默认的 PowerShell
+        if (OperatingSystem.IsMacOS())
+        {
+            Assert.Equal("bash", Args(plain).GetProperty("shell").GetString());
+        }
+        else
+        {
+            Assert.False(Args(plain).TryGetProperty("shell", out _));      // 交给默认的 PowerShell
+        }
 
         Assert.Equal("read_file", AgentLoop.MapLeaked(new LeakedToolCall("cat", new() { ["file_path"] = "a.txt" }), registry)!.Name);
         Assert.Equal("list_dir", AgentLoop.MapLeaked(new LeakedToolCall("ls", new() { ["path"] = "." }), registry)!.Name);

@@ -71,6 +71,31 @@ DEFAULT_POLICY: dict = {
         # 系统目录写删
         r"\b(del|erase|remove-item|rm|move|move-item)\b.*\bc:\\windows\b",
         r"\b(del|erase|remove-item|rm)\b\s+(\"?[a-z]:\\\"?)(\s|$)",
+        # ---- Mac（zsh / bash）：Windows 的命令里不会出现，对 Windows 端没有影响 ----
+        # 磁盘
+        r"\bdiskutil\s+(erasedisk|erasevolume|zerodisk|randomdisk|secureerase|partitiondisk|reformat)\b",
+        r"\bdd\b.*\bof=/dev/r?disk",
+        r"\b(mkfs|newfs_apfs|newfs_hfs|newfs_msdos)\b",
+        # 系统完整性、Gatekeeper、磁盘加密、固件
+        r"\bcsrutil\s+(disable|clear|authenticated-root\s+disable)\b",
+        r"\bspctl\s+--(master|global)-disable\b",
+        r"\bfdesetup\s+(disable|remove|removerecovery)\b",
+        r"\bnvram\s+-c\b",
+        # 账号
+        r"\bdscl\s+\S+\s+-(create|delete|passwd|append|merge|change)\b",
+        r"\bsysadminctl\b.*-(adduser|deleteuser|resetpasswordfor|secureTokenOn|secureTokenOff)\b",
+        r"\bdseditgroup\b.*-o\s+(edit|delete|create)\b",
+        # 系统服务、防火墙、备份
+        r"\blaunchctl\s+(bootout|disable|remove|unload)\s+(-w\s+)?(system\b|/system/|/library/launchdaemons)",
+        r"\bsocketfilterfw\b.*--setglobalstate\s+off",
+        r"\bpfctl\s+-d\b",
+        r"\btmutil\s+(delete|disable|deletelocalsnapshots)\b",
+        r"\bkillall\s+(-\S+\s+)*(loginwindow|windowserver|launchd)\b",
+        # 关机重启
+        r"\bshutdown\s+-[hr]\b",
+        r"(?:^|[;&|]\s*)(?:sudo\s+)?(reboot|halt)\b",
+        # 系统目录写删、改权限
+        r"\b(rm|mv|chmod|chown|chflags)\b.*\s/(system|usr|bin|sbin)(/|\s|$)",
     ],
     "readonly_commands": [
         "ipconfig",

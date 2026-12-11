@@ -153,7 +153,7 @@ public sealed class HeadlessTests : IDisposable
     {
         // 截图里的情况：-p 里要运行脚本，没人可问被拒绝了。终端上要说清楚为什么、怎么办，不用去 JSON 里找
         var (options, _) = CliOptions.Parse(new[] { "-p", "跑脚本", "-w", _dir });
-        var recording = new RecordingGateway(new Scripted(Call("run_shell", new { command = "touch made.txt" }), new ChatTurn { Content = "没跑成" }));
+        var recording = new RecordingGateway(new Scripted(Call("run_shell", new { command = "install -m 644 /dev/null made.txt" }), new ChatTurn { Content = "没跑成" }));
         var stdout = new StringWriter();
         var progress = new StringWriter();
         await PrintCommand.RunAsync(options!, Env(recording), recording, stdout, PermissionMode.Workspace, CancellationToken.None,
@@ -161,9 +161,9 @@ public sealed class HeadlessTests : IDisposable
 
         var shown = progress.ToString();
         Assert.Contains("有 1 个操作需要确认", shown);
-        Assert.Contains("touch made.txt", shown);
+        Assert.Contains("install -m 644 /dev/null made.txt", shown);
         Assert.Contains("直接输入 flyknit", shown);
-        Assert.Contains("--allow-writes", shown);   // touch 是普通写入，加 --allow-writes 真能放行
+        Assert.Contains("--allow-writes", shown);   // install 认不出、能记成规则，加 --allow-writes 真能放行
         Assert.Single(JsonNode.Parse(stdout.ToString())!["declined"]!.AsArray());  // JSON 不变
     }
 
@@ -448,15 +448,15 @@ public sealed class HeadlessTests : IDisposable
     public async Task AllowWritesApprovesRememberableCommands()
     {
         // 默认：要确认的一律拒绝
-        var (_, json) = await Print(new Scripted(Call("run_shell", new { command = "touch made.txt" }), new ChatTurn { Content = "好" }), new[] { "-p", "x" });
+        var (_, json) = await Print(new Scripted(Call("run_shell", new { command = "install -m 644 /dev/null made.txt" }), new ChatTurn { Content = "好" }), new[] { "-p", "x" });
         Assert.Equal("rejected", json["tool_calls"]!.AsArray().Single()!["decision"]!.GetValue<string>());
         Assert.Single(json["declined"]!.AsArray());
 
         // --allow-writes：员工端能设成「以后自动执行」的放行一次，但不写规则
-        (_, json) = await Print(new Scripted(Call("run_shell", new { command = "touch made.txt" }), new ChatTurn { Content = "好" }), new[] { "-p", "x", "--allow-writes" });
+        (_, json) = await Print(new Scripted(Call("run_shell", new { command = "install -m 644 /dev/null made.txt" }), new ChatTurn { Content = "好" }), new[] { "-p", "x", "--allow-writes" });
         Assert.Equal("approved", json["tool_calls"]!.AsArray().Single()!["decision"]!.GetValue<string>());
         Assert.Empty(json["declined"]!.AsArray());
-        Assert.False(File.Exists(Path.Combine(_dir, "approval-rules.json")) && File.ReadAllText(Path.Combine(_dir, "approval-rules.json")).Contains("touch"));
+        Assert.False(File.Exists(Path.Combine(_dir, "approval-rules.json")) && File.ReadAllText(Path.Combine(_dir, "approval-rules.json")).Contains("install"));
     }
 
     [Fact]
@@ -942,7 +942,7 @@ public sealed class HeadlessTests : IDisposable
     public async Task AcpAllowOnceRunsTheCommand()
     {
         // 工作区权限下认不出的命令要确认：IDE 允许一次就执行；这类命令能设「以后自动执行」，所以有「总是允许」
-        var gateway = new Scripted(Call("run_shell", new { command = "touch made.txt" }, "t1"), new ChatTurn { Content = "好" });
+        var gateway = new Scripted(Call("run_shell", new { command = "install -m 644 /dev/null made.txt" }, "t1"), new ChatTurn { Content = "好" });
         await using var ide = new Ide(Env(gateway));
         var sid = await NewSession(ide);
         ide.OnPermission = _ => "allow_once";
