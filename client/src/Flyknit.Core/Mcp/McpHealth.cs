@@ -59,11 +59,35 @@ public sealed class McpHealthMonitor : IAsyncDisposable
     private Task? _loop;
     private int _failures;
 
-    public McpHealthMonitor(McpConnection connection, TimeSpan interval, TimeSpan timeout)
+    /// <param name="toolsInterval">
+    /// 多久重新拉一次工具列表（有的服务加了工具不发通知，HTTP 服务的推送通道也不一定连得上），null = 不拉。
+    /// 从上次拉到列表（含收到通知后那次）算起；有调用在跑时这一轮跳过。
+    /// </param>
+    public McpHealthMonitor(McpConnection connection, TimeSpan interval, TimeSpan timeout, TimeSpan? toolsInterval = null)
         : this(ct => connection.PingAsync(timeout, ct), () => connection.Client.PendingCount, interval, timeout)
     {
         Latency += l => connection.LastLatency = l;
-        connection.Log?.Write($"健康检查：每 {interval.TotalSeconds:0} 秒 ping 一次");
+        if (toolsInterval is { } every)
+        {
+            _poll = ct => connection.RefreshToolsAsync(ct);
+            _lastPolled = () => connection.ToolsRefreshedAt;
+            _pollInterval = every;
+        }
+        connection.Log?.Write($"健康检查：每 {interval.TotalSeconds:0} 秒 ping 一次"
+            + (toolsInterval is { } t ? $"，每 {t.TotalMinutes:0.#} 分钟重新拉一次工具列表" : ""));
+    }
+
+    private Func<CancellationToken, Task>? _poll;
+    private Func<DateTimeOffset>? _lastPolled;
+    private TimeSpan _pollInterval;
+
+    /// <summary>测试用：自己给拉列表的办法。</summary>
+    internal McpHealthMonitor WithToolsPoll(Func<CancellationToken, Task> poll, Func<DateTimeOffset> lastPolled, TimeSpan every)
+    {
+        _poll = poll;
+        _lastPolled = lastPolled;
+        _pollInterval = every;
+        return this;
     }
 
     public McpHealthMonitor(Func<CancellationToken, Task<TimeSpan>> ping, Func<int> pending, TimeSpan interval, TimeSpan timeout)
@@ -107,6 +131,7 @@ public sealed class McpHealthMonitor : IAsyncDisposable
                 var latency = await _ping(cts.Token);
                 _failures = 0;
                 Latency?.Invoke(latency);
+                await PollToolsAsync();
             }
             catch (OperationCanceledException) when (_stop.IsCancellationRequested)
             {
@@ -121,6 +146,25 @@ public sealed class McpHealthMonitor : IAsyncDisposable
                 Unhealthy?.Invoke($"连续 {_failures} 次健康检查没有回应（{error}）");
                 return;
             }
+        }
+    }
+
+    /// <summary>ping 通了、到时间了、没有调用在跑：重新拉一次工具列表。失败不算健康检查失败。</summary>
+    private async Task PollToolsAsync()
+    {
+        if (_poll is null || _lastPolled is null || _pending() > 0 || DateTimeOffset.Now - _lastPolled() < _pollInterval)
+        {
+            return;
+        }
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
+            cts.CancelAfter(TimeSpan.FromSeconds(30));
+            await _poll(cts.Token);
+        }
+        catch (Exception) when (!_stop.IsCancellationRequested)
+        {
+            // 拉不到就先用旧的；连接真坏了由 ping 判断
         }
     }
 

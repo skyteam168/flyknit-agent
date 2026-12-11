@@ -79,6 +79,12 @@ public abstract class McpTransport : IAsyncDisposable
     /// <summary>initialize 之后告诉传输层协商出的协议版本（HTTP 要在之后每个请求头里带上）。</summary>
     public virtual void SetProtocolVersion(string version) { }
 
+    /// <summary>
+    /// 握手完成（notifications/initialized 已发出）。Streamable HTTP 在这之后开一条 GET 长连接，
+    /// 收对方主动推的通知（工具列表变了等）；其他传输方式本来就有双向通道，不用做什么。
+    /// </summary>
+    public virtual void OnInitialized() { }
+
     public async Task<JsonNode?> RequestAsync(string method, JsonNode? parameters, TimeSpan timeout, CancellationToken ct)
     {
         var id = Interlocked.Increment(ref _nextId);
@@ -260,6 +266,18 @@ public sealed class StreamableHttpTransport : McpTransport
     private readonly Func<CancellationToken, Task<IReadOnlyDictionary<string, string>>> _headers;
     private string? _sessionId;
     private string? _protocolVersion;
+    private readonly CancellationTokenSource _listenStop = new();
+    private Task? _listen;
+
+    /// <summary>监听通道断了以后第一次等多久再连；之后翻倍，最多 <see cref="ListenMaxDelay"/>。</summary>
+    internal TimeSpan ListenRetryDelay { get; init; } = TimeSpan.FromSeconds(2);
+    internal static readonly TimeSpan ListenMaxDelay = TimeSpan.FromMinutes(2);
+
+    /// <summary>监听通道连续失败这么多次就不再试（工具列表靠定时刷新兜底）。</summary>
+    internal const int ListenMaxFailures = 8;
+
+    /// <summary>监听通道现在是否连着（测试和日志用）。</summary>
+    public bool Listening { get; private set; }
 
     public StreamableHttpTransport(HttpClient http, Uri url, Func<CancellationToken, Task<IReadOnlyDictionary<string, string>>> headers)
     {
@@ -317,6 +335,86 @@ public sealed class StreamableHttpTransport : McpTransport
         finally
         {
             resp.Dispose();
+        }
+    }
+
+    public override void OnInitialized() => _listen ??= Task.Run(() => ListenAsync(_listenStop.Token));
+
+    /// <summary>
+    /// 规范里的「服务端推送通道」：GET 同一个地址、要 text/event-stream，对方有通知就从这里推过来。
+    /// 不支持的服务回 405（或 404 / 400），那就不再试；断了按 2、4、8… 秒退避重连（最多 2 分钟一次），
+    /// 连续失败 <see cref="ListenMaxFailures"/> 次也不再试。连得上的那一阵算成功，失败计数清零。
+    /// </summary>
+    private async Task ListenAsync(CancellationToken ct)
+    {
+        var delay = ListenRetryDelay;
+        var failures = 0;
+        while (!ct.IsCancellationRequested)
+        {
+            var gotStream = false;
+            try
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Get, _url);
+                req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
+                await ApplyHeadersAsync(req, ct);
+                using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+                var code = (int)resp.StatusCode;
+                if (code is 400 or 404 or 405 or 406 or 501 || code is 401 or 403)
+                {
+                    // 不支持推送通道，或者这条通道要的权限不一样：不再试，靠定时刷新
+                    Log?.Write($"对方不提供推送通道（HTTP {code}），工具列表改为定时刷新");
+                    return;
+                }
+                var mediaType = resp.Content.Headers.ContentType?.MediaType ?? "";
+                if (resp.IsSuccessStatusCode && mediaType.Equals("text/event-stream", StringComparison.OrdinalIgnoreCase))
+                {
+                    gotStream = true;
+                    Listening = true;
+                    failures = 0;
+                    delay = ListenRetryDelay;
+                    Log?.Write("推送通道已连上：对方的工具有变化会立刻同步");
+                    await using var stream = await resp.Content.ReadAsStreamAsync(ct);
+                    await foreach (var data in SseReader.ReadAsync(stream, ct))
+                    {
+                        Dispatch(TryParse(data.Data));
+                    }
+                }
+                else if (resp.IsSuccessStatusCode)
+                {
+                    // 回了 200 却不是事件流：当成不支持
+                    Log?.Write("对方的推送通道返回的不是事件流，工具列表改为定时刷新");
+                    return;
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                if (!gotStream)
+                {
+                    Log?.Write("推送通道连接失败：" + ex.Message);
+                }
+            }
+            finally
+            {
+                Listening = false;
+            }
+            if (!gotStream && ++failures >= ListenMaxFailures)
+            {
+                Log?.Write($"推送通道连续 {failures} 次没连上，不再尝试，工具列表改为定时刷新");
+                return;
+            }
+            try
+            {
+                await Task.Delay(delay, ct);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            delay = TimeSpan.FromTicks(Math.Min(delay.Ticks * 2, ListenMaxDelay.Ticks));
         }
     }
 
@@ -384,6 +482,18 @@ public sealed class StreamableHttpTransport : McpTransport
 
     public override async ValueTask DisposeAsync()
     {
+        _listenStop.Cancel();
+        if (_listen is not null)
+        {
+            try
+            {
+                await _listen.WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                // 监听通道收尾不影响关闭
+            }
+        }
         // 规范建议客户端主动结束会话；对方不支持（405）也没关系
         if (_sessionId is not null)
         {

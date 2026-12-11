@@ -37,8 +37,13 @@ public sealed class McpConnection : IAsyncDisposable
     /// <summary>连接断了（进程退出、对方关了长连接）。</summary>
     public event Action<string>? Closed;
 
-    /// <summary>对方说工具列表变了，已经重新拉好。</summary>
+    /// <summary>工具列表变了（对方通知、定时刷新或员工点了刷新），已经重新拉好。列表没变时不触发。</summary>
     public event Action? ToolsChanged;
+
+    /// <summary>最近一次拉到工具列表的时间（连上时、通知后、定时刷新、手动刷新）。</summary>
+    public DateTimeOffset ToolsRefreshedAt { get; private set; }
+
+    private readonly SemaphoreSlim _refreshGate = new(1, 1);
 
     /// <param name="bearer">OAuth 连接器：每次发请求前取一下当前的 access_token（过期会先刷新）。</param>
     /// <param name="runtime">stdio 连接器用的托管运行环境（见 McpRuntimeManager），没有就用这台电脑自己的。</param>
@@ -169,6 +174,7 @@ public sealed class McpConnection : IAsyncDisposable
         _client = client;
         TransportUsed = kind;
         ConnectedAt = DateTimeOffset.Now;
+        ToolsRefreshedAt = ConnectedAt;
         Log?.Write($"已连接：{client.ServerName} {client.ServerVersion}，协议 {client.NegotiatedVersion}，{Tools.Count} 个工具");
         client.Closed += reason => Log?.Write("连接断开：" + reason);
         client.Closed += reason => Closed?.Invoke(reason);
@@ -180,14 +186,70 @@ public sealed class McpConnection : IAsyncDisposable
         try
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-            Tools = await Client.ListToolsAsync(cts.Token);
-            ToolsChanged?.Invoke();
+            await RefreshToolsAsync(cts.Token);
         }
-        catch (Exception)
+        catch (Exception ex)
         {
             // 拉不到就先用旧的
+            Log?.Write("重新拉取工具列表失败：" + ex.Message);
         }
     }
+
+    /// <summary>
+    /// 重新拉一次工具列表。有些服务加了工具不发通知（或者推送通道连不上），靠这里定时 / 手动补上，不用断开重连。
+    /// 同一时间只拉一次；列表真的变了（增删工具、改了说明或参数）才触发 <see cref="ToolsChanged"/>。
+    /// </summary>
+    /// <returns>列表有没有变。</returns>
+    public async Task<bool> RefreshToolsAsync(CancellationToken ct)
+    {
+        await _refreshGate.WaitAsync(ct);
+        try
+        {
+            var fresh = await Client.ListToolsAsync(ct);
+            ToolsRefreshedAt = DateTimeOffset.Now;
+            var diff = Diff(Tools, fresh);
+            if (diff.Same)
+            {
+                return false;
+            }
+            Tools = fresh;
+            Log?.Write($"工具列表变了：{diff}，共 {fresh.Count} 个");
+            ToolsChanged?.Invoke();
+            return true;
+        }
+        finally
+        {
+            _refreshGate.Release();
+        }
+    }
+
+    /// <summary>两次工具列表的差别：新增、去掉、说明或参数改了的。</summary>
+    public sealed record ToolsDiff(IReadOnlyList<string> Added, IReadOnlyList<string> Removed, IReadOnlyList<string> Changed)
+    {
+        public bool Same => Added.Count == 0 && Removed.Count == 0 && Changed.Count == 0;
+
+        public override string ToString()
+        {
+            var parts = new List<string>();
+            if (Added.Count > 0) parts.Add("新增 " + string.Join("、", Added));
+            if (Removed.Count > 0) parts.Add("去掉 " + string.Join("、", Removed));
+            if (Changed.Count > 0) parts.Add("更新 " + string.Join("、", Changed));
+            return parts.Count == 0 ? "没有变化" : string.Join("；", parts);
+        }
+    }
+
+    public static ToolsDiff Diff(IReadOnlyList<McpToolInfo> before, IReadOnlyList<McpToolInfo> after)
+    {
+        var old = before.GroupBy(t => t.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => Signature(g.First()), StringComparer.Ordinal);
+        var now = after.GroupBy(t => t.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => Signature(g.First()), StringComparer.Ordinal);
+        return new ToolsDiff(
+            now.Keys.Where(k => !old.ContainsKey(k)).ToList(),
+            old.Keys.Where(k => !now.ContainsKey(k)).ToList(),
+            now.Where(kv => old.TryGetValue(kv.Key, out var o) && o != kv.Value).Select(kv => kv.Key).ToList());
+    }
+
+    private static string Signature(McpToolInfo t) =>
+        $"{t.Title}\u0001{t.Description}\u0001{t.InputSchema.ToJsonString()}\u0001{t.ReadOnly}\u0001{t.Destructive}";
 
     public Task<McpCallResult> CallAsync(string tool, JsonNode? arguments, CancellationToken ct) =>
         Client.CallToolAsync(tool, arguments, ct);

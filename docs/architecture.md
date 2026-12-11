@@ -468,6 +468,8 @@ MCP 地址、介绍页（从页面里找 mcpServers 配置、`claude mcp add`、
 
 **连接方式**：
 - `http`：Streamable HTTP（2025-03-26 起）。每条消息一个 POST，回应是 JSON 或 SSE 流；带 `Mcp-Session-Id` 和 `MCP-Protocol-Version`。
+  握手后另开一条 GET 推送通道（`StreamableHttpTransport.ListenAsync`）收对方主动发的通知；对方回 405 / 404 / 400 等就不再试，断了按 2 秒起翻倍退避（最多 2 分钟），连续 8 次连不上也不再试。
+- **工具列表同步**（不用断开重连）：收到 `notifications/tools/list_changed`（本机进程、HTTP 推送通道、旧版 SSE）立刻重新拉；不发通知的由健康检查每 2 分钟重新拉一次（有调用在跑时跳过，拉不到用旧的、不算健康检查失败）；连接器页的「刷新」也会让已连接的服务各拉一次。只有列表真的变了（增删工具、说明 / 参数 / 只读标注变了）才更新工具注册表并通知界面，见 `McpConnection.RefreshToolsAsync` / `Diff`。
   对方回 404 / 405 说明还停在旧版，自动改用 SSE 再连一次。
 - `sse`：旧版 HTTP+SSE（2024-11-05）。GET 一条长连接，`endpoint` 事件告诉往哪儿 POST。
 - `stdio`：在员工电脑上起进程，一行一条 JSON。Windows 上 `npx` / `uvx` 这类 `.cmd` 自动经 `cmd /c` 启动；

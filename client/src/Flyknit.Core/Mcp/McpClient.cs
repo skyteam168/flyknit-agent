@@ -93,6 +93,7 @@ public sealed class McpClient : IAsyncDisposable
         }
         Instructions = (result["instructions"]?.ToString() ?? "").Trim();
         await _transport.NotifyAsync("notifications/initialized", null, ct);
+        _transport.OnInitialized();
     }
 
     public async Task<IReadOnlyList<McpToolInfo>> ListToolsAsync(CancellationToken ct)
