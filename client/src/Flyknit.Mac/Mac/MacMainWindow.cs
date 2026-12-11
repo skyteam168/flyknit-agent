@@ -187,6 +187,10 @@ public sealed class MacMainWindow : IWindowActions
         {
             MacAppHooks.AllowTerminate = true;
             Native.ObjC.Send(Native.ObjC.App, Native.ObjC.Sel("terminate:"), IntPtr.Zero);
+            // terminate: 正常不会返回（直接结束进程）；CI 里看到它在这里返回了、进程要等看门狗 3 秒后强杀。
+            // 收尾已经做完，直接结束
+            Log.Info("退出流程：terminate: 没有结束进程，直接退出");
+            Environment.Exit(0);
         }
         _window.Close();
     });
