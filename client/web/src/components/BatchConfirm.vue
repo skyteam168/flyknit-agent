@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { AlertTriangle, Check, Hand, X } from '@lucide/vue'
 import { answerBatch, findWaitingBatch, mcpToolLabel } from '../store'
+import { policyReason } from '../blockReasons'
 
 /**
  * 合并确认（docs/approval-p0.md 第 7 节）：同一步里 AI 要做的几个操作要确认时，合成一张卡问一次。
@@ -61,7 +62,7 @@ function rejectAll() {
           <span v-if="i.mustTick" class="tag">{{ t('tool.batch.mustTick') }}</span>
         </label>
         <code v-if="i.summary" class="what">{{ i.summary }}</code>
-        <small v-if="i.reason" class="reason">{{ i.reason }}</small>
+        <small v-if="i.reason" class="reason">{{ policyReason(i.reason, t) }}</small>
       </li>
     </ul>
     <label v-if="anySessionable" class="session">
