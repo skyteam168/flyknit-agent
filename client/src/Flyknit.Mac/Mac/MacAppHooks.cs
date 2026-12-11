@@ -52,6 +52,9 @@ public static unsafe class MacAppHooks
     private static Action? _onQuitRequested;
     private static Action? _onSystemQuit;
 
+    /// <summary>我们自己的退出流程收尾完了、要真的结束进程：这时 terminate: 直接放行。</summary>
+    public static bool AllowTerminate { get; set; }
+
     /// <summary>注册（或换掉）切换主窗口的全局快捷键。返回是否注册成功；binding 为空表示员工停用了。</summary>
     public static bool SetHotKey(string? binding, Action onPressed)
     {
@@ -110,6 +113,9 @@ public static unsafe class MacAppHooks
         {
             // Photino 自己的 delegate：只换掉这一个方法（没有就加上），其余照旧
             ObjC.class_replaceMethod(ObjC.object_getClass(del), ObjC.Sel("applicationShouldTerminate:"), imp, "Q@:@");
+            // NSApplication 在设 delegate 时就记下了它会哪些方法，后加的不会被调用：重新设一次让它重新看
+            ObjC.Send(app, ObjC.Sel("setDelegate:"), IntPtr.Zero);
+            ObjC.Send(app, ObjC.Sel("setDelegate:"), del);
             Log.Info($"已接管退出（{ObjC.ClassName(del)}）");
         }
         else
@@ -147,6 +153,10 @@ public static unsafe class MacAppHooks
     {
         try
         {
+            if (AllowTerminate)
+            {
+                return TerminateNow;
+            }
             var appleEvent = ObjC.Send(ObjC.Send(ObjC.Class("NSAppleEventManager"), ObjC.Sel("sharedAppleEventManager")), ObjC.Sel("currentAppleEvent"));
             if (appleEvent != IntPtr.Zero)
             {
@@ -154,6 +164,7 @@ public static unsafe class MacAppHooks
                 _onSystemQuit?.Invoke();
                 return TerminateNow;
             }
+            // 员工按 ⌘Q、程序坞「退出」，或者 Photino 在最后一个窗口关掉后要退出：都走我们的退出流程
             _onQuitRequested?.Invoke();
             return TerminateCancel;
         }

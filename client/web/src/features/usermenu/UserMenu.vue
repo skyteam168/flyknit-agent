@@ -24,7 +24,7 @@ import {
 import { bridge } from '../../bridge'
 import { uiLanguages } from '../../i18n'
 import { errorText, fail, setLanguage, setTheme, state, toast } from '../../store'
-import { keysFor } from '../../shortcuts'
+import { displayKeys, keysFor } from '../../shortcuts'
 import type { Theme } from '../../types'
 import ConfirmDialog from '../../components/ConfirmDialog.vue'
 import FeedbackDialog from '../../components/FeedbackDialog.vue'
@@ -44,7 +44,7 @@ const themes: { id: Theme; icon: typeof Sun }[] = [
   { id: 'light', icon: Sun },
   { id: 'dark', icon: Moon },
 ]
-const settingsKeys = keysFor('settings.open')
+const settingsKeys = displayKeys(keysFor('settings.open'))
 const currentLang = computed(() => uiLanguages.find((l) => l.code === state.app?.uiLanguage)?.label ?? '')
 const initial = computed(() => (state.app?.owner || state.app?.userName || '?').slice(0, 1).toUpperCase())
 const anyBusy = computed(() => Object.values(state.byId).some((c) => c.busy))

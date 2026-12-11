@@ -1,5 +1,6 @@
 using Flyknit.Core.Platform;
 using Flyknit.Core.Settings;
+using System.Linq;
 using Xunit;
 
 namespace Flyknit.Core.Tests;
@@ -34,17 +35,9 @@ public class MacKeysTests
     }
 
     [Fact]
-    public void WindowsKeepsItsDefaultAndMacAvoidsTheInputSourceKey()
+    public void TheMacWindowToggleDefaultCanBeRegistered()
     {
-        Assert.Equal("Ctrl+Alt+Space", Shortcuts.PlatformDefault("Ctrl+Alt+Space", mac: "Meta+Shift+Space", isMac: false));
-        Assert.Equal("Meta+Shift+Space", Shortcuts.PlatformDefault("Ctrl+Alt+Space", mac: "Meta+Shift+Space", isMac: true));
-        if (!System.OperatingSystem.IsMacOS())
-        {
-            Assert.Equal("Ctrl+Alt+Space", Shortcuts.Find("window.toggle")!.Default);
-        }
-        else
-        {
-            Assert.Equal("Meta+Shift+Space", Shortcuts.Find("window.toggle")!.Default);
-        }
+        var toggle = Shortcuts.ForPlatform(isMac: true).Single(c => c.Id == "window.toggle");
+        Assert.Equal((0x31u, MacKeys.Command | MacKeys.Shift), MacKeys.Parse(toggle.Default));
     }
 }

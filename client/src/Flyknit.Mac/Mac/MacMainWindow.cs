@@ -25,6 +25,7 @@ public sealed class MacMainWindow : IWindowActions
     private bool _topmost;
     private bool _silent;
     private bool _closeHooked;
+    private bool _finalQuitStarted;
     private readonly MacWindowKeeper _keeper = new();
     private MacStatusItem? _status;
     /// <summary>从菜单栏「退出」、服务端要求退出、重新登录时为 true：这时关窗才真的关。</summary>
@@ -135,11 +136,11 @@ public sealed class MacMainWindow : IWindowActions
     /// <summary>真的退出（菜单栏「退出」、服务端要求、重新登录）：还有任务在跑会先问。</summary>
     public void Quit() => Dispatcher.BeginInvoke(() =>
     {
-        if (_quitting)
+        if (_finalQuitStarted)
         {
             return;
         }
-        if (ConfirmClose is { } ask)
+        if (!_quitting && ConfirmClose is { } ask)
         {
             if (_keeper.Attached && !_keeper.IsVisible)
             {
@@ -151,10 +152,28 @@ public sealed class MacMainWindow : IWindowActions
                 return;
             }
         }
-        // 先问过了再关：Photino 的 Close 不一定再走一遍关窗回调
         _quitting = true;
+        _finalQuitStarted = true;
+        // 先收尾（存设置、停后台服务、要重开的话重开），再让 AppKit 结束进程。
+        // 不靠关窗：Photino 是「最后一个窗口关了 → terminate」，进程直接结束，Run() 之后的代码走不到
+        try
+        {
+            FinalQuit?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("退出收尾出错", ex);
+        }
+        if (OperatingSystem.IsMacOS())
+        {
+            MacAppHooks.AllowTerminate = true;
+            Native.ObjC.Send(Native.ObjC.App, Native.ObjC.Sel("terminate:"), IntPtr.Zero);
+        }
         _window.Close();
     });
+
+    /// <summary>真的退出前的收尾（Program 接上：存设置、停后台服务、需要时重开）。</summary>
+    public Action? FinalQuit { get; set; }
 
     private void OnCreated()
     {
@@ -172,6 +191,8 @@ public sealed class MacMainWindow : IWindowActions
                 _keeper.Show();
             }
         });
+        // 菜单栏补「编辑」（⌘C / ⌘V 在输入框里才好用）和「退出」
+        MacMenus.Ensure();
         // Cmd+Q、程序坞「退出」走我们的退出（还有任务在跑先问）；注销关机不拦
         MacAppHooks.HookTerminate(Quit, () => SystemQuit?.Invoke());
         RegisterHotKey();
@@ -223,13 +244,9 @@ public sealed class MacMainWindow : IWindowActions
             }
             return true;
         }
-        // 菜单栏图标没建成时没地方叫回窗口：关窗就是退出（和第一版一样）
-        if (ConfirmClose is { } ask && !ask())
-        {
-            return true;
-        }
-        _quitting = true;
-        return false;
+        // 菜单栏图标没建成时没地方叫回窗口：关窗就是退出（走同一个退出流程，有任务先问）
+        Quit();
+        return true;
     }
 
     private IReadOnlyList<MacStatusItem.Item?> Menu() => new MacStatusItem.Item?[]

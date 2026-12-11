@@ -19,7 +19,16 @@ public sealed record ShortcutCommand(string Id, string Group, string Default, bo
 /// </summary>
 public static class Shortcuts
 {
-    public static readonly IReadOnlyList<ShortcutCommand> All = new[]
+    /// <summary>
+    /// 生效的命令表。Mac 上默认按键按 Mac 习惯换（见 <see cref="MacDefault"/>）；Windows 就是下面这张表本身。
+    /// 存的、比较的都是字面按键（"Meta+N" 就是 Command+N），员工改过的照用。
+    /// </summary>
+    // 第一次用到时才算：静态字段按书写顺序初始化，这时 Table、修饰键表都已经好了
+    public static IReadOnlyList<ShortcutCommand> All => _all ??= ForPlatform(OperatingSystem.IsMacOS());
+
+    private static IReadOnlyList<ShortcutCommand>? _all;
+
+    private static readonly ShortcutCommand[] Table =
     {
         // 任务
         new ShortcutCommand("conversation.new", "task", "Ctrl+N"),
@@ -53,8 +62,7 @@ public static class Shortcuts
 
         // 窗口
         new ShortcutCommand("window.fullscreen", "window", "F11"),
-        // Mac 上 Control+Option+空格 是系统「切换到下一个输入法」，中文 / 越南语员工天天要用，换成 Command+Shift+空格
-        new ShortcutCommand("window.toggle", "window", PlatformDefault("Ctrl+Alt+Space", mac: "Meta+Shift+Space", OperatingSystem.IsMacOS()), Global: true),
+        new ShortcutCommand("window.toggle", "window", "Ctrl+Alt+Space", Global: true),
 
         // 划词翻译：在任何程序里选中文字后按下，就地弹出译文
         new ShortcutCommand("selection.translate", "window", "Ctrl+Alt+T", Global: true),
@@ -69,8 +77,25 @@ public static class Shortcuts
         new ShortcutCommand("voice.toggle", "window", "Ctrl+Alt+V", Global: true),
     };
 
-    /// <summary>默认按键按系统选：Windows（和其他）用第一个，Mac 用 mac。</summary>
-    internal static string PlatformDefault(string windows, string mac, bool isMac) => isMac ? mac : windows;
+    internal static IReadOnlyList<ShortcutCommand> ForPlatform(bool isMac) =>
+        isMac ? Table.Select(c => c with { Default = MacDefault(c) }).ToArray() : Table;
+
+    /// <summary>
+    /// Mac 上的默认按键：
+    /// - 界面里的命令把 Ctrl 换成 Command（Mac 上 Ctrl+字母是终端 / 输入法的键，员工按惯了 Command）；
+    /// - 删除对话：Mac 键盘上的「删除」是退格键 → Command+退格；全屏：F11 在 Mac 上是「显示桌面」→ Control+Command+F；
+    /// - 切换主窗口：Control+Option+空格是系统「切换到下一个输入法」，中文 / 越南语员工天天要用 → Command+Shift+空格；
+    /// - 其他全局热键（划词、截图、录音、语音）Mac 上还没有，保持原样；固定的（Enter 发送）不动。
+    /// </summary>
+    internal static string MacDefault(ShortcutCommand c) => c.Id switch
+    {
+        _ when c.Fixed => c.Default,
+        "window.toggle" => "Shift+Meta+Space",
+        "conversation.delete" => "Meta+Backspace",
+        "window.fullscreen" => "Ctrl+Meta+F",
+        _ when c.Global => c.Default,
+        _ => Normalize(string.Join("+", c.Default.Split('+').Select(p => p == "Ctrl" ? "Meta" : p))),
+    };
 
     /// <summary>修饰键的固定顺序，保证 "Shift+Ctrl+B" 和 "Ctrl+Shift+B" 算同一个键。</summary>
     private static readonly string[] ModifierOrder = { "Ctrl", "Alt", "Shift", "Meta" };
@@ -155,7 +180,9 @@ public static class Shortcuts
     }
 
     /// <summary>这个按键能不能用作快捷键。</summary>
-    public static (bool Ok, string Reason) Validate(string? binding)
+    public static (bool Ok, string Reason) Validate(string? binding) => Validate(binding, OperatingSystem.IsMacOS());
+
+    internal static (bool Ok, string Reason) Validate(string? binding, bool isMac)
     {
         var normalized = Normalize(binding);
         if (normalized.Length == 0)
@@ -173,6 +200,12 @@ public static class Shortcuts
         }
         // 这几个键系统或界面另有用途，让出来
         if (normalized is "Ctrl+C" or "Ctrl+V" or "Ctrl+X" or "Ctrl+A" or "Ctrl+Z" or "Alt+F4" or "Ctrl+Alt+Delete")
+        {
+            return (false, "reserved");
+        }
+        // Mac：复制粘贴、退出、关窗、隐藏、最小化、切换程序、聚焦搜索都是系统的
+        if (isMac && normalized is "Meta+C" or "Meta+V" or "Meta+X" or "Meta+A" or "Meta+Z" or "Shift+Meta+Z"
+            or "Meta+Q" or "Meta+W" or "Meta+H" or "Meta+M" or "Meta+Tab" or "Meta+Space" or "Alt+Meta+Escape")
         {
             return (false, "reserved");
         }

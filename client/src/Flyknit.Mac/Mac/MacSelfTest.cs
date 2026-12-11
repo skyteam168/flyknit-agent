@@ -56,6 +56,8 @@ internal static class MacSelfTest
         {
             Check(main.Keeper.IsVisible, "点菜单栏「打开」后窗口没回来");
             Check(main.HotKeyRegistered, "全局快捷键没注册上");
+            Check(MacMenus.HasAction("copy:") && MacMenus.HasAction("paste:"), "菜单栏没有「编辑」菜单（⌘C / ⌘V 用不了）");
+            Check(MacMenus.HasAction("terminate:"), "菜单栏没有「退出」");
         });
 
         // Cmd+Q：应该先问；回答「不退出」后程序还在、窗口还在
@@ -66,7 +68,8 @@ internal static class MacSelfTest
             asked++;
             return false;
         };
-        await OnMain(() => Native.ObjC.Send(Native.ObjC.App, Native.ObjC.Sel("terminate:"), IntPtr.Zero));
+        // 和员工按 ⌘Q 一样：触发菜单栏里「退出」那一项
+        await OnMain(() => Check(MacMenus.Perform("terminate:"), "菜单栏里找不到「退出」"));
         await Task.Delay(TimeSpan.FromSeconds(1.5));
         await OnMain(() =>
         {
@@ -77,7 +80,7 @@ internal static class MacSelfTest
 
         if (failures.Count == 0)
         {
-            Log.Info("Mac 自检通过：菜单栏图标、关窗留后台、从菜单栏打开、全局快捷键、Cmd+Q 先问");
+            Log.Info("Mac 自检通过：菜单栏图标、关窗留后台、从菜单栏打开、全局快捷键、编辑菜单、Cmd+Q 先问");
         }
         else
         {

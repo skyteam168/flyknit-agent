@@ -137,6 +137,14 @@ public static class Program
         main.BackgroundNotice = text => notifications.ShowNotice("FlyknitBuddy", text);
         // 注销、关机：系统直接结束进程，先在这里把设置存好、后台服务停掉
         main.SystemQuit = () => Shutdown(settings, host, notifications, noticeWatcher, instructions, channels);
+        main.FinalQuit = () =>
+        {
+            Shutdown(settings, host, notifications, noticeWatcher, instructions, channels);
+            if (relaunch)
+            {
+                Relaunch();
+            }
+        };
         if (Environment.GetEnvironmentVariable("FLYKNIT_MAC_SELFTEST") == "1")
         {
             MacSelfTest.Attach(main);
@@ -144,11 +152,8 @@ public static class Program
 
         main.Run(silent: Array.IndexOf(args, "--silent") >= 0); // 阻塞到真的退出
 
+        // 一般走不到这里（退出时 AppKit 直接结束进程，收尾在 FinalQuit 里做过了）；兜底再收一次，重复调用无害
         Shutdown(settings, host, notifications, noticeWatcher, instructions, channels);
-        if (relaunch)
-        {
-            Relaunch();
-        }
         return 0;
     }
 
