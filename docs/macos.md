@@ -56,7 +56,17 @@ Mac 端在 `claude/macos-client` 分支上单独开发。Windows 端（`main`）
 - 资料库文件、视频预览、通知图片（`files.` / `media.` / `notices.flyknit.local` 这几个宿主地址）在 WKWebView 里还打不开，要换成自定义协议。
 - 系统通知只有横幅，没有「允许 / 拒绝」按钮，点通知也不会回到任务；确认要回窗口里点。
 
-**打包**：CI 的 `client-macos` 任务构建聊天界面，发布 Apple 芯片和 Intel 两份，用 `pack-app.sh` 装成 `FlyknitBuddy.app`（临时签名），启动 20 秒确认没崩、日志没有错误，然后上传 zip。临时签名的程序从网上下载后会被 Gatekeeper 拦，要在访达里右键「打开」；正式发给员工必须用 Developer ID 签名并公证。
+**打包**：CI 的 `client-macos` 任务构建聊天界面，发布 Apple 芯片和 Intel 两份，用 `pack-app.sh` 装成 `FlyknitBuddy.app`（临时签名），启动 20 秒确认没崩、日志没有错误，然后上传 zip。目前没有 Apple 开发者账号，先用临时签名（ad-hoc）发。
+
+**临时签名版怎么装**（从网上、聊天软件、邮件下载的都会被 Gatekeeper 拦，提示「无法验证开发者」）：
+1. 解压 zip，把 `FlyknitBuddy.app` 拖进「应用程序」。
+2. 双击打开一次，被拦后点「完成」。
+3. 打开「系统设置 → 隐私与安全性」，往下翻到「已阻止使用 FlyknitBuddy」，点「仍要打开」，输入开机密码。macOS 14 及更早的版本也可以在访达里右键 → 「打开」。macOS 15 起右键打开不再管用，只能走系统设置。
+4. 之后就能正常双击打开了。每次装新版本都要重复一遍。
+
+IT 批量装可以在终端里去掉下载标记，员工就不用自己点了：`xattr -dr com.apple.quarantine /Applications/FlyknitBuddy.app`。
+
+临时签名的限制：每次升级都要员工（或 IT）重新放行；系统通知不能带按钮；以后接 MDM 统一下发、自动升级，都需要 Developer ID 签名并公证。有了开发者账号以后，`pack-app.sh` 换成正式证书签名，再加一步公证（`notarytool`）就行，其他不用改。
 
 ## 还没做的
 
@@ -72,7 +82,7 @@ Mac 端在 `claude/macos-client` 分支上单独开发。Windows 端（`main`）
 - 资源管理器右键菜单：换成访达服务。
 
 **分发**
-- Apple 开发者账号、签名、公证。
+- Apple 开发者账号（目前没有，先用临时签名）、Developer ID 签名、公证。
 - pkg 安装包、MDM 下发，升级器重写。
 
 **已知限制**
