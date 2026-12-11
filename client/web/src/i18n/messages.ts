@@ -279,6 +279,8 @@ const zh = {
     autoStartHint: '开启后 FlyknitBuddy 会在你登录电脑后自动启动，只显示悬浮球，不打断你。',
     explorerMenu: '资源管理器右键菜单',
     explorerMenuHint: '在文件上点右键可以「发给 FlyknitBuddy 提问 / 总结 / 翻译」，在文件夹上可以「在这里用 FlyknitBuddy 办事」。Windows 11 在「显示更多选项」里。',
+    explorerMenuMac: '访达右键菜单',
+    explorerMenuHintMac: '在访达里右键文件可以「发给 FlyknitBuddy 提问 / 总结 / 翻译」，右键文件夹可以「在这里用 FlyknitBuddy 办事」（菜单项多时在「服务」里）。关掉后菜单还在，点了不做事；也可以在「系统设置 → 键盘 → 键盘快捷键 → 服务」里隐藏。',
     keepAwake: '允许锁屏运行',
     keepAwakeNote: '锁屏不会让任务停下，电脑睡眠才会。合盖、手动选“睡眠”仍会睡；锁屏后截图、点击这类界面操作做不了，命令和文件操作不受影响。',
     keepAwakeModes: {
@@ -3674,6 +3676,8 @@ const vi: Messages = {
     autoStartHint: 'Bật thì FlyknitBuddy tự chạy sau khi bạn đăng nhập, chỉ hiện quả bóng nổi.',
     explorerMenu: 'Menu chuột phải trong File Explorer',
     explorerMenuHint: 'Nhấp chuột phải vào tệp để hỏi / tóm tắt / dịch bằng FlyknitBuddy, vào thư mục để làm việc ở đó. Windows 11: trong «Show more options».',
+    explorerMenuMac: 'Menu chuột phải trong Finder',
+    explorerMenuHintMac: 'Trong Finder, nhấp chuột phải vào tệp để hỏi / tóm tắt / dịch bằng FlyknitBuddy, vào thư mục để làm việc ở đó (có thể nằm trong «Dịch vụ»). Khi tắt, mục menu vẫn hiện nhưng không làm gì; có thể ẩn trong Cài đặt hệ thống → Bàn phím → Phím tắt → Dịch vụ.',
     keepAwake: 'Cho phép chạy khi khóa màn hình',
     keepAwakeNote: 'Khóa màn hình không làm dừng công việc, máy ngủ mới làm dừng. Gập nắp hoặc tự chọn “Ngủ” thì máy vẫn ngủ; khi khóa màn hình, các thao tác giao diện như chụp màn hình, bấm chuột không làm được, lệnh và thao tác tệp vẫn bình thường.',
     keepAwakeModes: {
@@ -7074,6 +7078,8 @@ const en: Messages = {
     autoStartHint: 'FlyknitBuddy starts after you sign in, showing only the floating ball.',
     explorerMenu: 'File Explorer right-click menu',
     explorerMenuHint: 'Right-click a file to ask, summarize or translate it with FlyknitBuddy, or a folder to work there. On Windows 11 it is under "Show more options".',
+    explorerMenuMac: 'Finder right-click menu',
+    explorerMenuHintMac: 'In Finder, right-click a file to ask, summarize or translate it with FlyknitBuddy, or a folder to work there (it may be under "Services"). When off, the items stay in the menu but do nothing; hide them in System Settings → Keyboard → Keyboard Shortcuts → Services.',
     keepAwake: 'Keep running while locked',
     keepAwakeNote: 'Locking the screen does not stop tasks; sleep does. Closing the lid or choosing Sleep still puts the PC to sleep. While locked, screen actions such as screenshots and clicks cannot work; commands and file operations are unaffected.',
     keepAwakeModes: {

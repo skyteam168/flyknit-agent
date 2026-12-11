@@ -225,6 +225,7 @@ public sealed class MacMainWindow : IWindowActions
     {
         _keeper.Attach("FlyknitBuddy");
         MacDrops.Install(_keeper.Window);
+        MacServices.Install(OnShellRequest);
         // 红色关闭按钮：OnClosing 返回 true = 不关
         _closeHooked = _keeper.HookClose(() => !OnClosing());
         var icon = Path.Combine(AppContext.BaseDirectory, "Assets", "flyknitbuddy.png");
@@ -519,6 +520,49 @@ public sealed class MacMainWindow : IWindowActions
     {
         ShowNow();
         Bridge.Post(new { type = "app.openConversation", conversationId });
+    }
+
+    /// <summary>
+    /// 访达右键「服务」：和 Windows 资源管理器右键菜单同样的处理（App.xaml.cs 的 OnShellTimer）。
+    /// 程序刚被服务拉起来时界面还没加载好：每半秒看一次，最多等 20 秒。
+    /// </summary>
+    private void OnShellRequest(Flyknit.Core.Setup.ShellAction action, IReadOnlyList<string> paths) => DeliverShellRequest(action, paths, 40);
+
+    private void DeliverShellRequest(Flyknit.Core.Setup.ShellAction action, IReadOnlyList<string> paths, int triesLeft)
+    {
+        if (!_settings.ExplorerMenu)
+        {
+            Log.Info("访达服务：设置里关了右键菜单，不处理");
+            return;
+        }
+        if (!Bridge.UiReady)
+        {
+            if (triesLeft > 0)
+            {
+                After(500, () => DeliverShellRequest(action, paths, triesLeft - 1));
+            }
+            return;
+        }
+        ShowNow();
+        if (action == Flyknit.Core.Setup.ShellAction.Workspace)
+        {
+            // 和 Windows 一样：多选文件夹时只取最后一个
+            var folder = paths[^1];
+            if (!Directory.Exists(folder))
+            {
+                return;
+            }
+            var full = AppSettings.NormalizeDir(folder);
+            _settings.AddWorkspace(full);
+            _settings.Save();
+            Bridge.Post(new { type = "shell.request", action = "workspace", path = full });
+            return;
+        }
+        var attachments = paths.Where(File.Exists).Select(AttachmentDto.FromPath).ToList();
+        if (attachments.Count > 0)
+        {
+            Bridge.Post(new { type = "shell.request", action = action.ToString().ToLowerInvariant(), attachments });
+        }
     }
 
     /// <summary>文件拖到悬浮球上：打开主窗口，加进输入框的附件（和 Windows 一样只收文件，不收文件夹）。</summary>

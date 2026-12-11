@@ -14,7 +14,10 @@ internal static class MacClipboard
     private static IntPtr Board => ObjC.Send(ObjC.Class("NSPasteboard"), ObjC.Sel("generalPasteboard"));
 
     /// <summary>换掉剪贴板内容，放上这些文件（不存在的跳过）。返回放了几个。</summary>
-    public static int SetFiles(IEnumerable<string> paths)
+    public static int SetFiles(IEnumerable<string> paths) => SetFiles(IntPtr.Zero, paths);
+
+    /// <summary>同上，放到指定的那块剪贴板（空就是系统剪贴板）。</summary>
+    public static int SetFiles(IntPtr target, IEnumerable<string> paths)
     {
         var pool = ObjC.objc_autoreleasePoolPush();
         try
@@ -38,7 +41,7 @@ internal static class MacClipboard
             {
                 return 0;
             }
-            var board = Board;
+            var board = target == IntPtr.Zero ? Board : target;
             ObjC.Send(board, ObjC.Sel("clearContents"));
             return ObjC.SendReturnBool(board, ObjC.Sel("writeObjects:"), urls) ? count : 0;
         }
@@ -49,13 +52,20 @@ internal static class MacClipboard
     }
 
     /// <summary>剪贴板上现在的文件路径（自检用）。</summary>
-    public static List<string> ReadFiles()
+    public static List<string> ReadFiles() => ReadFiles(IntPtr.Zero);
+
+    /// <summary>某块剪贴板（访达「服务」传过来的那块；空就是系统剪贴板）上的文件路径。</summary>
+    public static List<string> ReadFiles(IntPtr board)
     {
+        if (board == IntPtr.Zero)
+        {
+            board = Board;
+        }
         var result = new List<string>();
         var pool = ObjC.objc_autoreleasePoolPush();
         try
         {
-            var items = ObjC.Send(Board, ObjC.Sel("pasteboardItems"));
+            var items = ObjC.Send(board, ObjC.Sel("pasteboardItems"));
             var n = items == IntPtr.Zero ? 0 : ObjC.SendReturnNInt(items, ObjC.Sel("count"));
             for (nint i = 0; i < n; i++)
             {

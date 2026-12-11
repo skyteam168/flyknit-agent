@@ -58,7 +58,7 @@ public static class AutoStart
         """;
 }
 
-/// <summary>Windows 资源管理器右键菜单在 Mac 上没有（以后做 Finder 快速操作）：设置照存，这里什么也不做。</summary>
+/// <summary>Mac 的访达右键菜单是 Info.plist 里登记的「服务」（Mac/MacServices.cs），不用每次启动写；设置关掉时由 MacServices 那边不处理。</summary>
 public static class ExplorerMenuRegistration
 {
     public static void Apply(bool enabled, string uiLanguage) { }

@@ -43,10 +43,67 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>NSMicrophoneUsageDescription</key><string>FlyknitBuddy 用麦克风做语音输入、语音对话和录音纪要。Microphone is used for voice input, voice chat and meeting minutes.</string>
   <!-- 录音纪要录会议里对方的声音（电脑正在播放的声音，macOS 14.2 起） -->
   <key>NSAudioCaptureUsageDescription</key><string>FlyknitBuddy 录电脑正在播放的声音，用来做录音纪要。System audio is recorded for meeting minutes.</string>
+  <!-- 访达右键菜单（macOS「服务」，见 Mac/MacServices.cs）：NSMessage 要和 MacServices.Messages 一致；
+       文字按系统语言取 *.lproj/ServicesMenu.strings（和 Core 的 ExplorerMenu.Label 同样的三语） -->
+  <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
+  <key>NSServices</key>
+  <array>
+    <dict>
+      <key>NSMenuItem</key><dict><key>default</key><string>发给 FlyknitBuddy 提问</string></dict>
+      <key>NSMessage</key><string>flyknitAsk</string>
+      <key>NSPortName</key><string>FlyknitBuddy</string>
+      <key>NSSendFileTypes</key><array><string>public.data</string></array>
+      <key>NSRequiredContext</key><dict/>
+    </dict>
+    <dict>
+      <key>NSMenuItem</key><dict><key>default</key><string>用 FlyknitBuddy 总结</string></dict>
+      <key>NSMessage</key><string>flyknitSummarize</string>
+      <key>NSPortName</key><string>FlyknitBuddy</string>
+      <key>NSSendFileTypes</key><array><string>public.data</string></array>
+      <key>NSRequiredContext</key><dict/>
+    </dict>
+    <dict>
+      <key>NSMenuItem</key><dict><key>default</key><string>用 FlyknitBuddy 翻译</string></dict>
+      <key>NSMessage</key><string>flyknitTranslate</string>
+      <key>NSPortName</key><string>FlyknitBuddy</string>
+      <key>NSSendFileTypes</key><array><string>public.data</string></array>
+      <key>NSRequiredContext</key><dict/>
+    </dict>
+    <dict>
+      <key>NSMenuItem</key><dict><key>default</key><string>在这里用 FlyknitBuddy 办事</string></dict>
+      <key>NSMessage</key><string>flyknitWorkspace</string>
+      <key>NSPortName</key><string>FlyknitBuddy</string>
+      <key>NSSendFileTypes</key><array><string>public.folder</string></array>
+      <key>NSRequiredContext</key><dict/>
+    </dict>
+  </array>
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
 </dict>
 </plist>
 PLIST
+
+# 访达右键菜单的三语文字（键是 Info.plist 里的默认文字）
+mkdir -p "$app/Contents/Resources/zh-Hans.lproj"
+cat > "$app/Contents/Resources/zh-Hans.lproj/ServicesMenu.strings" <<'STRINGS'
+"发给 FlyknitBuddy 提问" = "发给 FlyknitBuddy 提问";
+"用 FlyknitBuddy 总结" = "用 FlyknitBuddy 总结";
+"用 FlyknitBuddy 翻译" = "用 FlyknitBuddy 翻译";
+"在这里用 FlyknitBuddy 办事" = "在这里用 FlyknitBuddy 办事";
+STRINGS
+mkdir -p "$app/Contents/Resources/vi.lproj"
+cat > "$app/Contents/Resources/vi.lproj/ServicesMenu.strings" <<'STRINGS'
+"发给 FlyknitBuddy 提问" = "Gửi cho FlyknitBuddy để hỏi";
+"用 FlyknitBuddy 总结" = "Tóm tắt bằng FlyknitBuddy";
+"用 FlyknitBuddy 翻译" = "Dịch bằng FlyknitBuddy";
+"在这里用 FlyknitBuddy 办事" = "Làm việc ở đây với FlyknitBuddy";
+STRINGS
+mkdir -p "$app/Contents/Resources/en.lproj"
+cat > "$app/Contents/Resources/en.lproj/ServicesMenu.strings" <<'STRINGS'
+"发给 FlyknitBuddy 提问" = "Ask FlyknitBuddy about it";
+"用 FlyknitBuddy 总结" = "Summarize with FlyknitBuddy";
+"用 FlyknitBuddy 翻译" = "Translate with FlyknitBuddy";
+"在这里用 FlyknitBuddy 办事" = "Work here with FlyknitBuddy";
+STRINGS
 
 codesign --force --deep --sign - "$app"
 echo "packed $app"

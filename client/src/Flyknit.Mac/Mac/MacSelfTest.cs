@@ -240,6 +240,10 @@ internal static class MacSelfTest
         // 麦克风：找设备、查权限不能把程序弄崩；有设备又已经允许时真录半秒（CI 机器一般没有麦克风，也不会弹权限提示）
         await CheckMicrophoneAsync(Check);
 
+        // 访达右键「服务」：Info.plist 里登记了四项、方法名对得上；像访达那样把文件放在一块剪贴板上调登记的方法，收得到。
+        // 调的时候先关掉设置里的右键菜单，免得自检真的开一个「总结」对话
+        await OnMain(() => CheckServices(main, Check));
+
         // Cmd+Q：应该先问；回答「不退出」后程序还在、窗口还在
         var original = main.ConfirmClose;
         var asked = 0;
@@ -260,7 +264,7 @@ internal static class MacSelfTest
 
         if (failures.Count == 0)
         {
-            Log.Info("Mac 自检通过：菜单栏图标、关窗留后台、从菜单栏打开、全局快捷键、编辑菜单、悬浮球、任务面板、划词翻译、本机文件服务、拖入文件、内置终端、PATH、文件放进剪贴板、排版成图、分享长图、麦克风、录电脑声音、Cmd+Q 先问");
+            Log.Info("Mac 自检通过：菜单栏图标、关窗留后台、从菜单栏打开、全局快捷键、编辑菜单、悬浮球、任务面板、划词翻译、本机文件服务、拖入文件、内置终端、PATH、文件放进剪贴板、排版成图、分享长图、麦克风、录电脑声音、访达服务、Cmd+Q 先问");
         }
         else
         {
@@ -308,6 +312,44 @@ internal static class MacSelfTest
         finally
         {
             try { File.Delete(temp); } catch { }
+        }
+    }
+
+    private static void CheckServices(MacMainWindow main, Action<bool, string> check)
+    {
+        var bundle = Flyknit.Client.Mac.Native.ObjC.Send(Flyknit.Client.Mac.Native.ObjC.Class("NSBundle"), Flyknit.Client.Mac.Native.ObjC.Sel("mainBundle"));
+        var info = Flyknit.Client.Mac.Native.ObjC.Send(bundle, Flyknit.Client.Mac.Native.ObjC.Sel("infoDictionary"));
+        var services = Flyknit.Client.Mac.Native.ObjC.Send(info, Flyknit.Client.Mac.Native.ObjC.Sel("objectForKey:"), Flyknit.Client.Mac.Native.ObjC.Str("NSServices"));
+        var count = services == IntPtr.Zero ? 0 : (int)Flyknit.Client.Mac.Native.ObjC.SendReturnNInt(services, Flyknit.Client.Mac.Native.ObjC.Sel("count"));
+        var messages = new List<string>();
+        for (var i = 0; i < count; i++)
+        {
+            var item = Flyknit.Client.Mac.Native.ObjC.SendIndex(services, Flyknit.Client.Mac.Native.ObjC.Sel("objectAtIndex:"), (nuint)i);
+            messages.Add(Flyknit.Client.Mac.Native.ObjC.ToManaged(Flyknit.Client.Mac.Native.ObjC.Send(item, Flyknit.Client.Mac.Native.ObjC.Sel("objectForKey:"), Flyknit.Client.Mac.Native.ObjC.Str("NSMessage"))) ?? "");
+        }
+        Log.Info($"自检：访达服务 {string.Join("、", messages)}");
+        check(messages.Count == MacServices.Messages.Count && messages.All(MacServices.Messages.ContainsKey),
+            $"Info.plist 里的访达服务不对（{string.Join(",", messages)}）");
+
+        var file = Path.Combine(Path.GetTempPath(), $"flyknit-service-{Guid.NewGuid():N}.txt");
+        File.WriteAllText(file, "hello");
+        var board = Flyknit.Client.Mac.Native.ObjC.Send(Flyknit.Client.Mac.Native.ObjC.Class("NSPasteboard"), Flyknit.Client.Mac.Native.ObjC.Sel("pasteboardWithUniqueName"));
+        var original = main.Settings.ExplorerMenu;
+        main.Settings.ExplorerMenu = false;
+        try
+        {
+            check(MacClipboard.SetFiles(board, new[] { file }) == 1, "访达服务：放不上测试文件");
+            MacServices.Invoke("flyknitSummarize", board);
+            var last = MacServices.Last;
+            check(last is { Action: Flyknit.Core.Setup.ShellAction.Summarize } l && l.Paths.Count == 1
+                && Path.GetFileName(l.Paths[0]) == Path.GetFileName(file),
+                $"访达服务：没收到「总结」请求（{last?.Action} {string.Join(",", last?.Paths ?? Array.Empty<string>())}）");
+        }
+        finally
+        {
+            main.Settings.ExplorerMenu = original;
+            Flyknit.Client.Mac.Native.ObjC.Send(board, Flyknit.Client.Mac.Native.ObjC.Sel("releaseGlobally"));
+            File.Delete(file);
         }
     }
 
