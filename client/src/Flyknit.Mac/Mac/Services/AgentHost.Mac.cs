@@ -62,7 +62,7 @@ public sealed partial class AgentHost
         {
             return null;
         }
-        return _desktopDrivers.GetOrAdd(conv.Id, id => new MacDesktopDriver(window => ShowDesktopBanner(id, window)));
+        return _desktopDrivers.GetOrAdd(conv.Id, id => new MacDesktopDriver(window => ShowDesktopBanner(id, window), ShowAiPointer));
     }
 
     /// <summary>
@@ -86,6 +86,27 @@ public sealed partial class AgentHost
         }
     }
 
+    /// <summary>
+    /// AI 鼠标（Mac/MacAiPointer.cs）：在工作线程上被调用，切到主线程摆好光标（最多等 1 秒）。
+    /// 显示出错只记日志，不影响这一步。
+    /// </summary>
+    private void ShowAiPointer(double x, double y, string verb, string label)
+    {
+        try
+        {
+            var text = NativeStrings.T("ai.pointer." + (verb == "type" ? "type" : "click")).Replace("{label}", label.Length > 0 ? label : "…");
+            Flyknit.Client.Mac.MacMain.Run(() =>
+            {
+                Flyknit.Client.Mac.MacAiPointer.MoveTo(x, y, text);
+                return true;
+            }).Wait(TimeSpan.FromSeconds(1));
+        }
+        catch (Exception ex)
+        {
+            Log.Error("电脑操作：AI 鼠标显示失败", ex);
+        }
+    }
+
     private void HookDesktopOnce()
     {
         if (_desktopHooked)
@@ -101,6 +122,11 @@ public sealed partial class AgentHost
             _ = Flyknit.Client.Mac.MacMain.Run(() =>
             {
                 Flyknit.Client.Mac.MacDesktopBanner.HideFor(info.ConversationId);
+                // 别的对话还在操作电脑时光标留着（它几秒没动作自己会淡掉）
+                if (_desktopDrivers.IsEmpty)
+                {
+                    Flyknit.Client.Mac.MacAiPointer.HideNow();
+                }
                 return true;
             });
         };

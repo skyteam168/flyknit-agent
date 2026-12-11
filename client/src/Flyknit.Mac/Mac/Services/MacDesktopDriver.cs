@@ -32,14 +32,18 @@ public sealed class MacDesktopDriver : IDesktopDriver
     internal const long InjectedMarker = 0x464C594B; // 'FLYK'
 
     private readonly Action<DesktopWindow> _onAction;
+    private readonly Action<double, double, string, string>? _onPoint;
     private readonly object _gate = new();
     private readonly Dictionary<int, IntPtr> _map = new();
     private readonly List<IntPtr> _owned = new();
     private IntPtr _windowElement;
 
-    public MacDesktopDriver(Action<DesktopWindow> onAction)
+    /// <param name="onAction">AI 要操作某个窗口了（显示顶部提示条）。</param>
+    /// <param name="onPoint">AI 鼠标：动手前滑到控件上（全局坐标 x、y，click / type，控件名）。</param>
+    public MacDesktopDriver(Action<DesktopWindow> onAction, Action<double, double, string, string>? onPoint = null)
     {
         _onAction = onAction;
+        _onPoint = onPoint;
     }
 
     public DesktopSnapshot? Last { get; private set; }
@@ -264,6 +268,7 @@ public sealed class MacDesktopDriver : IDesktopDriver
                 return DesktopActionResult.Fail($"「{info.Name}」现在不可用（灰的），请先完成前面的步骤", last);
             }
             _onAction(last.Window);
+            PointAt(el, verb, info.Name);
             string? error;
             try
             {
@@ -670,7 +675,31 @@ public sealed class MacDesktopDriver : IDesktopDriver
 
     private static bool IsSecure(IntPtr el) => Str(el, "AXSubrole") == "AXSecureTextField";
 
-    private static CGPoint? Center(IntPtr el)
+    /// <summary>AI 鼠标滑到控件上，等它到位（约 0.35 秒）再动手。只是显示，出错不影响操作。</summary>
+    private void PointAt(IntPtr el, string verb, string name)
+    {
+        if (_onPoint is null || Bounds(el) is not { } r)
+        {
+            return;
+        }
+        try
+        {
+            // 按钮点中间；输入框指在左边一点（像人去点输入框那样）
+            var x = verb == "type" ? r.Position.X + Math.Min(r.Size.Width / 2, 24) : r.Position.X + r.Size.Width / 2;
+            _onPoint(x, r.Position.Y + r.Size.Height / 2, verb, name);
+            Thread.Sleep(380);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Log.Warn("电脑操作：AI 鼠标显示失败", ex);
+        }
+    }
+
+    private static CGPoint? Center(IntPtr el) =>
+        Bounds(el) is { } r ? new CGPoint { X = r.Position.X + r.Size.Width / 2, Y = r.Position.Y + r.Size.Height / 2 } : null;
+
+    /// <summary>控件在屏幕上的位置和大小（全局坐标，左上角原点）。</summary>
+    private static (CGPoint Position, CGSize Size)? Bounds(IntPtr el)
     {
         var position = CopyAttr(el, "AXPosition");
         var size = CopyAttr(el, "AXSize");
@@ -686,7 +715,7 @@ public sealed class MacDesktopDriver : IDesktopDriver
             {
                 return null;
             }
-            return new CGPoint { X = p.X + s.Width / 2, Y = p.Y + s.Height / 2 };
+            return (p, s);
         }
         finally
         {

@@ -44,6 +44,7 @@ internal static class ObjC
     [DllImport(Lib, EntryPoint = "objc_msgSend")] public static extern IntPtr SendRect(IntPtr receiver, IntPtr selector, NSRect a);
     [DllImport(Lib, EntryPoint = "objc_msgSend")] public static extern IntPtr SendRect(IntPtr receiver, IntPtr selector, NSRect a, [MarshalAs(UnmanagedType.I1)] bool b, [MarshalAs(UnmanagedType.I1)] bool c);
     [DllImport(Lib, EntryPoint = "objc_msgSend")] public static extern IntPtr SendRect(IntPtr receiver, IntPtr selector, NSRect a, nuint b, nuint c, [MarshalAs(UnmanagedType.I1)] bool d);
+    [DllImport(Lib, EntryPoint = "objc_msgSend")] public static extern IntPtr SendRectBool(IntPtr receiver, IntPtr selector, NSRect a, [MarshalAs(UnmanagedType.I1)] bool b);
     [DllImport(Lib, EntryPoint = "objc_msgSend")] public static extern IntPtr SendPoint(IntPtr receiver, IntPtr selector, NSPoint a);
     [DllImport(Lib, EntryPoint = "objc_msgSend")] public static extern IntPtr SendColor(IntPtr receiver, IntPtr selector, double r, double g, double b, double a);
     [DllImport(Lib, EntryPoint = "objc_msgSend")] public static extern IntPtr SendRect(IntPtr receiver, IntPtr selector, NSRect a, nuint b, IntPtr c, IntPtr d);

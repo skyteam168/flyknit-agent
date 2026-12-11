@@ -247,6 +247,22 @@ internal static class MacSelfTest
         await OnMain(() => CheckDesktopBanner(Check));
         await CheckDesktopAsync(Check);
 
+        // AI 鼠标：滑到指定位置（全局坐标、左上角原点）后光标尖正好在那儿；收起后不见
+        await OnMain(() =>
+        {
+            MacAiPointer.MoveTo(400, 300, "AI 正在点「保存」");
+            Check(MacAiPointer.IsVisible, "AI 鼠标没显示");
+        });
+        await Task.Delay(TimeSpan.FromSeconds(0.8));
+        await OnMain(() =>
+        {
+            var (x, y) = MacAiPointer.Tip;
+            Log.Info($"自检：AI 鼠标停在 {x:0},{y:0}");
+            Check(Math.Abs(x - 400) < 2 && Math.Abs(y - 300) < 2, $"AI 鼠标位置不对：{x:0},{y:0}（应为 400,300）");
+            MacAiPointer.HideNow();
+            Check(!MacAiPointer.IsVisible, "AI 鼠标没收起");
+        });
+
         // 访达右键「服务」：Info.plist 里登记了四项、方法名对得上；像访达那样把文件放在一块剪贴板上调登记的方法，收得到。
         // 调的时候先关掉设置里的右键菜单，免得自检真的开一个「总结」对话
         await OnMain(() => CheckServices(main, Check));
@@ -271,7 +287,7 @@ internal static class MacSelfTest
 
         if (failures.Count == 0)
         {
-            Log.Info("Mac 自检通过：菜单栏图标、关窗留后台、从菜单栏打开、全局快捷键、编辑菜单、悬浮球、任务面板、划词翻译、本机文件服务、拖入文件、内置终端、PATH、文件放进剪贴板、排版成图、分享长图、麦克风、录电脑声音、访达服务、AI 浏览器、电脑操作提示条、Cmd+Q 先问");
+            Log.Info("Mac 自检通过：菜单栏图标、关窗留后台、从菜单栏打开、全局快捷键、编辑菜单、悬浮球、任务面板、划词翻译、本机文件服务、拖入文件、内置终端、PATH、文件放进剪贴板、排版成图、分享长图、麦克风、录电脑声音、访达服务、AI 浏览器、电脑操作提示条、AI 鼠标、Cmd+Q 先问");
         }
         else
         {
