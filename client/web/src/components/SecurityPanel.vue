@@ -5,7 +5,7 @@ import BrandLoader from './BrandLoader.vue'
 import { ChevronRight, Download, FolderOpen, Globe, Lock, Trash2, TriangleAlert } from '@lucide/vue'
 import { bridge } from '../bridge'
 import { errorText, fail, toast } from '../store'
-import { auditType } from '../audit'
+import { auditDetail, auditType } from '../audit'
 import type { NetworkAllowlist, SecurityEvent, SecurityItem } from '../types'
 import ConfirmDialog from './ConfirmDialog.vue'
 
@@ -105,7 +105,8 @@ async function apply(key: string, value: boolean | number) {
   const r = await bridge.setSecurityItem(key, value).catch((e) => (fail(e), null))
   if (!r) return
   if (r.items) items.value = r.items
-  if (!r.ok) toast(r.message)
+  // 宿主给的原因是中文，按界面语言显示统一说法
+  if (!r.ok) toast(t('ui.security.setRejected'))
   else events.value = await bridge.securityEvents('', 3).catch(() => events.value)
 }
 
@@ -224,7 +225,7 @@ onMounted(load)
       <div v-for="e in events.slice(0, 3)" :key="e.id" class="event">
         <span class="what">
           <span class="type">[{{ t(`ui.audit.types.${auditType(e)}`) }}]</span>
-          {{ e.detail }}
+          {{ auditDetail(e, t) }}
         </span>
         <time>{{ new Date(e.createdAt).toLocaleString() }}</time>
       </div>

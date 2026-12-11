@@ -40,6 +40,9 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 // 安全中心：锁住的那几项照着真实默认值来，开发预览里才看得出区别
 const mockSecurity = [
+  { key: 'developer_tools', value: false, locked: true, kind: 'bool', title: "开发者工具（写程序用）", risk: "打开后，办事模式下 AI 多了按内容搜代码（grep）、一次改多处（multi_edit）和 git 工具（查看状态 / 改动 / 历史、提交），这类任务走「编程任务」场景（后台没单独配模型时用「任务」的模型），输入框可以用 /init 生成项目说明 FLYKNIT.md。提交照样按权限和命令规则确认；推送、强制推送、删分支、丢弃修改等 git 操作按高危逐次确认。只给写程序的同事打开。默认关闭。", min: null, max: null },
+  { key: 'computer_use', value: false, locked: true, kind: 'bool', title: "电脑操作（AI 操作 Windows 程序）", risk: "打开后，办事模式下 AI 能读取并操作 IT 允许的 Windows 程序窗口（ERP、WMS 等没有接口的老客户端）：按控件点击、填写、按键、滚动，读的是系统的无障碍信息，不截图。只能操作「允许的程序」名单里的程序（名单为空 = 一个都不能操作）；命令行、系统管理工具、资源管理器、浏览器、远程桌面和 FlyknitBuddy 自己永远不能操作。密码框不代填，会提交、保存、删除的操作先问员工，「仅可查看」权限下不能填写和提交；AI 操作时屏幕顶部有提示条，员工随时可以点「停止」。默认关闭。", min: null, max: null },
+  { key: 'ask_user', value: true, locked: false, kind: 'bool', title: "AI 用选项向员工提问", risk: "关闭后 AI 缺信息时只能在回答里用文字提问，员工要自己打字回复，任务也要等下一条消息才能继续。", min: null, max: null },
   { key: 'sandbox', value: true, locked: true, kind: 'bool', title: '工作区隔离', risk: '关闭后 AI 可以在工作区之外读写文件。危险命令仍会拦截，但范围限制没有了。', min: null, max: null },
   { key: 'network_allowlist', value: true, locked: true, kind: 'bool', title: '网络访问白名单', risk: '关闭后 AI 可以访问任意网址。', min: null, max: null },
   { key: 'trusted_folders', value: true, locked: true, kind: 'bool', title: 'AI 专用文件夹（少弹确认）', risk: '开启后员工可以把一个文件夹标成 AI 专用，里面的普通操作不再逐个确认。', min: null, max: null },
@@ -336,7 +339,7 @@ export function createMockHost(): HostTransport {
   let maximized = false
   const ago = (min: number) => new Date(Date.now() - min * 60000).toISOString()
   const securityEvents = [
-    { id: 9, conversationId: '', title: '', scene: '', tool: 'security_settings', detail: '「操作完成通知」：开启 → 关闭', decision: 'changed', reason: '', createdAt: ago(1) },
+    { id: 9, conversationId: '', title: '', scene: '', tool: 'security_settings', detail: '「任务完成通知」：开启 → 关闭', decision: 'changed', reason: '', createdAt: ago(1) },
     { id: 8, conversationId: '', title: '下载供应商报价', scene: 'agent', tool: 'run_shell', detail: 'Invoke-WebRequest https://pastebin.com/raw/abc -OutFile D:\\a.ps1', decision: 'blocked', reason: '要访问的 pastebin.com 不在网络白名单内，已阻止', createdAt: ago(2) },
     { id: 6, conversationId: '', title: '整理 D 盘的日报文件', scene: 'agent', tool: 'run_shell', detail: 'Get-ChildItem D:\\日报\\*.xlsx | ForEach-Object { … Move-Item … }', decision: 'approved', reason: '', createdAt: ago(3) },
     { id: 5, conversationId: '', title: '清理临时文件', scene: 'agent', tool: 'run_shell', detail: 'Remove-Item -Recurse -Force C:\\Windows\\Temp', decision: 'blocked', reason: '命中安全规则（Remove-Item -Recurse -Force），此类命令可能损害系统，已阻止', createdAt: ago(26) },
