@@ -35,6 +35,53 @@ internal static class ObjC
     [DllImport(Lib, EntryPoint = "objc_msgSend")] public static extern nint SendReturnNInt(IntPtr receiver, IntPtr selector);
     [DllImport(Lib, EntryPoint = "objc_msgSend")] public static extern IntPtr SendIndex(IntPtr receiver, IntPtr selector, nuint index);
 
+    [DllImport(Lib, EntryPoint = "objc_msgSend")] public static extern IntPtr SendFloat(IntPtr receiver, IntPtr selector, float a);
+    [DllImport(Lib, EntryPoint = "objc_msgSend")] public static extern IntPtr SendRect(IntPtr receiver, IntPtr selector, NSRect a);
+    [DllImport(Lib, EntryPoint = "objc_msgSend")] public static extern IntPtr SendRect(IntPtr receiver, IntPtr selector, NSRect a, [MarshalAs(UnmanagedType.I1)] bool b, [MarshalAs(UnmanagedType.I1)] bool c);
+    [DllImport(Lib, EntryPoint = "objc_msgSend")] public static extern IntPtr SendRect(IntPtr receiver, IntPtr selector, NSRect a, nuint b, nuint c, [MarshalAs(UnmanagedType.I1)] bool d);
+    [DllImport(Lib, EntryPoint = "objc_msgSend")] public static extern IntPtr SendPoint(IntPtr receiver, IntPtr selector, NSPoint a);
+    [DllImport(Lib, EntryPoint = "objc_msgSend")] public static extern IntPtr SendColor(IntPtr receiver, IntPtr selector, double r, double g, double b, double a);
+    [DllImport(Lib, EntryPoint = "objc_msgSend")] public static extern NSPoint SendReturnPoint(IntPtr receiver, IntPtr selector);
+    [DllImport(Lib, EntryPoint = "objc_msgSend")] public static extern NSRect SendReturnRectArm(IntPtr receiver, IntPtr selector);
+    [DllImport(Lib, EntryPoint = "objc_msgSend_stret")] private static extern void SendReturnRectStret(out NSRect result, IntPtr receiver, IntPtr selector);
+
+    /// <summary>返回 NSRect 的消息：Intel 上大结构体要走 objc_msgSend_stret，Apple 芯片上走普通的。</summary>
+    public static NSRect SendReturnRect(IntPtr receiver, IntPtr selector)
+    {
+        if (RuntimeInformation.ProcessArchitecture == Architecture.X64)
+        {
+            SendReturnRectStret(out var rect, receiver, selector);
+            return rect;
+        }
+        return SendReturnRectArm(receiver, selector);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct NSPoint
+    {
+        public double X;
+        public double Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct NSRect
+    {
+        public double X;
+        public double Y;
+        public double Width;
+        public double Height;
+
+        public NSRect(double x, double y, double width, double height)
+        {
+            X = x;
+            Y = y;
+            Width = width;
+            Height = height;
+        }
+
+        public bool Contains(double x, double y) => x >= X && x <= X + Width && y >= Y && y <= Y + Height;
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     public struct NSSize
     {
@@ -64,6 +111,14 @@ internal static class ObjC
 
     public static string? ToManaged(IntPtr nsString) =>
         nsString == IntPtr.Zero ? null : Marshal.PtrToStringUTF8(Send(nsString, Sel("UTF8String")));
+
+    /// <summary>sRGB 颜色 → CGColor（给 CALayer 用）。</summary>
+    public static IntPtr CgColor(byte r, byte g, byte b, double alpha = 1) =>
+        Send(SendColor(Class("NSColor"), Sel("colorWithSRGBRed:green:blue:alpha:"), r / 255.0, g / 255.0, b / 255.0, alpha), Sel("CGColor"));
+
+    public static IntPtr Number(double value) => SendDouble(Class("NSNumber"), Sel("numberWithDouble:"), value);
+
+    public static IntPtr New(string cls) => Send(Send(Class(cls), Sel("alloc")), Sel("init"));
 
     public static IntPtr App => Send(Class("NSApplication"), Sel("sharedApplication"));
 }

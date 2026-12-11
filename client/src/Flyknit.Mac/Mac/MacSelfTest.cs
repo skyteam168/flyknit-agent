@@ -60,6 +60,39 @@ internal static class MacSelfTest
             Check(MacMenus.HasAction("terminate:"), "菜单栏没有「退出」");
         });
 
+        // 悬浮球：建成、显示、在屏幕上；收起主窗口后点它，主窗口回来；拖文件上去不出错；右键菜单有内容
+        await OnMain(() =>
+        {
+            var ball = main.Ball;
+            Check(ball is not null, "悬浮球没建成");
+            if (ball is null)
+            {
+                return;
+            }
+            Check(ball.IsVisible, "悬浮球没显示");
+            var f = ball.Frame;
+            Check(f.Width > 0 && f.X > -10000 && f.Y > -10000, $"悬浮球位置不对（{f.X},{f.Y},{f.Width}x{f.Height}）");
+            Check(ball.MenuCount >= 4, $"悬浮球右键菜单项太少（{ball.MenuCount}）");
+            ball.SetState(1, 1, Array.Empty<RunSnapshot>()); // 转圈 + 琥珀色小点，不应出错
+            ball.SetState(0, 0, Array.Empty<RunSnapshot>());
+            main.Keeper.Hide();
+        });
+        await Task.Delay(TimeSpan.FromSeconds(1));
+        await OnMain(() =>
+        {
+            Check(!main.Keeper.IsVisible, "收起主窗口失败");
+            main.Ball?.Click();
+        });
+        await Task.Delay(TimeSpan.FromSeconds(1.5));
+        await OnMain(() =>
+        {
+            Check(main.Keeper.IsVisible, "点悬浮球后主窗口没出来");
+            var file = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "flyknit-selftest-drop.txt");
+            System.IO.File.WriteAllText(file, "selftest");
+            main.Ball?.Drop(new[] { file });
+            Check(main.Keeper.IsVisible, "拖文件到悬浮球后主窗口不在");
+        });
+
         // Cmd+Q：应该先问；回答「不退出」后程序还在、窗口还在
         var original = main.ConfirmClose;
         var asked = 0;
@@ -80,7 +113,7 @@ internal static class MacSelfTest
 
         if (failures.Count == 0)
         {
-            Log.Info("Mac 自检通过：菜单栏图标、关窗留后台、从菜单栏打开、全局快捷键、编辑菜单、Cmd+Q 先问");
+            Log.Info("Mac 自检通过：菜单栏图标、关窗留后台、从菜单栏打开、全局快捷键、编辑菜单、悬浮球、Cmd+Q 先问");
         }
         else
         {

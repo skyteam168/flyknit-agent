@@ -13,7 +13,7 @@ namespace Flyknit.Client.Mac;
 
 /// <summary>
 /// Mac 版主窗口：Photino（系统自带的 WKWebView）装同一套 wwwroot 界面，同一个 WebBridge、同一个 AgentHost。
-/// 和 Windows 版的差别都在这一层：窗口用系统标题栏（红绿灯），没有悬浮球；
+/// 和 Windows 版的差别都在这一层：窗口用系统标题栏（红绿灯），悬浮球是原生面板（MacFloatingBall）；
 /// 托盘换成菜单栏图标，关窗只是藏起来（任务、定时任务、手机派来的活照常跑），从菜单栏「退出」才真的退出。
 /// </summary>
 public sealed class MacMainWindow : IWindowActions
@@ -28,6 +28,9 @@ public sealed class MacMainWindow : IWindowActions
     private bool _finalQuitStarted;
     private readonly MacWindowKeeper _keeper = new();
     private MacStatusItem? _status;
+    private MacFloatingBall? _ball;
+    private int _activeRuns;
+    private int _pendingConfirms;
     /// <summary>从菜单栏「退出」、服务端要求退出、重新登录时为 true：这时关窗才真的关。</summary>
     private bool _quitting;
     private bool _toldBackground;
@@ -59,6 +62,8 @@ public sealed class MacMainWindow : IWindowActions
     internal MacWindowKeeper Keeper => _keeper;
 
     internal MacStatusItem? StatusItem => _status;
+
+    internal MacFloatingBall? Ball => _ball;
 
     public MacMainWindow(AgentHost host, AppSettings settings)
     {
@@ -103,7 +108,19 @@ public sealed class MacMainWindow : IWindowActions
         _window.RegisterWindowClosingHandler((_, _) => !_closeHooked && OnClosing());
         _window.RegisterWindowCreatedHandler((_, _) => OnCreated());
         Bridge = new WebBridge(_web, Dispatcher, host, settings, this);
-        Bridge.PendingConfirmsChanged += count => Dispatcher.BeginInvoke(() => _status?.SetBadge(count));
+        Bridge.PendingConfirmsChanged += count => Dispatcher.BeginInvoke(() =>
+        {
+            _status?.SetBadge(count);
+            _pendingConfirms = count;
+            UpdateBall();
+        });
+        host.ActiveRunsChanged += count => Dispatcher.BeginInvoke(() =>
+        {
+            _activeRuns = count;
+            UpdateBall();
+        });
+        // 任务换了一步、计划有进展、暂停 / 继续：悬浮球的进度跟着变
+        host.RunStatusChanged += () => Dispatcher.BeginInvoke(UpdateBall);
     }
 
     /// <summary>加载界面并进入消息循环；真的退出后返回。必须在主线程上调。silent：开机自启，只放菜单栏图标。</summary>
@@ -191,6 +208,7 @@ public sealed class MacMainWindow : IWindowActions
                 _keeper.Show();
             }
         });
+        CreateBall(icon);
         // 菜单栏补「编辑」（⌘C / ⌘V 在输入框里才好用）和「退出」
         MacMenus.Ensure();
         // Cmd+Q、程序坞「退出」走我们的退出（还有任务在跑先问）；注销关机不拦
@@ -249,19 +267,89 @@ public sealed class MacMainWindow : IWindowActions
         return true;
     }
 
+    // —— 悬浮球 ——
+
+    private void CreateBall(string icon)
+    {
+        _ball = MacFloatingBall.TryCreate(_settings, icon);
+        if (_ball is null)
+        {
+            return;
+        }
+        _ball.Clicked += ToggleNow;
+        _ball.FilesDropped += OnFilesDropped;
+        _ball.MenuItems = BallMenu;
+        if (_settings.ShowBall)
+        {
+            _ball.Show();
+        }
+    }
+
+    private void UpdateBall() =>
+        _ball?.SetState(_activeRuns, _pendingConfirms, _host.RunSnapshots());
+
+    /// <summary>文件拖到悬浮球上：打开主窗口，加进输入框的附件（和 Windows 一样只收文件，不收文件夹）。</summary>
+    private void OnFilesDropped(string[] files)
+    {
+        ShowNow();
+        var attachments = files.Where(File.Exists).Select(AttachmentDto.FromPath).ToList();
+        if (attachments.Count > 0)
+        {
+            Bridge.Post(new { type = "files.added", attachments });
+        }
+    }
+
+    private IReadOnlyList<MacFloatingBall.MenuEntry?> BallMenu() => new MacFloatingBall.MenuEntry?[]
+    {
+        new(NativeStrings.T("ball.menu.open"), ShowNow),
+        new(NativeStrings.T("tray.newChat"), NewChat),
+        null,
+        // 只是这次隐藏：设置不变，下次启动照常显示
+        new(NativeStrings.T("ball.menu.hide"), () =>
+        {
+            _ball?.Hide();
+            _status?.SetMenu(Menu());
+        }),
+        new(NativeStrings.T("ball.menu.disable"), () => SetBallEnabled(false)),
+        null,
+        new(NativeStrings.T("tray.exitApp"), Quit),
+    };
+
+    /// <summary>菜单栏「显示悬浮球」、悬浮球「停用」：记进设置，下次启动也照这个来。</summary>
+    private void SetBallEnabled(bool on)
+    {
+        _settings.ShowBall = on;
+        _settings.Save();
+        if (on)
+        {
+            _ball?.Show();
+        }
+        else
+        {
+            _ball?.Hide();
+            BackgroundNotice?.Invoke(NativeStrings.T("ball.disabled.mac"));
+        }
+        _status?.SetMenu(Menu());
+    }
+
+    private void NewChat()
+    {
+        ShowNow();
+        Bridge.Post(new { type = "app.focusInput" });
+    }
+
     private IReadOnlyList<MacStatusItem.Item?> Menu() => new MacStatusItem.Item?[]
     {
         new(NativeStrings.T("tray.open"), ShowNow),
-        new(NativeStrings.T("tray.newChat"), () =>
-        {
-            ShowNow();
-            Bridge.Post(new { type = "app.focusInput" });
-        }),
+        new(NativeStrings.T("tray.newChat"), NewChat),
         new(NativeStrings.T("tray.settings"), () =>
         {
             ShowNow();
             Bridge.Post(new { type = "app.openSettings" });
         }),
+        null,
+        new(NativeStrings.T("tray.ball"), () => SetBallEnabled(!(_settings.ShowBall && _ball?.IsVisible == true)),
+            _settings.ShowBall && _ball?.IsVisible == true),
         null,
         new(NativeStrings.T("tray.exitApp"), Quit),
     };
@@ -303,7 +391,11 @@ public sealed class MacMainWindow : IWindowActions
     public void LanguageChanged(string language)
     {
         NativeStrings.Language = language;
-        Dispatcher.BeginInvoke(() => _status?.SetMenu(Menu()));
+        Dispatcher.BeginInvoke(() =>
+        {
+            _status?.SetMenu(Menu());
+            UpdateBall();
+        });
     }
 
     public IReadOnlyList<string> PickFiles(string? filter = null) =>

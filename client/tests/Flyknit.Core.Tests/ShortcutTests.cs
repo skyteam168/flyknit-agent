@@ -1,3 +1,4 @@
+using System;
 using Flyknit.Core.Settings;
 using Xunit;
 
@@ -60,7 +61,8 @@ public class ShortcutTests
         var resolved = Shortcuts.Resolve(new Dictionary<string, string> { ["conversation.new"] = "ctrl+shift+n" });
 
         Assert.Equal("Ctrl+Shift+N", resolved["conversation.new"]);   // 改过的用新的
-        Assert.Equal("Ctrl+B", resolved["sidebar.toggle"]);           // 没改过的跟默认
+        // 没改过的跟默认（Mac 上默认用 Command）
+        Assert.Equal(OperatingSystem.IsMacOS() ? "Meta+B" : "Ctrl+B", resolved["sidebar.toggle"]);
     }
 
     [Fact]
@@ -106,10 +108,11 @@ public class ShortcutTests
     {
         var resolved = Shortcuts.Resolve(null);
 
-        // Ctrl+B 已经是「切换左侧栏」
-        Assert.Equal("sidebar.toggle", Shortcuts.Conflict("chat.search", "ctrl+b", resolved));
+        // Ctrl+B（Mac 上 Command+B）已经是「切换左侧栏」
+        var sidebar = OperatingSystem.IsMacOS() ? "Meta+B" : "Ctrl+B";
+        Assert.Equal("sidebar.toggle", Shortcuts.Conflict("chat.search", sidebar.ToLowerInvariant(), resolved));
         // 自己原来的键不算冲突
-        Assert.Null(Shortcuts.Conflict("sidebar.toggle", "Ctrl+B", resolved));
+        Assert.Null(Shortcuts.Conflict("sidebar.toggle", sidebar, resolved));
         // 没人用的键没问题
         Assert.Null(Shortcuts.Conflict("chat.search", "Ctrl+Shift+K", resolved));
     }

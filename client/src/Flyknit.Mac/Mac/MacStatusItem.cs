@@ -14,7 +14,8 @@ namespace Flyknit.Client.Mac;
 /// </summary>
 public sealed unsafe class MacStatusItem
 {
-    public sealed record Item(string Title, Action OnClick);
+    /// <summary>Checked 不为 null 时菜单项前面带勾（开关类）。</summary>
+    public sealed record Item(string Title, Action OnClick, bool? Checked = null);
 
     private static MacStatusItem? _current;
     private static IntPtr _targetClass;
@@ -95,6 +96,10 @@ public sealed unsafe class MacStatusItem
                     ObjC.Sel("initWithTitle:action:keyEquivalent:"), ObjC.Str(item.Title), ObjC.Sel("flyknitMenu:"), ObjC.Str(""));
                 ObjC.Send(menuItem, ObjC.Sel("setTarget:"), _target);
                 ObjC.SendNInt(menuItem, ObjC.Sel("setTag:"), _actions.Count);
+                if (item.Checked is { } on)
+                {
+                    ObjC.SendNInt(menuItem, ObjC.Sel("setState:"), on ? 1 : 0);
+                }
                 _actions.Add(item.OnClick);
                 ObjC.Send(menu, ObjC.Sel("addItem:"), menuItem);
                 ObjC.Send(menuItem, ObjC.Sel("release"));
