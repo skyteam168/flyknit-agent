@@ -7,10 +7,10 @@ Mac 端在 `claude/macos-client` 分支上单独开发。Windows 端（`main`）
 | 部分 | Mac 上 |
 | --- | --- |
 | 服务端、管理后台、手机端 | 不用改（下发的命令策略里加了 Mac 的禁止规则，见下） |
-| 聊天界面 `client/web` | 不用改，由 Mac 外壳承载 |
+| 聊天界面 `client/web` | 同一份，由 Mac 外壳承载；只加了 `macHost.ts`（Mac 的宿主通道） |
 | Core `Flyknit.Core` | 大部分直接用；和系统相关的部分按下表换成 Mac 的实现 |
 | 命令行 `flyknit`（`Flyknit.Cli`） | **第 1 步已能在 Mac 上编译和运行** |
-| Windows 外壳 `Flyknit.Client`（WPF） | 要另做一个 Mac 外壳（第 2 步） |
+| Windows 外壳 `Flyknit.Client`（WPF） | Mac 外壳 `Flyknit.Mac`（Photino），第 2 步做了第一版 |
 | 安装、升级、运维代理 | 换成 Mac 的方式（pkg 安装包、签名公证、MDM 下发） |
 
 ## 第 1 步：Core 和命令行能在 Mac 上用（已完成）
@@ -30,17 +30,45 @@ Mac 端在 `claude/macos-client` 分支上单独开发。Windows 端（`main`）
 
 验证：CI 的 `client-macos` 任务在 `macos-latest` 上跑 Core 全部单测（真的用 zsh 执行命令、真的读写钥匙串、真的移到废纸篓），并发布 Apple 芯片和 Intel 两份命令行、跑一次 `flyknit --version`。
 
+## 第 2 步：Mac 外壳（第一版，在 CI 上编译、打包、启动过；还没在真人用的 Mac 上点过）
+
+`client/src/Flyknit.Mac`，Photino.NET（Apache-2.0，用系统自带的 WKWebView，不带浏览器内核）。
+
+**怎么和 Windows 共用代码**
+- `Flyknit.Client` 的 `Bridge/` 和 `Services/` 直接编进 Mac 工程（csproj 里链接源文件），`AgentHost`、`WebBridge` 是同一份。
+- 只有 Windows 能用的文件在 csproj 的 `WindowsOnly` 里排除，Mac 版在 `Flyknit.Mac/Mac/` 下有同名替身：通知（`osascript` 横幅）、提示音（`afplay`）、锁屏运行（`caffeinate -w`）、开机自启（`~/Library/LaunchAgents`）、废纸篓删除、录音 / 唤醒词 / 生图渲染（先报用不了）。
+- `WebBridge` 用到的 `CoreWebView2`、`Dispatcher` 在 Mac 上是 `Mac/Compat` 里的同名兼容类，桥接代码不改。
+- 共用文件里的改动都是 `#if MACOS`（Windows 编译结果不变），只有 `AppSettings` 的数据目录改成走 Core 的 `AppPaths`，Windows 上还是原来的目录。
+
+**界面怎么加载、和宿主怎么通信**
+- 界面文件走 `app://localhost/…`，只从程序自带的 `wwwroot` 里给，路径跳不出去（Core `HostChannel.StaticFile`，有单测）。
+- 网页里 `macHost.ts` 把 Photino 的 `window.external.sendMessage / receiveMessage` 包成 `chrome.webview` 的样子，`bridge.ts`、`login/host.ts` 不用改。
+- **通道口令**：WKWebView 里预览 HTML 用的 `allow-scripts` 沙箱 iframe 也能往宿主发消息，宿主分不出来源。所以每次启动生成随机口令，只放在主界面地址的 `fk` 参数里（页面读到就从地址栏抹掉），每条消息都要带，对不上宿主直接丢（Core `HostChannel.Open`，有单测）。Windows 照旧按消息来源地址判断。
+
+**登录**：同一个 `login.html`。Windows 的「授权登录」靠 Windows 替员工担保账号，Mac 没有这个担保，所以 Mac 上只走「服务器地址 + 注册密钥」，开通文件里的服务器地址会预先填好。
+
+**第一版里 Mac 上没有 / 用不了的**（界面上按已有逻辑显示为不可用，或者点了没效果）
+- 悬浮球、菜单栏图标、全局快捷键、划词翻译、截图提问。关掉主窗口就是退出（还有任务在跑会先问）。
+- AI 浏览器（`browser_*`）、电脑操作（`desktop_*`）、`open_app`：不注册这些工具，和 IT 没开开关时一样。`open_app` 要等 `.app` / `.command` 的启动规则分好级再开。
+- 演示录制、语音输入、语音对话、录音纪要（还没接 CoreAudio）。
+- 资料库缩略图、把文件复制到剪贴板、分享长图截屏、HTML 渲染成图片。
+- 拖文件进窗口：WKWebView 拿不到文件在磁盘上的路径，宿主收到的是没有附件的请求；请用「添加附件」按钮选文件。
+- 资料库文件、视频预览、通知图片（`files.` / `media.` / `notices.flyknit.local` 这几个宿主地址）在 WKWebView 里还打不开，要换成自定义协议。
+- 系统通知只有横幅，没有「允许 / 拒绝」按钮，点通知也不会回到任务；确认要回窗口里点。
+
+**打包**：CI 的 `client-macos` 任务构建聊天界面，发布 Apple 芯片和 Intel 两份，用 `pack-app.sh` 装成 `FlyknitBuddy.app`（临时签名），启动 20 秒确认没崩、日志没有错误，然后上传 zip。临时签名的程序从网上下载后会被 Gatekeeper 拦，要在访达里右键「打开」；正式发给员工必须用 Developer ID 签名并公证。
+
 ## 还没做的
 
-**第 2 步：Mac 外壳**
-- 窗口、悬浮球、菜单栏图标、通知、全局快捷键。
-- 用 WKWebView 承载现有聊天界面，复用 `bridge.ts` ↔ `WebBridge` 的协议和 `AgentHost` 的业务逻辑。
-- 方案待定：Photino（轻、直接用 WKWebView），或 Avalonia 加 WebView。
+**第 2 步剩下的**
+- 在真 Mac 上逐项点一遍（第一版只在 CI 里启动过，没人点过界面）。
+- 菜单栏图标、关窗后留在后台、全局快捷键、通知按钮（UNUserNotificationCenter，要签名后才能用）。
+- 资料库 / 媒体 / 通知图片换成自定义协议，拖入文件。
 
 **第 3 步：其他能力**
 - 内置终端：Windows 的 ConPTY 换成 forkpty。
-- 会议录音、划词。
-- 电脑操作：Mac 辅助功能接口，或 Cua Driver。
+- 会议录音、语音（CoreAudio）、划词。
+- AI 浏览器（WKWebView 窗口）、电脑操作（Mac 辅助功能接口，或 Cua Driver）。
 - 资源管理器右键菜单：换成访达服务。
 
 **分发**
@@ -49,4 +77,3 @@ Mac 端在 `claude/macos-client` 分支上单独开发。Windows 端（`main`）
 
 **已知限制**
 - 从访达打开的程序 PATH 很短。外壳要在启动 MCP 连接器（npx、uvx）时补上 `/opt/homebrew/bin`、`/usr/local/bin`。命令行从终端启动，没有这个问题。
-- 电脑操作、划词、会议录音这几项第 1 步没做，Mac 上用不了。

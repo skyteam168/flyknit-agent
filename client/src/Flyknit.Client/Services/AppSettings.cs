@@ -8,8 +8,8 @@ namespace Flyknit.Client.Services;
 /// <summary>本地目录约定，见 docs/architecture.md。</summary>
 public static class AppPaths
 {
-    public static string Root { get; } =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Flyknit");
+    // Windows：%APPDATA%\Flyknit（和以前一样）；Mac：~/Library/Application Support/Flyknit
+    public static string Root { get; } = Flyknit.Core.Platform.AppPaths.UserData;
 
     public static string SettingsFile => Path.Combine(Root, "settings.json");
     public static string Database => Path.Combine(Root, "data", "history.db");
@@ -30,8 +30,7 @@ public static class AppPaths
     /// 整台电脑共用的技能目录（C:\ProgramData\FlyknitBuddy\skills）。
     /// IT 拷一次，这台机器上所有 Windows 用户都能用；普通用户没有写权限，所以按企业技能处理（只读、不能卸载）。
     /// </summary>
-    public static string MachineSkills { get; } =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "FlyknitBuddy", "skills");
+    public static string MachineSkills { get; } = Path.Combine(Flyknit.Core.Platform.AppPaths.MachineData, "skills");
     public static string Logs => Path.Combine(Root, "logs");
 
     /// <summary>覆盖写之前留的原文件副本。</summary>

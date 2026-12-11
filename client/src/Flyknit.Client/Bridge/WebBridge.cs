@@ -7,12 +7,19 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+#if MACOS
+// Mac 外壳（Flyknit.Mac）：同名的 WebView / Dispatcher 兼容层，桥接代码一行不改（见 Flyknit.Mac/Mac/Compat）
+using Flyknit.Client.Mac.Compat;
+#else
 using System.Windows.Threading;
+#endif
 using Flyknit.Client.Services;
 using Flyknit.Core.Agent;
 using Flyknit.Core.Storage;
 using Flyknit.Core.Library;
+#if !MACOS
 using Microsoft.Web.WebView2.Core;
+#endif
 
 namespace Flyknit.Client.Bridge;
 

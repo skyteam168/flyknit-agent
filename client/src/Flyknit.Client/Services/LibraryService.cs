@@ -5,7 +5,9 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
+#if !MACOS
 using System.Windows.Media.Imaging;
+#endif
 using Flyknit.Core.Chat;
 using Flyknit.Core.Library;
 using Flyknit.Core.Storage;
@@ -176,6 +178,10 @@ public sealed class LibraryService
         {
             return thumb;
         }
+#if MACOS
+        // Mac 版先不生成缩略图（Windows 用 WPF 的图片解码），界面上显示文件图标
+        return null;
+#else
         try
         {
             Directory.CreateDirectory(dir);
@@ -195,6 +201,7 @@ public sealed class LibraryService
             Log.Warn($"生成缩略图失败：{item.Path}", ex);
             return null;
         }
+#endif
     }
 
     /// <summary>
@@ -211,8 +218,13 @@ public sealed class LibraryService
         {
             return 0;
         }
+#if MACOS
+        // Mac 版剪贴板放文件要走 NSPasteboard，还没做；先告诉界面一个也没放
+        return 0;
+#else
         Application.Current.Dispatcher.Invoke(() => Clipboard.SetFileDropList(files));
         return files.Count;
+#endif
     }
 
     /// <summary>另存为：一个文件弹保存对话框，多个文件选一个文件夹。返回保存了几个。</summary>

@@ -14,7 +14,9 @@ namespace Flyknit.Client.Services;
 /// </summary>
 public sealed partial class AgentHost
 {
+#if !MACOS
     private UiaDemoCapture? _desktopDemo;
+#endif
 
     /// <summary>
     /// 录制时 FlyknitBuddy 主窗口让开（false，桌面程序开始录前）/ 回来（true，录完到审阅步骤）。App 接到主窗口上。
@@ -27,6 +29,10 @@ public sealed partial class AgentHost
         evt => Events?.Post(evt),
         Server,
         DemoSaves())
+#if MACOS
+    ;
+    // Mac 版还没有录制来源（AI 浏览器窗口、桌面程序录制都是 Windows 专用），界面上的「演示一遍」不会开始录
+#else
     {
         // 屏幕上的录制提示：框住正在录的窗口、浮动控制条、记下一步时闪一下（Windows/DemoOverlay.cs）
         Indicator = new Flyknit.Client.Windows.DemoOverlay(
@@ -34,6 +40,7 @@ public sealed partial class AgentHost
             () => _browserWindow is { } w ? new System.Windows.Interop.WindowInteropHelper(w).Handle : IntPtr.Zero,
             show => DemoMainWindowRequested?.Invoke(show)),
     };
+#endif
 
     private DemoSaveTargets DemoSaves() => new()
         {
@@ -50,6 +57,9 @@ public sealed partial class AgentHost
             },
         };
 
+#if MACOS
+    private IDemoCaptureSource? DemoSource(string name) => null;
+#else
     private IDemoCaptureSource? DemoSource(string name) => name switch
     {
         // 浏览器：界面起来以后才有（窗口要能显示）；和 AI 浏览器共用窗口，录制时由员工接管
@@ -57,6 +67,7 @@ public sealed partial class AgentHost
         "desktop" => _desktopDemo ??= new UiaDemoCapture(),
         _ => null,
     };
+#endif
 
     /// <summary>存成 AI 学会的技能（待验证状态，用得好才转正，和复盘学到的一样）。返回错误码给界面翻译。</summary>
     private (string? Name, string? Error) SaveDemoSkill(string name, string description, string body)
@@ -74,6 +85,7 @@ public sealed partial class AgentHost
         return (saved, null);
     }
 
+#if !MACOS
     private sealed class BrowserDemoSource : IDemoCaptureSource
     {
         private readonly AgentHost _host;
@@ -87,4 +99,5 @@ public sealed partial class AgentHost
 
         public Task SetPausedAsync(bool paused) => _host._browserWindow?.SetDemoPausedAsync(paused) ?? Task.CompletedTask;
     }
+#endif
 }

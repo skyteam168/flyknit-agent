@@ -1,0 +1,189 @@
+using System;
+using System.Diagnostics;
+using System.Threading;
+using System.Threading.Tasks;
+using Flyknit.Client.Services;
+using Flyknit.Core.Agent;
+using Flyknit.Core.Notices;
+
+namespace Flyknit.Client.Mac;
+
+/// <summary>
+/// Mac 版入口。顺序和 Windows 的 App.StartAsync 一样：读设置 → 没登录先登录 → AgentHost → 主窗口 → 后台服务。
+/// Windows 才有的东西（悬浮球、托盘、全局热键、资源管理器右键菜单、WebView2 预热）这里没有。
+/// </summary>
+public static class Program
+{
+    private static int _activeRuns;
+
+    [STAThread]
+    public static int Main(string[] args)
+    {
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Error("未处理的异常", e.ExceptionObject as Exception);
+        TaskScheduler.UnobservedTaskException += (_, e) =>
+        {
+            Log.Warn("未观察到的任务异常", e.Exception);
+            e.SetObserved();
+        };
+
+        // 单实例：同一个账号再打开一次直接退出（macOS 从程序坞点图标本来也只会激活已在运行的那个）
+        using var mutex = new Mutex(true, "FlyknitBuddy.Mac.SingleInstance", out var first);
+        if (!first)
+        {
+            Log.Info("已经在运行，退出");
+            return 0;
+        }
+
+        var settings = AppSettings.Load();
+        NativeStrings.Language = settings.ResolveUiLanguage();
+        if (!settings.IsRegistered && !new MacLogin(settings).Run())
+        {
+            Log.Info("没有登录，退出");
+            return 0;
+        }
+
+        var relaunch = false;
+        var host = new AgentHost(settings);
+        var main = new MacMainWindow(host, settings);
+        var bridge = main.Bridge;
+        var notifications = new NotificationService();
+
+        host.SkillsChanged += () => bridge.Post(new { type = "skills.changed" });
+        host.Experts.Changed += () => bridge.Post(new { type = "experts.changed" });
+        host.Mcp.Changed += id => bridge.Post(new { type = "mcp.changed", id, vendor = host.Mcp.Get(id) });
+        host.ActiveRunsChanged += count => Interlocked.Exchange(ref _activeRuns, count);
+        host.ExitRequested += main.Close;
+        host.LogoutRequested += () =>
+        {
+            // 清掉令牌再重开：新进程看到「未登录」就先出登录窗口
+            settings.DeviceToken = "";
+            settings.Save();
+            relaunch = true;
+            main.Close();
+        };
+        host.ReregistrationRequired += () =>
+        {
+            settings.DeviceToken = "";
+            settings.Save();
+            relaunch = true;
+            main.Close();
+        };
+        host.VoiceWakeRequested += main.ShowAndFocus;
+        host.DemoMainWindowRequested += show =>
+        {
+            if (show)
+            {
+                main.ShowAndFocus();
+            }
+        };
+        host.PrNotice += (title, body, _) => Notify(settings, notifications, title, body);
+        host.WatchdogNotice += (title, body, _) => Notify(settings, notifications, title, body);
+        host.RunFinished += info =>
+        {
+            if (info.StopReason == AgentStopReason.Completed)
+            {
+                host.Sounds.Play(SoundCue.Done);
+            }
+            else if (info.StopReason is null)
+            {
+                host.Sounds.Play(SoundCue.Failed);
+            }
+            else if (info.StopReason != AgentStopReason.Cancelled)
+            {
+                host.Sounds.Play(SoundCue.Attention);
+            }
+            if (settings.EnableNotifications && info.StopReason != AgentStopReason.Cancelled)
+            {
+                notifications.ShowFinished(info);
+            }
+        };
+        bridge.ConfirmRequested += pending =>
+        {
+            host.Sounds.Play(SoundCue.Attention);
+            if (settings.EnableNotifications)
+            {
+                notifications.ShowConfirm(pending);
+            }
+        };
+
+        // 还有任务在跑时关窗：问一句，免得误关把任务打断
+        main.ConfirmClose = () => Volatile.Read(ref _activeRuns) == 0 || relaunch
+            || main.Ask(NativeStrings.T("ball.exitBusy").Replace("{n}", _activeRuns.ToString()));
+
+        var noticeWatcher = new NoticeWatcher(notifications, action => main.Dispatcher.BeginInvoke(action));
+        noticeWatcher.Start();
+        var instructions = new InstructionPoller(host, (title, body) => Notify(settings, notifications, title, body));
+        var channels = new ChannelRelay(host, (title, body) => Notify(settings, notifications, title, body));
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await host.InitializeAsync();
+                instructions.Start();
+                channels.Start();
+            }
+            catch (Exception ex)
+            {
+                Log.Error("启动后台服务失败", ex);
+            }
+        });
+
+        main.Run(); // 阻塞到主窗口关掉
+
+        Shutdown(settings, host, notifications, noticeWatcher, instructions, channels);
+        if (relaunch)
+        {
+            Relaunch();
+        }
+        return 0;
+    }
+
+    private static void Notify(AppSettings settings, NotificationService notifications, string title, string body)
+    {
+        if (settings.EnableNotifications)
+        {
+            notifications.ShowNotice(title, body);
+        }
+    }
+
+    private static void Shutdown(AppSettings settings, AgentHost host, NotificationService notifications, params IDisposable[] services)
+    {
+        // 兜底：后面任何一步卡住，最多再等 3 秒就结束进程（和 Windows 版一样）
+        new Thread(() =>
+        {
+            Thread.Sleep(TimeSpan.FromSeconds(3));
+            try { Log.Warn("退出 3 秒后进程还在，强制结束"); } catch (Exception) { /* 尽力而为 */ }
+            Environment.Exit(0);
+        }) { IsBackground = true, Name = "Flyknit exit watchdog" }.Start();
+
+        try { settings.Save(); } catch (Exception ex) { Log.Warn("退出时保存设置出错", ex); }
+        try { notifications.ClearAll(); } catch (Exception) { /* 尽力而为 */ }
+        foreach (var service in services)
+        {
+            try { service.Dispose(); } catch (Exception) { /* 尽力而为 */ }
+        }
+        if (!Task.Run(() =>
+            {
+                try { host.Dispose(); }
+                catch (Exception ex) { Log.Warn("退出时停止后台服务出错", ex); }
+            }).Wait(TimeSpan.FromSeconds(1.5)))
+        {
+            Log.Warn("退出时后台服务未在 1.5 秒内停完，交给看门狗强杀");
+        }
+    }
+
+    private static void Relaunch()
+    {
+        try
+        {
+            if (Environment.ProcessPath is { } exe)
+            {
+                Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false })?.Dispose();
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("重新启动失败", ex);
+        }
+    }
+}

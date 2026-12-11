@@ -1,3 +1,5 @@
+// Mac 版宿主通道，必须最先加载（见 macHost.ts）
+import './macHost'
 import { createApp } from 'vue'
 import App from './App.vue'
 import { i18n } from './i18n'

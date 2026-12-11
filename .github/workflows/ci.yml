@@ -142,3 +142,40 @@ jobs:
           name: flyknit-cli-macos
           path: artifacts/flyknit-osx-*
           retention-days: 7
+      # Mac 外壳（Photino）：同一套聊天界面，装成 FlyknitBuddy.app
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build chat UI
+        working-directory: client/web
+        run: |
+          npm ci
+          npm run build
+      - name: Publish and pack the Mac app (Apple silicon + Intel)
+        run: |
+          set -e
+          for rid in osx-arm64 osx-x64; do
+            dotnet publish client/src/Flyknit.Mac -c Release -r $rid --self-contained true -o publish/$rid
+            client/src/Flyknit.Mac/pack-app.sh publish/$rid artifacts/app-$rid
+            (cd artifacts/app-$rid && ditto -c -k --keepParent FlyknitBuddy.app ../FlyknitBuddy-$rid.zip)
+          done
+      - name: Smoke test the Mac app (opens the login window, stays up, no errors in the log)
+        run: |
+          set -e
+          export HOME="$RUNNER_TEMP/home" && mkdir -p "$HOME"
+          app=artifacts/app-osx-arm64/FlyknitBuddy.app/Contents/MacOS/FlyknitBuddy
+          "$app" > "$RUNNER_TEMP/app.out" 2>&1 &
+          pid=$!
+          sleep 20
+          log=$(ls "$HOME/Library/Application Support/Flyknit/logs/"* 2>/dev/null | head -1 || true)
+          [ -n "$log" ] && tail -n 40 "$log" || echo "(no log file yet)"
+          cat "$RUNNER_TEMP/app.out"
+          kill -0 $pid || { echo "FlyknitBuddy exited early"; exit 1; }
+          kill $pid
+          if [ -n "$log" ] && grep -E "^[0-9:.]+ ERROR |界面文件不存在" "$log"; then exit 1; fi
+      - uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: flyknitbuddy-macos-app
+          path: artifacts/FlyknitBuddy-osx-*.zip
+          retention-days: 7

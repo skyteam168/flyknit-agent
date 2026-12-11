@@ -464,7 +464,12 @@ public sealed partial class AgentHost : IDisposable
             .AddRoot(AppPaths.LearnedSkills, SkillSource.Learned)
             .AddRoot(AppPaths.Skills);
         SkillManager = new SkillService(Skills, settings, Server, () => _policy);
+#if MACOS
+        // Mac 版先不注册 open_app：.app / .command 的启动规则和 Windows 不同，单独做好分级再开
+        Tools = ToolRegistry.CreateDefault();
+#else
         Tools = ToolRegistry.CreateDefault().Add(new OpenAppTool(() => _settings.AppAliases));
+#endif
         Audit = new AuditQueue(Server);
         _auditSink = new RecordingAuditSink(Audit, Store);
         Approvals = new ApprovalStore(AppPaths.ApprovalRules);
