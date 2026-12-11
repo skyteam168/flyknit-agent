@@ -176,6 +176,8 @@ public sealed class HtmlImageRenderer : IHtmlImageRenderer
             ObjC.SendBool(window, ObjC.Sel("setReleasedWhenClosed:"), false);
             ObjC.SendBool(window, ObjC.Sel("setExcludedFromWindowsMenu:"), true);
             ObjC.SendBool(window, ObjC.Sel("setIgnoresMouseEvents:"), true);
+            // 屏幕外的窗口不属于任何屏幕，WebKit 按什么色彩空间画说不准（CI 上纯红画成了 255,38,0）：明确用 sRGB
+            ObjC.Send(window, ObjC.Sel("setColorSpace:"), ObjC.Send(ObjC.Class("NSColorSpace"), ObjC.Sel("sRGBColorSpace")));
             ObjC.Send(window, ObjC.Sel("setContentView:"), web);
             ObjC.SendPoint(window, ObjC.Sel("setFrameOrigin:"), new ObjC.NSPoint { X = -30000, Y = -30000 });
             ObjC.Send(window, ObjC.Sel("orderBack:"), IntPtr.Zero);
@@ -245,6 +247,7 @@ public sealed class HtmlImageRenderer : IHtmlImageRenderer
             // 用 sRGB 画、PNG 也标成 sRGB：截图是屏幕的色彩空间（多半是 Display P3），用「设备 RGB」画会偏色
             // （#ff0000 在真 Mac 上变成了 255,38,0），换到别的电脑、发到微信里颜色就不对了
             space = SrgbSpace();
+            LogSpaceOnce(cg);
             context = CGBitmapContextCreate(IntPtr.Zero, (nuint)pixelWidth, (nuint)pixelHeight, 8, 0, space, 1 /* PremultipliedLast */);
             if (context == IntPtr.Zero)
             {
@@ -279,6 +282,30 @@ public sealed class HtmlImageRenderer : IHtmlImageRenderer
     }
 
     private const string CoreGraphics = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics";
+
+    private static int _spaceLogged;
+
+    /// <summary>第一次截图时记一下截图带的色彩空间（查偏色用）。</summary>
+    private static void LogSpaceOnce(IntPtr cg)
+    {
+        if (Interlocked.Exchange(ref _spaceLogged, 1) != 0)
+        {
+            return;
+        }
+        var space = CGImageGetColorSpace(cg);
+        var name = space == IntPtr.Zero ? IntPtr.Zero : CGColorSpaceCopyName(space);
+        Log.Info($"截图色彩空间：{(name == IntPtr.Zero ? "(没有名字)" : ObjC.ToManaged(name))}，{CGImageGetWidth(cg)}x{CGImageGetHeight(cg)}");
+        if (name != IntPtr.Zero)
+        {
+            CFRelease(name);
+        }
+    }
+
+    [DllImport(CoreGraphics)] private static extern IntPtr CGImageGetColorSpace(IntPtr image);
+    [DllImport(CoreGraphics)] private static extern IntPtr CGColorSpaceCopyName(IntPtr space);
+    [DllImport(CoreGraphics)] private static extern nuint CGImageGetWidth(IntPtr image);
+    [DllImport(CoreGraphics)] private static extern nuint CGImageGetHeight(IntPtr image);
+    [DllImport("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")] private static extern void CFRelease(IntPtr cf);
 
     /// <summary>sRGB 色彩空间（要 CGColorSpaceRelease）。拿不到时退回设备 RGB。</summary>
     private static IntPtr SrgbSpace()

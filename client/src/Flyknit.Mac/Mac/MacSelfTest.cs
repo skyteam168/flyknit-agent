@@ -395,8 +395,11 @@ setTimeout(function(){{try{{location.href='{url}/nav'}}catch(e){{}}}},50);
             var (w, h) = (Be(16), Be(20));
             Log.Info($"自检：排版成图 {w}x{h}，{png.Length} 字节");
             check(w == 600 && h >= 1000, $"排版成图尺寸不对（{w}x{h}）");
-            var (r, g, b) = PixelAt(png, 10, 10);
-            check(r > 0.9 && g < 0.1 && b < 0.1, $"排版成图颜色不对（{r:0.00},{g:0.00},{b:0.00}）");
+            // 判断用文件里的原始像素值（不做色彩空间换算：PNG 没带色彩空间时系统按 Generic RGB 算，换到 sRGB 纯红会变成 1,0.15,0）
+            var raw = PixelAt(png, 10, 10, convert: false);
+            var srgb = PixelAt(png, 10, 10, convert: true);
+            Log.Info($"自检：排版成图像素 原始 {raw.R:0.00},{raw.G:0.00},{raw.B:0.00}，按 sRGB {srgb.R:0.00},{srgb.G:0.00},{srgb.B:0.00}");
+            check(raw.R > 0.9 && raw.G < 0.1 && raw.B < 0.1, $"排版成图颜色不对（原始 {raw.R:0.00},{raw.G:0.00},{raw.B:0.00}）");
         }
         catch (Exception ex)
         {
@@ -410,7 +413,7 @@ setTimeout(function(){{try{{location.href='{url}/nav'}}catch(e){{}}}},50);
     }
 
     /// <summary>用系统解码 PNG，读一个像素的颜色（0～1）。</summary>
-    private static (double R, double G, double B) PixelAt(byte[] png, int x, int y)
+    private static (double R, double G, double B) PixelAt(byte[] png, int x, int y, bool convert)
     {
         var pool = Native.ObjC.objc_autoreleasePoolPush();
         var pin = System.Runtime.InteropServices.GCHandle.Alloc(png, System.Runtime.InteropServices.GCHandleType.Pinned);
@@ -419,8 +422,10 @@ setTimeout(function(){{try{{location.href='{url}/nav'}}catch(e){{}}}},50);
             var data = Native.ObjC.Send(Native.ObjC.Class("NSData"), Native.ObjC.Sel("dataWithBytes:length:"), pin.AddrOfPinnedObject(), (IntPtr)png.Length);
             var rep = Native.ObjC.Send(Native.ObjC.Class("NSBitmapImageRep"), Native.ObjC.Sel("imageRepWithData:"), data);
             var color = Native.ObjC.SendNIntNInt(rep, Native.ObjC.Sel("colorAtX:y:"), x, y);
-            var rgb = Native.ObjC.Send(color, Native.ObjC.Sel("colorUsingColorSpace:"),
-                Native.ObjC.Send(Native.ObjC.Class("NSColorSpace"), Native.ObjC.Sel("sRGBColorSpace")));
+            var rgb = convert
+                ? Native.ObjC.Send(color, Native.ObjC.Sel("colorUsingColorSpace:"),
+                    Native.ObjC.Send(Native.ObjC.Class("NSColorSpace"), Native.ObjC.Sel("sRGBColorSpace")))
+                : color;
             return (Native.ObjC.SendReturnDouble(rgb, Native.ObjC.Sel("redComponent")),
                 Native.ObjC.SendReturnDouble(rgb, Native.ObjC.Sel("greenComponent")),
                 Native.ObjC.SendReturnDouble(rgb, Native.ObjC.Sel("blueComponent")));
