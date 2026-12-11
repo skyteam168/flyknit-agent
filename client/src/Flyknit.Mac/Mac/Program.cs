@@ -34,6 +34,10 @@ public static class Program
             return 0;
         }
 
+        // 从访达打开的程序 PATH 太短（没有 Homebrew、nvm）：在后台问员工的登录 shell 要 PATH，
+        // 和登录窗口同时进行，建 AgentHost（会起连接器、语言服务）之前等它，最多 5 秒
+        var loginPath = Flyknit.Core.Platform.LoginShellPath.ApplyAsync(TimeSpan.FromSeconds(4));
+
         var settings = AppSettings.Load();
         NativeStrings.Language = settings.ResolveUiLanguage();
         if (Environment.GetEnvironmentVariable("FLYKNIT_MAC_SELFTEST") == "1" && !settings.IsRegistered)
@@ -49,6 +53,21 @@ public static class Program
         }
 
         var relaunch = false;
+        try
+        {
+            if (loginPath.Wait(TimeSpan.FromSeconds(5)))
+            {
+                Log.Info($"PATH 已合并登录 shell 的设置（{loginPath.Result.Split(':').Length} 个目录）");
+            }
+            else
+            {
+                Log.Warn("登录 shell 太久没回 PATH，先用系统的");
+            }
+        }
+        catch (AggregateException ex)
+        {
+            Log.Warn("读取登录 shell 的 PATH 失败", ex.InnerException);
+        }
         var host = new AgentHost(settings);
         var main = new MacMainWindow(host, settings);
         var bridge = main.Bridge;

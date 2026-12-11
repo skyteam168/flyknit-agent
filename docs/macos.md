@@ -74,6 +74,9 @@ Mac 端在 `claude/macos-client` 分支上单独开发。Windows 端（`main`）
   - Info.plist 加了 `NSAllowsLocalNetworking`，让 WKWebView 能读 `http://127.0.0.1`。
   - 资料库缩略图用系统自带的 `sips` 缩到 480 像素宽的 JPEG（300KB 以下的图直接用原图）。
 - **拖文件进窗口**（`Mac/MacDrops.cs`）：WKWebView 里网页拿不到文件在磁盘上的路径，所以换掉 WKWebView 的 `performDragOperation:`，在交给网页之前先从拖放板读出真实路径记下来；网页发「拖进来了这几个文件（名字 + 大小）」时，宿主按名字和大小对回路径（文件夹只对名字），两分钟内有效、每条路径只用一次，然后和 Windows 一样交给附件流程。对不上的就当没拖进来，不会猜路径。
+- **PATH**（`Core/Platform/LoginShellPath.cs`）：从访达、程序坞打开的程序 PATH 只有 `/usr/bin:/bin:/usr/sbin:/sbin`，MCP 连接器的 npx / uvx、语言服务、AI 的命令找不到 Homebrew、nvm 装的程序。和 VS Code 一样，启动时在后台问一次员工的登录 shell（`$SHELL -i -l -c`，只认 zsh / bash / fish / sh，否则用 `/bin/zsh`）它的 PATH，和登录窗口同时进行，建 AgentHost 之前等它（最多 5 秒，超时就用系统的）。
+  - 只拿 PATH，不拿别的环境变量（员工 shell 配置里可能有 API Key、令牌）；只认绝对路径（相对路径、`.`、带 `..` 的项去掉）。登录 shell 的在前，再接原来的，最后补上存在的 Homebrew 目录。
+  - 输出用标记包起来再取，`.zshrc` 打印欢迎词不影响；标准输入是空的，要等输入的配置不会卡住。员工的 shell 配置可以看环境变量 `FLYKNIT_RESOLVING_ENVIRONMENT=1` 跳过耗时的初始化。
 - **内置终端**（`Core/Terminal/UnixPty.cs`）：编码模式底部的终端，Windows 是 ConPTY 里的 PowerShell，Mac 是伪终端里员工的登录 shell（`$SHELL`，只认 `/etc/shells` 里登记的，没有就用 `/bin/zsh`，带 `-l`，和打开「终端」App 一样读 `~/.zprofile`）。开关和 Windows 一样：只在 IT 打开开发者工具时能开，员工敲的命令不经过 AI、不进日志。AI 的后台命令（`run_shell` 后台跑的开发服务器之类）在 Mac 上也放进伪终端，带颜色、员工能往里敲字；AI 读到的还是去掉控制字符的纯文本，命令确认照旧。
   - 没用 forkpty：.NET 是多线程程序，fork 之后子进程要回到托管代码才能 exec，碰上垃圾回收就会卡死。改用 `posix_spawn`（子进程里不跑我们的代码）：新建会话、信号恢复默认（.NET 把 SIGPIPE 设成了忽略）、信号屏蔽清空、本程序的其他句柄不带过去。
   - 控制终端（Ctrl+C、后台任务要靠它）posix_spawn 设不了，所以先跑 `/bin/sh` 把伪终端重新打开一次再 exec 真正的 shell；参数都从 `"$@"` 传，不拼字符串。
@@ -118,4 +121,3 @@ IT 批量装可以在终端里去掉下载标记，员工就不用自己点了�
 - pkg 安装包、MDM 下发，升级器重写。
 
 **已知限制**
-- 从访达打开的程序 PATH 很短。外壳要在启动 MCP 连接器（npx、uvx）时补上 `/opt/homebrew/bin`、`/usr/local/bin`。命令行从终端启动，没有这个问题。

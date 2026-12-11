@@ -177,6 +177,14 @@ internal static class MacSelfTest
         await CheckLocalFilesAsync(main, Check);
         await OnMain(() => Check(MacDrops.Installed, "拖入文件的钩子没装上（拖文件进聊天窗口拿不到路径）"));
 
+        // PATH：合并了登录 shell 的设置，Homebrew 装了的话它的目录在里面（连接器的 npx、uvx 靠它找到）
+        var path = Environment.GetEnvironmentVariable("PATH") ?? "";
+        Check(path.Split(':').Contains("/usr/bin"), "PATH 里没有 /usr/bin");
+        if (Directory.Exists("/opt/homebrew/bin"))
+        {
+            Check(path.Split(':').Contains("/opt/homebrew/bin"), "装了 Homebrew 但 PATH 里没有 /opt/homebrew/bin");
+        }
+
         // 内置终端：在打包好的程序里真的开一个登录 shell（不走开发者工具开关，只验伪终端本身），敲命令能看到输出
         await CheckTerminalAsync(Check);
 
@@ -200,7 +208,7 @@ internal static class MacSelfTest
 
         if (failures.Count == 0)
         {
-            Log.Info("Mac 自检通过：菜单栏图标、关窗留后台、从菜单栏打开、全局快捷键、编辑菜单、悬浮球、任务面板、划词翻译、本机文件服务、拖入文件、内置终端、Cmd+Q 先问");
+            Log.Info("Mac 自检通过：菜单栏图标、关窗留后台、从菜单栏打开、全局快捷键、编辑菜单、悬浮球、任务面板、划词翻译、本机文件服务、拖入文件、内置终端、PATH、Cmd+Q 先问");
         }
         else
         {
