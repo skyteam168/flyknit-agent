@@ -94,6 +94,35 @@ internal static class MacSelfTest
             Check(main.Keeper.IsVisible, "拖文件到悬浮球后主窗口不在");
         });
 
+        // 任务面板：两个假任务（只测界面，不连到真的任务），显示在悬浮球旁边；点「插话」展开输入框；任务没了自动收起
+        await OnMain(() =>
+        {
+            main.Ball?.Hover(true);
+            main.Ball?.Hover(false); // 没有任务时移进移出不应弹面板、不出错
+            var panel = MacTaskPanel.TryCreate("system");
+            Check(panel is not null, "任务面板没建成");
+            if (panel is null || main.Ball is null)
+            {
+                return;
+            }
+            var now = DateTimeOffset.Now;
+            panel.Update(new[]
+            {
+                new RunSnapshot("selftest-1", "整理本周报表", "正在读取 Excel", 2, 5, false, now.AddMinutes(-3), false),
+                new RunSnapshot("selftest-2", "回复客户邮件", "", 0, 0, true, now.AddSeconds(-20), true),
+            });
+            panel.ShowNear(main.Ball.Frame);
+            Check(panel.IsVisible, "任务面板没显示");
+            Check(panel.RowCount == 2, $"任务面板任务块数不对（{panel.RowCount}）");
+            panel.Press(0, "input");
+            panel.Update(new[] { new RunSnapshot("selftest-2", "回复客户邮件", "", 0, 0, false, now.AddSeconds(-20), true) });
+            Check(panel.RowCount == 1, $"任务结束后任务块没移除（{panel.RowCount}）");
+            panel.Update(Array.Empty<RunSnapshot>());
+            Check(!panel.IsVisible, "没有任务后任务面板没收起");
+            Check(MacTaskPanel.StatusLine(new RunSnapshot("x", "t", "读文件", 2, 5, true, now.AddSeconds(-75), false), now).Contains("2/5 · 1:15 · 读文件"),
+                "任务面板状态文字不对");
+        });
+
         // Cmd+Q：应该先问；回答「不退出」后程序还在、窗口还在
         var original = main.ConfirmClose;
         var asked = 0;
@@ -114,7 +143,7 @@ internal static class MacSelfTest
 
         if (failures.Count == 0)
         {
-            Log.Info("Mac 自检通过：菜单栏图标、关窗留后台、从菜单栏打开、全局快捷键、编辑菜单、悬浮球、Cmd+Q 先问");
+            Log.Info("Mac 自检通过：菜单栏图标、关窗留后台、从菜单栏打开、全局快捷键、编辑菜单、悬浮球、任务面板、Cmd+Q 先问");
         }
         else
         {

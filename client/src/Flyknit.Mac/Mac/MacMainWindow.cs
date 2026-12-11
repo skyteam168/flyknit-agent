@@ -13,7 +13,7 @@ namespace Flyknit.Client.Mac;
 
 /// <summary>
 /// Mac 版主窗口：Photino（系统自带的 WKWebView）装同一套 wwwroot 界面，同一个 WebBridge、同一个 AgentHost。
-/// 和 Windows 版的差别都在这一层：窗口用系统标题栏（红绿灯），悬浮球是原生面板（MacFloatingBall）；
+/// 和 Windows 版的差别都在这一层：窗口用系统标题栏（红绿灯），悬浮球和它的任务面板是原生面板（MacFloatingBall、MacTaskPanel）；
 /// 托盘换成菜单栏图标，关窗只是藏起来（任务、定时任务、手机派来的活照常跑），从菜单栏「退出」才真的退出。
 /// </summary>
 public sealed class MacMainWindow : IWindowActions
@@ -286,14 +286,117 @@ public sealed class MacMainWindow : IWindowActions
         _ball.Clicked += ToggleNow;
         _ball.FilesDropped += OnFilesDropped;
         _ball.MenuItems = BallMenu;
+        _ball.HoverChanged += OnBallHover;
         if (_settings.ShowBall)
         {
             _ball.Show();
         }
     }
 
-    private void UpdateBall() =>
-        _ball?.SetState(_activeRuns, _pendingConfirms, _host.RunSnapshots());
+    private void UpdateBall()
+    {
+        var runs = _host.RunSnapshots();
+        _ball?.SetState(_activeRuns, _pendingConfirms, runs);
+        if (_taskPanel is { IsVisible: true } panel)
+        {
+            panel.Update(runs);
+        }
+    }
+
+    // —— 悬浮球任务面板 ——
+
+    private MacTaskPanel? _taskPanel;
+    private bool _overBall;
+    private bool _overPanel;
+    private System.Threading.Timer? _panelTick;
+
+    internal MacTaskPanel? TaskPanel => _taskPanel;
+
+    /// <summary>主线程上过一会儿再做（Photino 的 Invoke 排到主线程）。</summary>
+    private void After(int milliseconds, Action action) =>
+        _ = Task.Delay(milliseconds).ContinueWith(_ => Dispatcher.BeginInvoke(action), TaskScheduler.Default);
+
+    /// <summary>鼠标停在悬浮球上、有任务在跑：稍等一下弹出任务面板（划过去不弹）。</summary>
+    private void OnBallHover(bool over)
+    {
+        _overBall = over;
+        if (over && _activeRuns > 0)
+        {
+            After(350, () =>
+            {
+                if (_overBall && _activeRuns > 0)
+                {
+                    ShowTaskPanel();
+                }
+            });
+        }
+        ScheduleHidePanel();
+    }
+
+    internal void ShowTaskPanel()
+    {
+        if (_ball is null)
+        {
+            return;
+        }
+        if (_taskPanel is null)
+        {
+            _taskPanel = MacTaskPanel.TryCreate(_settings.Theme);
+            if (_taskPanel is null)
+            {
+                return;
+            }
+            _taskPanel.HoverChanged += over =>
+            {
+                _overPanel = over;
+                if (!over)
+                {
+                    ScheduleHidePanel();
+                }
+            };
+            _taskPanel.OpenRequested += OpenConversation;
+            _taskPanel.PauseRequested += id => _host.Pause(id);
+            _taskPanel.ResumeRequested += id => _host.Resume(id);
+            _taskPanel.StopRequested += id =>
+            {
+                _host.Resume(id);
+                _host.Stop(id);
+            };
+            _taskPanel.InterjectRequested += (id, text, mode) =>
+            {
+                // 这一轮刚好结束了：照常作为新的一句发出去，免得白打
+                if (!_host.Interject(id, text, mode, null) && !_host.SendAfterRun(id, text))
+                {
+                    BackgroundNotice?.Invoke(NativeStrings.T("ball.panel.ended"));
+                }
+            };
+        }
+        _taskPanel.Update(_host.RunSnapshots());
+        _taskPanel.ShowNear(_ball.Frame);
+        // 面板开着时每秒刷新一次用时
+        _panelTick ??= new System.Threading.Timer(_ => Dispatcher.BeginInvoke(() =>
+        {
+            if (_taskPanel is { IsVisible: true } panel)
+            {
+                panel.Update(_host.RunSnapshots());
+            }
+        }), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+    }
+
+    /// <summary>鼠标离开悬浮球和面板一会儿后收起；正在面板里打插话时不收。</summary>
+    private void ScheduleHidePanel() => After(600, () =>
+    {
+        if (_taskPanel is { IsVisible: true } panel && !_overBall && !_overPanel && !panel.Editing)
+        {
+            panel.Hide();
+        }
+    });
+
+    private void OpenConversation(string conversationId)
+    {
+        ShowNow();
+        Bridge.Post(new { type = "app.openConversation", conversationId });
+    }
 
     /// <summary>文件拖到悬浮球上：打开主窗口，加进输入框的附件（和 Windows 一样只收文件，不收文件夹）。</summary>
     private void OnFilesDropped(string[] files)

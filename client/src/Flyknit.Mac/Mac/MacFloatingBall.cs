@@ -46,6 +46,9 @@ public sealed unsafe class MacFloatingBall
     /// <summary>文件被拖到悬浮球上（已经是本机文件路径）。</summary>
     public event Action<string[]>? FilesDropped;
 
+    /// <summary>鼠标移到悬浮球上 / 移开（有任务在跑时用来弹出任务面板）。</summary>
+    public event Action<bool>? HoverChanged;
+
     /// <summary>每次右键时重新给菜单内容（界面语言随时会变）。</summary>
     public Func<IReadOnlyList<MenuEntry?>>? MenuItems { get; set; }
 
@@ -141,6 +144,8 @@ public sealed unsafe class MacFloatingBall
             // 文件拖上来
             var types = ObjC.Send(ObjC.Class("NSArray"), ObjC.Sel("arrayWithObject:"), ObjC.Str("public.file-url"));
             ObjC.Send(view, ObjC.Sel("registerForDraggedTypes:"), types);
+            // 鼠标移进 / 移出（程序不在前台时也算）
+            MacTaskPanel.Track(view, view);
 
             var target = ObjC.Send(ObjC.Send(TargetClass(), ObjC.Sel("alloc")), ObjC.Sel("init"));
             var ball = new MacFloatingBall(settings, panel, view, target, halo, arc, badge, pause);
@@ -169,6 +174,9 @@ public sealed unsafe class MacFloatingBall
 
     /// <summary>屏幕坐标（左下角为原点）。自检用。</summary>
     internal ObjC.NSRect Frame => ObjC.SendReturnRect(_panel, ObjC.Sel("frame"));
+
+    /// <summary>自检用：模拟鼠标移进 / 移出。</summary>
+    internal void Hover(bool over) => HoverChanged?.Invoke(over);
 
     /// <summary>自检用：模拟单击。</summary>
     internal void Click() => Clicked?.Invoke();
@@ -278,7 +286,7 @@ public sealed unsafe class MacFloatingBall
     }
 
     /// <summary>点 (x, y) 所在屏幕的可用区域（去掉菜单栏和程序坞）；不在任何屏幕上时用主屏幕。</summary>
-    private static ObjC.NSRect VisibleAreaAt(double x, double y)
+    internal static ObjC.NSRect VisibleAreaAt(double x, double y)
     {
         foreach (var screen in Screens())
         {
@@ -501,6 +509,8 @@ public sealed unsafe class MacFloatingBall
         ObjC.class_addMethod(cls, ObjC.Sel("mouseDown:"), (IntPtr)(delegate* unmanaged<IntPtr, IntPtr, IntPtr, void>)&MouseDown, "v@:@");
         ObjC.class_addMethod(cls, ObjC.Sel("mouseDragged:"), (IntPtr)(delegate* unmanaged<IntPtr, IntPtr, IntPtr, void>)&MouseDragged, "v@:@");
         ObjC.class_addMethod(cls, ObjC.Sel("mouseUp:"), (IntPtr)(delegate* unmanaged<IntPtr, IntPtr, IntPtr, void>)&MouseUp, "v@:@");
+        ObjC.class_addMethod(cls, ObjC.Sel("mouseEntered:"), (IntPtr)(delegate* unmanaged<IntPtr, IntPtr, IntPtr, void>)&MouseEntered, "v@:@");
+        ObjC.class_addMethod(cls, ObjC.Sel("mouseExited:"), (IntPtr)(delegate* unmanaged<IntPtr, IntPtr, IntPtr, void>)&MouseExited, "v@:@");
         ObjC.class_addMethod(cls, ObjC.Sel("rightMouseDown:"), (IntPtr)(delegate* unmanaged<IntPtr, IntPtr, IntPtr, void>)&RightMouseDown, "v@:@");
         // 程序不在前台时第一下点击也要算数（不然要点两下）
         ObjC.class_addMethod(cls, ObjC.Sel("acceptsFirstMouse:"), (IntPtr)(delegate* unmanaged<IntPtr, IntPtr, IntPtr, byte>)&AcceptsFirstMouse, "c@:@");
@@ -544,6 +554,12 @@ public sealed unsafe class MacFloatingBall
 
     [UnmanagedCallersOnly]
     private static void MouseUp(IntPtr self, IntPtr cmd, IntPtr evt) => Guard(() => _current?.OnMouseUp(evt));
+
+    [UnmanagedCallersOnly]
+    private static void MouseEntered(IntPtr self, IntPtr cmd, IntPtr evt) => Guard(() => _current?.HoverChanged?.Invoke(true));
+
+    [UnmanagedCallersOnly]
+    private static void MouseExited(IntPtr self, IntPtr cmd, IntPtr evt) => Guard(() => _current?.HoverChanged?.Invoke(false));
 
     [UnmanagedCallersOnly]
     private static void RightMouseDown(IntPtr self, IntPtr cmd, IntPtr evt) => Guard(() => _current?.ShowMenu(evt));

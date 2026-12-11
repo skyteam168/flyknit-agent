@@ -41,6 +41,9 @@ internal static class ObjC
     [DllImport(Lib, EntryPoint = "objc_msgSend")] public static extern IntPtr SendRect(IntPtr receiver, IntPtr selector, NSRect a, nuint b, nuint c, [MarshalAs(UnmanagedType.I1)] bool d);
     [DllImport(Lib, EntryPoint = "objc_msgSend")] public static extern IntPtr SendPoint(IntPtr receiver, IntPtr selector, NSPoint a);
     [DllImport(Lib, EntryPoint = "objc_msgSend")] public static extern IntPtr SendColor(IntPtr receiver, IntPtr selector, double r, double g, double b, double a);
+    [DllImport(Lib, EntryPoint = "objc_msgSend")] public static extern IntPtr SendRect(IntPtr receiver, IntPtr selector, NSRect a, nuint b, IntPtr c, IntPtr d);
+    [DllImport(Lib, EntryPoint = "objc_msgSend")] public static extern IntPtr SendObjDouble(IntPtr receiver, IntPtr selector, IntPtr a, double b);
+    [DllImport(Lib, EntryPoint = "objc_msgSend")] public static extern NSSize SendReturnSize(IntPtr receiver, IntPtr selector);
     [DllImport(Lib, EntryPoint = "objc_msgSend")] public static extern NSPoint SendReturnPoint(IntPtr receiver, IntPtr selector);
     [DllImport(Lib, EntryPoint = "objc_msgSend")] public static extern NSRect SendReturnRectArm(IntPtr receiver, IntPtr selector);
     [DllImport(Lib, EntryPoint = "objc_msgSend_stret")] private static extern void SendReturnRectStret(out NSRect result, IntPtr receiver, IntPtr selector);
