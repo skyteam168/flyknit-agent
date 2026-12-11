@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { AlertTriangle, Check, Hand, HelpCircle, X } from '@lucide/vue'
 import { answerConfirm, findWaitingConfirm, mcpToolLabel, state, subtaskById } from '../store'
 import ExpertAvatar from './ExpertAvatar.vue'
+import { policyReason } from '../blockReasons'
 
 // 停靠在输入框上方的确认条：等待确认的操作始终可见，不会被输入框挡住
 const { t, te } = useI18n()
@@ -79,7 +80,7 @@ function answer(choice: 'allowOnce' | 'allowForSession' | 'allowAlways' | 'rejec
     <template v-else>
     <code v-if="what" class="what">{{ what }}</code>
     <p v-if="tool.confirm.rationale" class="why">{{ tool.confirm.rationale }}</p>
-    <p v-if="tool.confirm.reason" class="reason">{{ tool.confirm.reason }}</p>
+    <p v-if="tool.confirm.reason" class="reason">{{ policyReason(tool.confirm.reason, t) }}</p>
     <div class="actions">
       <button type="button" class="btn primary" @click="answer('allowOnce')">
         <Check :size="15" /> {{ t('tool.allowOnce') }}

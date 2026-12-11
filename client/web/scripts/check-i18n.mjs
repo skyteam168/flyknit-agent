@@ -8,7 +8,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL, fileURLToPath } from 'node:url'
-import { coreBlockReasons, shape } from './block-reasons.mjs'
+import { coreBlockReasons, coreConfirmReasons, shape } from './block-reasons.mjs'
 
 const dir = mkdtempSync(join(tmpdir(), 'i18n-check-'))
 const out = join(dir, 'messages.mjs')
@@ -50,21 +50,26 @@ try {
       }
     }
   }
-  // 拦截原因：Core 里每一句 PolicyDecision.Blocked("…") 都要在 ui.blockReasons 有中文模板（界面靠它认回来翻译），
-  // 三种语言的占位 {名字} 要一致
-  const zhReasons = messages['zh-CN']?.ui?.blockReasons ?? {}
+  // 拦截 / 确认原因：Core 里每一句 PolicyDecision.Blocked("…")、Confirm("…")、命令分级和间接执行规则表的原因
+  // 都要在 ui.blockReasons / ui.confirmReasons 有中文模板（界面靠它认回来翻译），三种语言的占位 {名字} 要一致
+  const zhUi = messages['zh-CN']?.ui ?? {}
+  const zhReasons = { ...zhUi.blockReasons, ...zhUi.confirmReasons }
   const coreDir = fileURLToPath(new URL('../../src/Flyknit.Core', import.meta.url))
   if (existsSync(coreDir)) {
     const known = new Set(Object.values(zhReasons).map(shape))
-    for (const r of coreBlockReasons(coreDir)) {
-      if (!known.has(shape(r.text))) {
-        bad.push(`ui.blockReasons: ${r.file.split(/[\\/]src[\\/]/).pop()} 的拦截原因没有模板：${r.text}`)
+    const check = (list, group) => {
+      for (const r of list) {
+        // 「{}{}」这种整句都是拼进来的，没有自己的文字，靠拼进来的那几段各自的模板
+        if (shape(r.text).replace(/\{\}/g, '').trim() === '') continue
+        if (!known.has(shape(r.text))) bad.push(`ui.${group}: ${r.file.split(/[\\/]src[\\/]/).pop()} 的原因没有模板：${r.text}`)
       }
     }
+    check(coreBlockReasons(coreDir), 'blockReasons')
+    check(coreConfirmReasons(coreDir), 'confirmReasons')
   }
   const slots = (s) => [...String(s).matchAll(/\{([a-zA-Z0-9_]+)\}/g)].map((m) => m[1]).sort().join(',')
   for (const [lang, msg] of Object.entries(messages)) {
-    for (const group of ['blockReasons', 'blockReasonTerms']) {
+    for (const group of ['blockReasons', 'blockReasonTerms', 'confirmReasons']) {
       const zh = messages['zh-CN']?.ui?.[group] ?? {}
       const mine = msg?.ui?.[group] ?? {}
       for (const [key, text] of Object.entries(zh)) {
