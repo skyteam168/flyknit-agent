@@ -203,6 +203,10 @@ public class UnixCommandRulesTests
     [InlineData("rm -rf /usr/bin")]
     public void MacSystemFoldersCannotBeWipedEvenWithAnOldServerPolicy(string command)
     {
+        if (OperatingSystem.IsWindows())
+        {
+            return; // /Users 这类 Mac 路径在 Windows 上会被当成当前盘的 \Users，没有意义
+        }
         // 服务端还是老策略（只认 Windows 目录）：Mac 上照样拦下
         var config = PolicyConfig.LoadDefault();
         config.NoDeleteRoots.RemoveAll(r => r.StartsWith('/'));
@@ -219,6 +223,10 @@ public class UnixCommandRulesTests
     [InlineData("rm -rf ~/Documents/报价/旧版")]
     public void OrdinaryMacFoldersOnlyNeedConfirming(string command)
     {
+        if (OperatingSystem.IsWindows())
+        {
+            return; // /Users 这类 Mac 路径在 Windows 上会被当成当前盘的 \Users，没有意义
+        }
         CommandPolicy.MacFloorForTests = true;
         using var _ = CommandAnalyzer.UseDialect(unix: true);
         var d = new CommandPolicy(PolicyConfig.LoadDefault()).EvaluateCommand(command, Path.GetTempPath());

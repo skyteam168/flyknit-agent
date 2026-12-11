@@ -193,7 +193,9 @@ public sealed class SourceControlFeature : IBridgeModule
     private static string? ToWorkspace(string root, string workspace, string repoPath)
     {
         var full = Path.GetFullPath(Path.Combine(root, repoPath));
-        var rel = Path.GetRelativePath(workspace, full);
+        // git 给的仓库根是解析过链接的真实路径（Mac 的临时目录 /var 其实是 /private/var），
+        // 工作区可能是带链接的写法：两边都解析成真实路径再比，否则工作区里的文件会被当成在外面
+        var rel = Path.GetRelativePath(Security.PathResolver.RealPath(Path.GetFullPath(workspace)), Security.PathResolver.RealPath(full));
         return Path.IsPathRooted(rel) || rel == ".." || rel.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) ? null : rel;
     }
 
