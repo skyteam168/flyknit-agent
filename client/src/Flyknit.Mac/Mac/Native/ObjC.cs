@@ -17,6 +17,7 @@ internal static class ObjC
     [DllImport(Lib)] public static extern void objc_registerClassPair(IntPtr cls);
     [DllImport(Lib)] [return: MarshalAs(UnmanagedType.I1)] public static extern bool class_addMethod(IntPtr cls, IntPtr sel, IntPtr imp, string types);
     [DllImport(Lib)] public static extern IntPtr object_getClass(IntPtr obj);
+    [DllImport(Lib)] public static extern IntPtr class_replaceMethod(IntPtr cls, IntPtr sel, IntPtr imp, string types);
     [DllImport(Lib)] public static extern IntPtr class_getName(IntPtr cls);
     [DllImport(Lib)] public static extern IntPtr objc_autoreleasePoolPush();
     [DllImport(Lib)] public static extern void objc_autoreleasePoolPop(IntPtr pool);

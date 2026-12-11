@@ -24,6 +24,7 @@ public sealed class MacMainWindow : IWindowActions
     private readonly CoreWebView2 _web;
     private bool _topmost;
     private bool _silent;
+    private bool _closeHooked;
     private readonly MacWindowKeeper _keeper = new();
     private MacStatusItem? _status;
     /// <summary>从菜单栏「退出」、服务端要求退出、重新登录时为 true：这时关窗才真的关。</summary>
@@ -47,6 +48,12 @@ public sealed class MacMainWindow : IWindowActions
 
     /// <summary>菜单栏图标和窗口都好了（自检用）。</summary>
     public event Action? Ready;
+
+    /// <summary>注销、关机时系统要退出：收好后台服务（Program 接上）。</summary>
+    public Action? SystemQuit { get; set; }
+
+    /// <summary>全局快捷键注册成功没有（自检用）。</summary>
+    internal bool HotKeyRegistered { get; private set; }
 
     internal MacWindowKeeper Keeper => _keeper;
 
@@ -91,7 +98,8 @@ public sealed class MacMainWindow : IWindowActions
                 Log.Warn("丢弃一条没带通道口令的页面消息（可能来自预览内容）");
             }
         });
-        _window.RegisterWindowClosingHandler((_, _) => OnClosing());
+        // 接管了 windowShouldClose: 以后由那边问过了，这里不再问第二遍
+        _window.RegisterWindowClosingHandler((_, _) => !_closeHooked && OnClosing());
         _window.RegisterWindowCreatedHandler((_, _) => OnCreated());
         Bridge = new WebBridge(_web, Dispatcher, host, settings, this);
         Bridge.PendingConfirmsChanged += count => Dispatcher.BeginInvoke(() => _status?.SetBadge(count));
@@ -151,6 +159,8 @@ public sealed class MacMainWindow : IWindowActions
     private void OnCreated()
     {
         _keeper.Attach("FlyknitBuddy");
+        // 红色关闭按钮：OnClosing 返回 true = 不关
+        _closeHooked = _keeper.HookClose(() => !OnClosing());
         var icon = Path.Combine(AppContext.BaseDirectory, "Assets", "flyknitbuddy.png");
         _status = MacStatusItem.TryCreate(icon);
         _status?.SetMenu(Menu());
@@ -162,13 +172,38 @@ public sealed class MacMainWindow : IWindowActions
                 _keeper.Show();
             }
         });
-        if (_silent && _keeper.Attached && _status is not null)
+        // Cmd+Q、程序坞「退出」走我们的退出（还有任务在跑先问）；注销关机不拦
+        MacAppHooks.HookTerminate(Quit, () => SystemQuit?.Invoke());
+        RegisterHotKey();
+        if (_silent && CanHide)
         {
             _ignoreActivationUntil = DateTime.UtcNow.AddSeconds(3);
             _keeper.Hide();
         }
-        Log.Info($"Mac 主窗口就绪：窗口{(_keeper.Attached ? "已找到" : "没找到")}，菜单栏图标{(_status is null ? "没建成" : "已建")}");
+        Log.Info($"Mac 主窗口就绪：窗口{(_keeper.Attached ? "已找到" : "没找到")}，关窗{(_closeHooked ? "已接管" : "没接管")}，菜单栏图标{(_status is null ? "没建成" : "已建")}");
         Ready?.Invoke();
+    }
+
+    /// <summary>能藏到后台：找到了窗口、接管了关窗、有菜单栏图标可以叫回来。缺一样就不藏，免得窗口找不回。</summary>
+    private bool CanHide => _keeper.Attached && _closeHooked && _status is not null;
+
+    private void RegisterHotKey()
+    {
+        var binding = Flyknit.Core.Settings.Shortcuts.Resolve(_settings.Shortcuts).GetValueOrDefault("window.toggle");
+        HotKeyRegistered = MacAppHooks.SetHotKey(binding, ToggleNow);
+    }
+
+    /// <summary>全局快捷键：窗口在最前面就收起，否则拿出来（和 Windows 一样）。</summary>
+    private void ToggleNow()
+    {
+        if (CanHide && _keeper.IsFrontmost)
+        {
+            _keeper.Hide();
+        }
+        else
+        {
+            ShowNow();
+        }
     }
 
     /// <summary>点红色关闭按钮：藏到后台（返回 true = 不关）。真的退出时问一句。</summary>
@@ -178,7 +213,7 @@ public sealed class MacMainWindow : IWindowActions
         {
             return false;
         }
-        if (_keeper.Attached && _status is not null)
+        if (CanHide)
         {
             _keeper.Hide();
             if (!_toldBackground)
@@ -222,7 +257,7 @@ public sealed class MacMainWindow : IWindowActions
 
     public void HideMain()
     {
-        if (_keeper.Attached && _status is not null)
+        if (CanHide)
         {
             _keeper.Hide();
         }
@@ -312,10 +347,7 @@ public sealed class MacMainWindow : IWindowActions
         // 系统标题栏自己能拖
     }
 
-    public void RefreshHotkey()
-    {
-        // Mac 版还没有全局热键
-    }
+    public void RefreshHotkey() => Dispatcher.BeginInvoke(RegisterHotKey);
 
     private void Activate()
     {

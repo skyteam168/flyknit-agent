@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.InteropServices;
 using Flyknit.Client.Mac.Native;
 using Flyknit.Client.Services;
 
@@ -10,9 +11,11 @@ namespace Flyknit.Client.Mac;
 /// 由激活通知把窗口叫回来；不隐藏的话 App 还在前台，点程序坞图标什么也不会发生。
 /// 全部在主线程上调。
 /// </summary>
-public sealed class MacWindowKeeper
+public sealed unsafe class MacWindowKeeper
 {
     private IntPtr _window;
+    private static Func<bool>? _shouldClose;
+    private static IntPtr _originalShouldClose;
 
     /// <summary>窗口刚建好时调：记下这个 NSWindow。找不到返回 false（之后藏起 / 叫回都不做）。</summary>
     public bool Attach(string title)
@@ -52,7 +55,53 @@ public sealed class MacWindowKeeper
 
     public bool Attached => _window != IntPtr.Zero;
 
+    /// <summary>
+    /// 接管「点红色关闭按钮」：Photino 在 Mac 上不理会关窗回调里的「不要关」（CI 自检里窗口直接关了、程序退出），
+    /// 所以直接换掉窗口 delegate 的 windowShouldClose:。shouldClose 返回 false = 不关（藏起来）；
+    /// 返回 true 时照旧交给 Photino 原来的处理（真的退出）。
+    /// </summary>
+    public bool HookClose(Func<bool> shouldClose)
+    {
+        if (!Attached)
+        {
+            return false;
+        }
+        var del = ObjC.Send(_window, ObjC.Sel("delegate"));
+        if (del == IntPtr.Zero)
+        {
+            Log.Warn("主窗口没有 delegate，关窗留后台用不了");
+            return false;
+        }
+        _shouldClose = shouldClose;
+        _originalShouldClose = ObjC.class_replaceMethod(ObjC.object_getClass(del), ObjC.Sel("windowShouldClose:"),
+            (IntPtr)(delegate* unmanaged<IntPtr, IntPtr, IntPtr, byte>)&WindowShouldClose, "c@:@");
+        Log.Info($"已接管关窗（{ObjC.ClassName(del)}，原来{(_originalShouldClose == IntPtr.Zero ? "没有" : "有")} windowShouldClose:）");
+        return true;
+    }
+
+    [UnmanagedCallersOnly]
+    private static byte WindowShouldClose(IntPtr self, IntPtr cmd, IntPtr sender)
+    {
+        try
+        {
+            if (_shouldClose is { } ask && !ask())
+            {
+                return 0;
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("关窗回调出错", ex);
+        }
+        return _originalShouldClose != IntPtr.Zero
+            ? ((delegate* unmanaged<IntPtr, IntPtr, IntPtr, byte>)_originalShouldClose)(self, cmd, sender)
+            : (byte)1;
+    }
+
     public bool IsVisible => Attached && ObjC.SendReturnBool(_window, ObjC.Sel("isVisible"));
+
+    /// <summary>窗口开着并且 App 在前台（这时按快捷键是「收起」，否则是「拿出来」）。</summary>
+    public bool IsFrontmost => IsVisible && ObjC.SendReturnBool(ObjC.App, ObjC.Sel("isActive"));
 
     public void Hide()
     {

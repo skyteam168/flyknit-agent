@@ -1,0 +1,166 @@
+using System;
+using System.Runtime.InteropServices;
+using Flyknit.Client.Mac.Native;
+using Flyknit.Client.Services;
+using Flyknit.Core.Platform;
+
+namespace Flyknit.Client.Mac;
+
+/// <summary>
+/// 两个 Photino 管不到的系统钩子：
+/// 1. 全局快捷键（Carbon RegisterEventHotKey）：不要「辅助功能」权限，程序不在前台也能用；
+/// 2. Cmd+Q / 程序坞「退出」：AppKit 会问 NSApp 的 delegate「能不能退出」（applicationShouldTerminate:）。
+///    员工按的：先拒掉，交给我们自己的「退出」走一遍（还有任务在跑会先问）；
+///    注销、关机、脚本发来的退出（带 Apple Event）：不拦，否则会把员工的注销卡住，先收好后台服务再放行。
+/// 全部在主线程上调。
+/// </summary>
+public static unsafe class MacAppHooks
+{
+    private const string Carbon = "/System/Library/Frameworks/Carbon.framework/Carbon";
+    private const uint KeyboardClass = 0x6B657962;  // 'keyb'
+    private const uint HotKeyPressed = 5;           // kEventHotKeyPressed
+    private const uint DirectObject = 0x2D2D2D2D;   // '----'
+    private const uint HotKeyIdType = 0x686B6964;   // 'hkid'
+    private const uint Signature = 0x464C594B;      // 'FLYK'
+
+    private const nuint TerminateCancel = 0;
+    private const nuint TerminateNow = 1;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct EventTypeSpec
+    {
+        public uint EventClass;
+        public uint EventKind;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct EventHotKeyId
+    {
+        public uint Signature;
+        public uint Id;
+    }
+
+    [DllImport(Carbon)] private static extern IntPtr GetEventDispatcherTarget();
+    [DllImport(Carbon)] private static extern int InstallEventHandler(IntPtr target, IntPtr handler, uint count, EventTypeSpec[] types, IntPtr userData, out IntPtr handlerRef);
+    [DllImport(Carbon)] private static extern int RegisterEventHotKey(uint keyCode, uint modifiers, EventHotKeyId id, IntPtr target, uint options, out IntPtr hotKeyRef);
+    [DllImport(Carbon)] private static extern int UnregisterEventHotKey(IntPtr hotKeyRef);
+    [DllImport(Carbon)] private static extern int GetEventParameter(IntPtr evt, uint name, uint type, IntPtr actualType, nuint size, IntPtr actualSize, out EventHotKeyId data);
+
+    private static bool _handlerInstalled;
+    private static IntPtr _hotKey;
+    private static Action? _onHotKey;
+    private static Action? _onQuitRequested;
+    private static Action? _onSystemQuit;
+
+    /// <summary>注册（或换掉）切换主窗口的全局快捷键。返回是否注册成功；binding 为空表示员工停用了。</summary>
+    public static bool SetHotKey(string? binding, Action onPressed)
+    {
+        if (!OperatingSystem.IsMacOS())
+        {
+            return false;
+        }
+        _onHotKey = onPressed;
+        if (_hotKey != IntPtr.Zero)
+        {
+            UnregisterEventHotKey(_hotKey);
+            _hotKey = IntPtr.Zero;
+        }
+        if (MacKeys.Parse(binding) is not { } key)
+        {
+            Log.Info($"全局快捷键已停用或认不出（{binding}）");
+            return false;
+        }
+        if (!_handlerInstalled)
+        {
+            var types = new[] { new EventTypeSpec { EventClass = KeyboardClass, EventKind = HotKeyPressed } };
+            var status = InstallEventHandler(GetEventDispatcherTarget(),
+                (IntPtr)(delegate* unmanaged<IntPtr, IntPtr, IntPtr, int>)&OnHotKeyEvent, 1, types, IntPtr.Zero, out _);
+            if (status != 0)
+            {
+                Log.Warn($"装全局快捷键回调失败（{status}）");
+                return false;
+            }
+            _handlerInstalled = true;
+        }
+        var result = RegisterEventHotKey(key.KeyCode, key.Modifiers, new EventHotKeyId { Signature = Signature, Id = 1 },
+            GetEventDispatcherTarget(), 0, out _hotKey);
+        if (result != 0)
+        {
+            _hotKey = IntPtr.Zero;
+            Log.Warn($"注册全局快捷键 {binding} 失败（{result}，可能被别的程序占用）");
+            return false;
+        }
+        Log.Info($"全局快捷键已注册：window.toggle = {binding}");
+        return true;
+    }
+
+    /// <summary>接管「退出」：onQuitRequested 是员工按 Cmd+Q / 程序坞退出，onSystemQuit 是注销、关机。</summary>
+    public static bool HookTerminate(Action onQuitRequested, Action onSystemQuit)
+    {
+        if (!OperatingSystem.IsMacOS())
+        {
+            return false;
+        }
+        _onQuitRequested = onQuitRequested;
+        _onSystemQuit = onSystemQuit;
+        var app = ObjC.App;
+        var imp = (IntPtr)(delegate* unmanaged<IntPtr, IntPtr, IntPtr, nuint>)&ShouldTerminate;
+        var del = ObjC.Send(app, ObjC.Sel("delegate"));
+        if (del != IntPtr.Zero)
+        {
+            // Photino 自己的 delegate：只换掉这一个方法（没有就加上），其余照旧
+            ObjC.class_replaceMethod(ObjC.object_getClass(del), ObjC.Sel("applicationShouldTerminate:"), imp, "Q@:@");
+            Log.Info($"已接管退出（{ObjC.ClassName(del)}）");
+        }
+        else
+        {
+            var cls = ObjC.objc_allocateClassPair(ObjC.Class("NSObject"), "FlyknitAppDelegate", IntPtr.Zero);
+            ObjC.class_addMethod(cls, ObjC.Sel("applicationShouldTerminate:"), imp, "Q@:@");
+            ObjC.objc_registerClassPair(cls);
+            var mine = ObjC.Send(ObjC.Send(cls, ObjC.Sel("alloc")), ObjC.Sel("init"));
+            ObjC.Send(app, ObjC.Sel("setDelegate:"), mine);
+            Log.Info("已接管退出（新 delegate）");
+        }
+        return true;
+    }
+
+    [UnmanagedCallersOnly]
+    private static int OnHotKeyEvent(IntPtr callRef, IntPtr evt, IntPtr userData)
+    {
+        try
+        {
+            if (GetEventParameter(evt, DirectObject, HotKeyIdType, IntPtr.Zero, (nuint)sizeof(EventHotKeyId), IntPtr.Zero, out var id) == 0
+                && id.Signature == Signature)
+            {
+                _onHotKey?.Invoke();
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("全局快捷键回调出错", ex);
+        }
+        return 0;
+    }
+
+    [UnmanagedCallersOnly]
+    private static nuint ShouldTerminate(IntPtr self, IntPtr cmd, IntPtr sender)
+    {
+        try
+        {
+            var appleEvent = ObjC.Send(ObjC.Send(ObjC.Class("NSAppleEventManager"), ObjC.Sel("sharedAppleEventManager")), ObjC.Sel("currentAppleEvent"));
+            if (appleEvent != IntPtr.Zero)
+            {
+                Log.Info("系统要求退出（注销 / 关机 / 脚本），收好后台服务后退出");
+                _onSystemQuit?.Invoke();
+                return TerminateNow;
+            }
+            _onQuitRequested?.Invoke();
+            return TerminateCancel;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("退出回调出错", ex);
+            return TerminateNow;
+        }
+    }
+}

@@ -50,9 +50,10 @@ Mac 端在 `claude/macos-client` 分支上单独开发。Windows 端（`main`）
 - 点窗口的红色关闭按钮只是藏起来：任务、定时任务、手机派来的活照常跑。第一次藏起来时弹一条通知告诉员工去菜单栏找。点程序坞图标、Cmd-Tab 切回来、点菜单栏「打开」都能把窗口叫回来。
 - 只有菜单栏「退出」才真的退出，还有任务在跑会先问。菜单栏图标没建成时，关窗就是退出，免得窗口藏起来找不回。
 - 开机自启（`--silent`）只放菜单栏图标，不弹窗口。
-- 实现：Photino 没有这些接口，`Mac/Native/ObjC.cs` 直接调 Objective-C 运行时（NSStatusItem、NSMenu、`orderOut:`、`[NSApp hide:]`、激活通知）。
-- 验证：CI 用 `FLYKNIT_MAC_SELFTEST=1` 在真 Mac 上自检。它会检查菜单栏图标建成，模拟点关闭按钮，确认窗口藏起来、程序还在，再从菜单栏「打开」，确认窗口回来了。还没在员工的 Mac 上手动点过。
-- 已知：按 Cmd+Q 走的是 Photino 自带的退出，不会先问「还有任务在跑」。
+- 实现：Photino 没有这些接口，`Mac/Native/ObjC.cs` 直接调 Objective-C 运行时（NSStatusItem、NSMenu、`orderOut:`、`[NSApp hide:]`、激活通知）。Photino 在 Mac 上不理会关窗回调里的「不要关」（CI 自检里窗口直接关掉、程序退出了），所以关窗是直接换掉窗口 delegate 的 `windowShouldClose:`；真退出时再交回 Photino 原来的处理。三样（找到窗口、接管关窗、菜单栏图标）缺一样就不藏窗口，关窗即退出，免得找不回。
+- 验证：CI 用 `FLYKNIT_MAC_SELFTEST=1` 在真 Mac 上自检。它会检查菜单栏图标建成、全局快捷键注册上；模拟点关闭按钮，确认窗口藏起来、程序还在；从菜单栏「打开」，确认窗口回来；再模拟 Cmd+Q，确认先问了。还没在员工的 Mac 上手动点过。
+- **全局快捷键**：默认 ⌘⇧空格（Command+Shift+Space）切换主窗口。Windows 的 Ctrl+Alt+Space 在 Mac 上是系统「切换输入法」，所以 Mac 换了默认值（Core `Shortcuts` 按系统选，Windows 不变）；员工在设置里改过的照用。用 Carbon 的 `RegisterEventHotKey`，不要「辅助功能」权限。被别的程序占了会注册失败，日志里有记录，员工可以在设置里换一个。划词翻译、截图提问、录音纪要、语音的全局快捷键 Mac 上还没有（这几项功能本身还没做）。
+- **Cmd+Q / 程序坞「退出」**：和菜单栏「退出」一样，还有任务在跑会先问。做法是接管 `applicationShouldTerminate:`：员工按的先拒掉，交给我们的退出流程；注销、关机、脚本发来的退出（带 Apple Event）不拦（拦了会卡住员工注销），先存设置、停后台服务再放行。CI 自检用 `[NSApp terminate:]` 模拟，回答「不退出」后程序和窗口都还在；真按 Cmd+Q 的那条菜单路径没在 CI 里按过。
 
 **登录**：同一个 `login.html`。Windows 的「授权登录」靠 Windows 替员工担保账号，Mac 没有这个担保，所以 Mac 上只走「服务器地址 + 注册密钥」，开通文件里的服务器地址会预先填好。
 
@@ -81,7 +82,8 @@ IT 批量装可以在终端里去掉下载标记，员工就不用自己点了�
 
 **第 2 步剩下的**
 - 在真 Mac 上逐项点一遍（第一版只在 CI 里启动过，没人点过界面）。
-- 全局快捷键、通知按钮（UNUserNotificationCenter，要正式签名后才能用）、Cmd+Q 退出前先问。
+- 通知按钮（UNUserNotificationCenter，要正式签名后才能用）。
+- 界面里的快捷键（新建对话、搜索等）在 Mac 上还是 Ctrl，没换成 Command。
 - 资料库 / 媒体 / 通知图片换成自定义协议，拖入文件。
 
 **第 3 步：其他能力**

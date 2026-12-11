@@ -53,7 +53,8 @@ public static class Shortcuts
 
         // 窗口
         new ShortcutCommand("window.fullscreen", "window", "F11"),
-        new ShortcutCommand("window.toggle", "window", "Ctrl+Alt+Space", Global: true),
+        // Mac 上 Control+Option+空格 是系统「切换到下一个输入法」，中文 / 越南语员工天天要用，换成 Command+Shift+空格
+        new ShortcutCommand("window.toggle", "window", PlatformDefault("Ctrl+Alt+Space", mac: "Meta+Shift+Space", OperatingSystem.IsMacOS()), Global: true),
 
         // 划词翻译：在任何程序里选中文字后按下，就地弹出译文
         new ShortcutCommand("selection.translate", "window", "Ctrl+Alt+T", Global: true),
@@ -67,6 +68,9 @@ public static class Shortcuts
         // 语音对话：打开语音对话浮层；开着时按下 = 结束（docs/voice-chat.md）
         new ShortcutCommand("voice.toggle", "window", "Ctrl+Alt+V", Global: true),
     };
+
+    /// <summary>默认按键按系统选：Windows（和其他）用第一个，Mac 用 mac。</summary>
+    internal static string PlatformDefault(string windows, string mac, bool isMac) => isMac ? mac : windows;
 
     /// <summary>修饰键的固定顺序，保证 "Shift+Ctrl+B" 和 "Ctrl+Shift+B" 算同一个键。</summary>
     private static readonly string[] ModifierOrder = { "Ctrl", "Alt", "Shift", "Meta" };

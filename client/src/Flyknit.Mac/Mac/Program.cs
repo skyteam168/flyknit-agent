@@ -135,6 +135,8 @@ public static class Program
         });
 
         main.BackgroundNotice = text => notifications.ShowNotice("FlyknitBuddy", text);
+        // 注销、关机：系统直接结束进程，先在这里把设置存好、后台服务停掉
+        main.SystemQuit = () => Shutdown(settings, host, notifications, noticeWatcher, instructions, channels);
         if (Environment.GetEnvironmentVariable("FLYKNIT_MAC_SELFTEST") == "1")
         {
             MacSelfTest.Attach(main);
@@ -158,8 +160,14 @@ public static class Program
         }
     }
 
+    private static int _shutDown;
+
     private static void Shutdown(AppSettings settings, AgentHost host, NotificationService notifications, params IDisposable[] services)
     {
+        if (Interlocked.Exchange(ref _shutDown, 1) == 1)
+        {
+            return;
+        }
         // 兜底：后面任何一步卡住，最多再等 3 秒就结束进程（和 Windows 版一样）
         new Thread(() =>
         {
