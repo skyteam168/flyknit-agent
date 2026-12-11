@@ -99,16 +99,52 @@ public class UnixPtyTests
     public async Task CtrlCInterruptsForegroundProgram()
     {
         if (!OperatingSystem.IsMacOS() && !OperatingSystem.IsLinux()) return;
-        // 没有控制终端时，按 Ctrl+C（\x03）不会给前台程序发 SIGINT，sleep 会一直睡到 30 秒
-        using var pty = Sh("echo READY; sleep 30; echo AFTER-$?");
+        // 没有控制终端（或终端的前台进程组没设上）时，按 Ctrl+C（\x03）不会给前台程序发 SIGINT，sleep 会一直睡到 30 秒
+        var (code, text) = await InterruptAsync("/bin/sh", new[] { "-c", "echo READY; sleep 30; echo AFTER-$?" }, 10);
+        if (code != 128 + 2)
+        {
+            // 失败时把能查原因的信息都带上（只在真 Mac 上能看到）
+            var diag = new StringBuilder();
+            diag.AppendLine($"Ctrl+C 没有打断前台程序（退出码 {code?.ToString() ?? "超时"}）。输出：{text}");
+            diag.AppendLine("--- 进程 / 终端：" + await RunAsync("/bin/sh", new[] { "-c",
+                "ps -o pid,pgid,tpgid,sess,stat -p $$; ps -o sigignore= -p $$ 2>&1; ps -o sigmask= -p $$ 2>&1; stty -a; echo DONE" }));
+            var perl = await InterruptAsync("/usr/bin/perl", new[] { "-MPOSIX", "-e",
+                "POSIX::tcsetpgrp(0, getpgrp()) or print \"tcsetpgrp: $!\\n\"; exec @ARGV", "/bin/sh", "-c", "echo READY; sleep 30" }, 4);
+            diag.AppendLine($"--- perl tcsetpgrp：{perl.Code?.ToString() ?? "超时"} {perl.Text}");
+            var bash = await InterruptAsync("/bin/bash", new[] { "-c", "set -m; /usr/bin/true; set +m; echo READY; sleep 30" }, 4);
+            diag.AppendLine($"--- bash set -m：{bash.Code?.ToString() ?? "超时"} {bash.Text}");
+            Assert.Fail(diag.ToString());
+        }
+    }
+
+    private static async Task<(int? Code, string Text)> InterruptAsync(string file, string[] args, int seconds)
+    {
+        if (!File.Exists(file))
+        {
+            return (null, "（没有 " + file + "）");
+        }
+        using var pty = Flyknit.Core.Terminal.UnixPty.Start(file, args, Path.GetTempPath(), 80, 24);
         var all = new StringBuilder();
-        await ReadUntilAsync(pty, all, "READY");
+        await ReadUntilAsync(pty, all, "READY", 5);
         await Task.Delay(300);
-        var sw = Stopwatch.StartNew();
         pty.Write("\x03");
-        var code = await pty.WaitForExitAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(8), "Ctrl+C 没有打断前台程序");
-        Assert.Equal(128 + 2, code); // SIGINT
+        var reading = ReadUntilAsync(pty, all, "\u0000never", seconds);
+        try
+        {
+            var code = await pty.WaitForExitAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(seconds));
+            return (code, all.ToString());
+        }
+        catch (TimeoutException)
+        {
+            return (null, all.ToString());
+        }
+    }
+
+    private static async Task<string> RunAsync(string file, string[] args)
+    {
+        using var pty = Flyknit.Core.Terminal.UnixPty.Start(file, args, Path.GetTempPath(), 80, 24);
+        var all = new StringBuilder();
+        return await ReadUntilAsync(pty, all, "DONE", 5);
     }
 
     [Fact]
