@@ -47,8 +47,12 @@ public static unsafe class MacAppHooks
     [DllImport(Carbon)] private static extern int GetEventParameter(IntPtr evt, uint name, uint type, IntPtr actualType, nuint size, IntPtr actualSize, out EventHotKeyId data);
 
     private static bool _handlerInstalled;
-    private static IntPtr _hotKey;
-    private static Action? _onHotKey;
+    /// <summary>已注册的全局快捷键：编号 → （系统句柄，按下时做什么）。</summary>
+    private static readonly System.Collections.Generic.Dictionary<uint, (IntPtr Ref, Action OnPressed)> HotKeys = new();
+
+    /// <summary>快捷键编号：1 = 切换主窗口，2 = 划词翻译。</summary>
+    public const uint WindowToggleId = 1;
+    public const uint TranslateId = 2;
     private static Action? _onQuitRequested;
     private static Action? _onSystemQuit;
 
@@ -56,21 +60,22 @@ public static unsafe class MacAppHooks
     public static bool AllowTerminate { get; set; }
 
     /// <summary>注册（或换掉）切换主窗口的全局快捷键。返回是否注册成功；binding 为空表示员工停用了。</summary>
-    public static bool SetHotKey(string? binding, Action onPressed)
+    public static bool SetHotKey(string? binding, Action onPressed) => SetHotKey(WindowToggleId, "window.toggle", binding, onPressed);
+
+    /// <summary>注册（或换掉）编号为 id 的全局快捷键（name 只用来记日志）。</summary>
+    public static bool SetHotKey(uint id, string name, string? binding, Action onPressed)
     {
         if (!OperatingSystem.IsMacOS())
         {
             return false;
         }
-        _onHotKey = onPressed;
-        if (_hotKey != IntPtr.Zero)
+        if (HotKeys.Remove(id, out var old) && old.Ref != IntPtr.Zero)
         {
-            UnregisterEventHotKey(_hotKey);
-            _hotKey = IntPtr.Zero;
+            UnregisterEventHotKey(old.Ref);
         }
         if (MacKeys.Parse(binding) is not { } key)
         {
-            Log.Info($"全局快捷键已停用或认不出（{binding}）");
+            Log.Info($"全局快捷键 {name} 已停用或认不出（{binding}）");
             return false;
         }
         if (!_handlerInstalled)
@@ -85,15 +90,15 @@ public static unsafe class MacAppHooks
             }
             _handlerInstalled = true;
         }
-        var result = RegisterEventHotKey(key.KeyCode, key.Modifiers, new EventHotKeyId { Signature = Signature, Id = 1 },
-            GetEventDispatcherTarget(), 0, out _hotKey);
+        var result = RegisterEventHotKey(key.KeyCode, key.Modifiers, new EventHotKeyId { Signature = Signature, Id = id },
+            GetEventDispatcherTarget(), 0, out var hotKey);
         if (result != 0)
         {
-            _hotKey = IntPtr.Zero;
-            Log.Warn($"注册全局快捷键 {binding} 失败（{result}，可能被别的程序占用）");
+            Log.Warn($"注册全局快捷键 {name} = {binding} 失败（{result}，可能被别的程序占用）");
             return false;
         }
-        Log.Info($"全局快捷键已注册：window.toggle = {binding}");
+        HotKeys[id] = (hotKey, onPressed);
+        Log.Info($"全局快捷键已注册：{name} = {binding}");
         return true;
     }
 
@@ -144,7 +149,10 @@ public static unsafe class MacAppHooks
             if (GetEventParameter(evt, DirectObject, HotKeyIdType, IntPtr.Zero, (nuint)sizeof(EventHotKeyId), IntPtr.Zero, out var id) == 0
                 && id.Signature == Signature)
             {
-                _onHotKey?.Invoke();
+                if (HotKeys.TryGetValue(id.Id, out var hotKey))
+                {
+                    hotKey.OnPressed();
+                }
             }
         }
         catch (Exception ex)

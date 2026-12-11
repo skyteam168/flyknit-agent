@@ -1,3 +1,4 @@
+using System.Linq;
 namespace Flyknit.Core.Platform;
 
 /// <summary>
@@ -25,6 +26,42 @@ public static class MacKeys
         ["F8"] = 0x64, ["F9"] = 0x65, ["F10"] = 0x6D, ["F11"] = 0x67, ["F12"] = 0x6F,
         ["Left"] = 0x7B, ["Right"] = 0x7C, ["Down"] = 0x7D, ["Up"] = 0x7E,
     };
+
+    /// <summary>
+    /// 菜单里显示的样子：「Ctrl+Alt+T」→「⌃⌥T」，修饰键按 Mac 的习惯顺序（⌃⌥⇧⌘）。空的返回空串。
+    /// </summary>
+    public static string Display(string? binding)
+    {
+        if (string.IsNullOrWhiteSpace(binding))
+        {
+            return "";
+        }
+        var parts = binding.Split('+', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        var mods = "";
+        foreach (var (name, symbol) in new[] { ("Ctrl", "⌃"), ("Alt", "⌥"), ("Shift", "⇧"), ("Meta", "⌘") })
+        {
+            if (parts.Any(p => p.Equals(name, StringComparison.OrdinalIgnoreCase)))
+            {
+                mods += symbol;
+            }
+        }
+        var key = parts.LastOrDefault(p => p.ToLowerInvariant() is not ("ctrl" or "alt" or "shift" or "meta")) ?? "";
+        key = key.ToLowerInvariant() switch
+        {
+            "space" => "Space",
+            "enter" => "↩",
+            "backspace" => "⌫",
+            "delete" => "⌦",
+            "escape" => "Esc",
+            "tab" => "⇥",
+            "up" => "↑",
+            "down" => "↓",
+            "left" => "←",
+            "right" => "→",
+            _ => key.Length == 1 ? key.ToUpperInvariant() : key,
+        };
+        return mods + key;
+    }
 
     public static (uint KeyCode, uint Modifiers)? Parse(string? binding)
     {

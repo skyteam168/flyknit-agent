@@ -65,6 +65,10 @@ public sealed class MacMainWindow : IWindowActions
 
     internal MacFloatingBall? Ball => _ball;
 
+    internal AgentHost Host => _host;
+
+    internal AppSettings Settings => _settings;
+
     public MacMainWindow(AgentHost host, AppSettings settings)
     {
         _host = host;
@@ -185,15 +189,16 @@ public sealed class MacMainWindow : IWindowActions
         }
         if (OperatingSystem.IsMacOS())
         {
-            MacAppHooks.AllowTerminate = true;
-            Native.ObjC.Send(Native.ObjC.App, Native.ObjC.Sel("terminate:"), IntPtr.Zero);
-            // terminate: 正常不会返回（直接结束进程）；CI 里看到它在这里返回了、进程要等看门狗 3 秒后强杀。
-            // 收尾已经做完，直接结束
-            Log.Info("退出流程：terminate: 没有结束进程，直接退出");
-            Environment.Exit(0);
+            // 收尾已经做完（设置存好、后台服务停了）。CI 里看到 [NSApp terminate:] 之后进程卡在 .NET 的退出处理里，
+            // 要等看门狗 3 秒后强杀；这里直接结束进程。WebKit 的子进程会跟着父进程退出
+            Log.Info("退出流程：结束进程");
+            _exit(0);
         }
         _window.Close();
     });
+
+    [System.Runtime.InteropServices.DllImport("libc")]
+    private static extern void _exit(int status);
 
     /// <summary>真的退出前的收尾（Program 接上：存设置、停后台服务、需要时重开）。</summary>
     public Action? FinalQuit { get; set; }
@@ -234,9 +239,108 @@ public sealed class MacMainWindow : IWindowActions
 
     private void RegisterHotKey()
     {
-        var binding = Flyknit.Core.Settings.Shortcuts.Resolve(_settings.Shortcuts).GetValueOrDefault("window.toggle");
-        HotKeyRegistered = MacAppHooks.SetHotKey(binding, ToggleNow);
+        var resolved = Flyknit.Core.Settings.Shortcuts.Resolve(_settings.Shortcuts);
+        HotKeyRegistered = MacAppHooks.SetHotKey(resolved.GetValueOrDefault("window.toggle"), ToggleNow);
+        TranslateHotKeyRegistered = MacAppHooks.SetHotKey(MacAppHooks.TranslateId, "selection.translate",
+            resolved.GetValueOrDefault("selection.translate"), () => _ = TranslateSelectionAsync());
     }
+
+    /// <summary>划词翻译的全局快捷键注册成功没有（自检用）。</summary>
+    internal bool TranslateHotKeyRegistered { get; private set; }
+
+    // —— 划词翻译 ——
+
+    private MacTranslatePopup? _translatePopup;
+    private bool _capturingSelection;
+
+    internal MacTranslatePopup? TranslatePopup => _translatePopup;
+
+    /// <summary>把一段代码排到主线程上做，等它做完拿结果（剪贴板、发按键要在主线程上）。</summary>
+    private Task<object?> OnMain(Func<object?> work)
+    {
+        var done = new TaskCompletionSource<object?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Dispatcher.BeginInvoke(() =>
+        {
+            try
+            {
+                done.TrySetResult(work());
+            }
+            catch (Exception ex)
+            {
+                done.TrySetException(ex);
+            }
+        });
+        return done.Task;
+    }
+
+    /// <summary>
+    /// 读出前台程序里选中的文字，在鼠标旁边弹出译文。什么都没选中（或者没有辅助功能权限）也照样弹出来，
+    /// 员工可以直接在里面输入或粘贴。
+    /// </summary>
+    internal async Task TranslateSelectionAsync()
+    {
+        if (_capturingSelection)
+        {
+            return; // 上一次还在取词，连按热键不重复弹
+        }
+        _capturingSelection = true;
+        try
+        {
+            var anchor = (Native.ObjC.NSPoint)(await OnMain(() =>
+                Native.ObjC.SendReturnPoint(Native.ObjC.Class("NSEvent"), Native.ObjC.Sel("mouseLocation"))))!;
+            (MacSelection.Outcome Outcome, string Text) captured;
+            try
+            {
+                captured = await MacSelection.CaptureAsync(OnMain);
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("划词翻译：读取选中文字失败", ex);
+                captured = (MacSelection.Outcome.Ok, "");
+            }
+            if (captured.Outcome != MacSelection.Outcome.Ok)
+            {
+                Log.Info($"划词翻译：没有读选区（{captured.Outcome}）");
+            }
+            var (text, truncated) = Flyknit.Core.Translation.SelectionTranslation.Clean(captured.Text);
+            await OnMain(() =>
+            {
+                // 取完词再关旧的：热键可能就是在旧浮窗里选了字按的
+                _translatePopup = MacTranslatePopup.Open(_host.Server, _settings, NativeStrings.Language, Dispatcher.BeginInvoke,
+                    text, anchor, truncated, captured.Outcome == MacSelection.Outcome.NoPermission, captured.Outcome == MacSelection.Outcome.SecureInput);
+                if (_translatePopup is { } popup)
+                {
+                    popup.ContinueRequested += ContinueTranslation;
+                    popup.Closed += () =>
+                    {
+                        if (_translatePopup == popup)
+                        {
+                            _translatePopup = null;
+                        }
+                    };
+                }
+                return null;
+            });
+        }
+        catch (Exception ex)
+        {
+            Log.Error("划词翻译出错", ex);
+        }
+        finally
+        {
+            _capturingSelection = false;
+        }
+    }
+
+    /// <summary>把这段文字带到主窗口的翻译模式里，开一个正式的会话接着聊。</summary>
+    private void ContinueTranslation(string text, string to)
+    {
+        ShowNow();
+        Bridge.Post(new { type = "app.translate", text, from = "auto", to });
+    }
+
+    private string HotkeyText(string commandId) =>
+        Flyknit.Core.Platform.MacKeys.Display(Flyknit.Core.Settings.Shortcuts.Resolve(_settings.Shortcuts).GetValueOrDefault(commandId));
 
     /// <summary>全局快捷键：窗口在最前面就收起，否则拿出来（和 Windows 一样）。</summary>
     private void ToggleNow()
@@ -413,6 +517,8 @@ public sealed class MacMainWindow : IWindowActions
     {
         new(NativeStrings.T("ball.menu.open"), ShowNow),
         new(NativeStrings.T("tray.newChat"), NewChat),
+        // 点悬浮球不会把员工正在用的程序切走（不激活程序的面板），所以选中的字还在那里
+        new(MenuText(NativeStrings.T("ball.menu.translate"), HotkeyText("selection.translate")), () => _ = TranslateSelectionAsync()),
         null,
         // 只是这次隐藏：设置不变，下次启动照常显示
         new(NativeStrings.T("ball.menu.hide"), () =>
@@ -441,6 +547,9 @@ public sealed class MacMainWindow : IWindowActions
         }
         _status?.SetMenu(Menu());
     }
+
+    /// <summary>菜单项文字后面带上快捷键（Mac 的菜单项右边的快捷键只能是本程序的，全局的写在文字里）。</summary>
+    private static string MenuText(string text, string hotkey) => hotkey.Length == 0 ? text : $"{text}    {hotkey}";
 
     private void NewChat()
     {

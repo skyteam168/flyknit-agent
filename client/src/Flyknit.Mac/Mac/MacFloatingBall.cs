@@ -145,7 +145,7 @@ public sealed unsafe class MacFloatingBall
             var types = ObjC.Send(ObjC.Class("NSArray"), ObjC.Sel("arrayWithObject:"), ObjC.Str("public.file-url"));
             ObjC.Send(view, ObjC.Sel("registerForDraggedTypes:"), types);
             // 鼠标移进 / 移出（程序不在前台时也算）
-            MacTaskPanel.Track(view, view);
+            MacUi.Track(view, view);
 
             var target = ObjC.Send(ObjC.Send(TargetClass(), ObjC.Sel("alloc")), ObjC.Sel("init"));
             var ball = new MacFloatingBall(settings, panel, view, target, halo, arc, badge, pause);

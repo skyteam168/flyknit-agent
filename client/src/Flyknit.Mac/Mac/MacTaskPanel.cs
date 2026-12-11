@@ -29,7 +29,6 @@ public sealed unsafe class MacTaskPanel
     }
 
     private static MacTaskPanel? _current;
-    private static IntPtr _panelClass;
     private static IntPtr _targetClass;
 
     private readonly IntPtr _panel;
@@ -69,52 +68,10 @@ public sealed unsafe class MacTaskPanel
         try
         {
             var target = ObjC.Send(ObjC.Send(TargetClass(), ObjC.Sel("alloc")), ObjC.Sel("init"));
-            // 无边框 + 不激活程序（1 << 7）；子类让它能拿键盘焦点（插话要打字）
-            var panel = ObjC.SendRect(ObjC.Send(PanelClass(), ObjC.Sel("alloc")),
-                ObjC.Sel("initWithContentRect:styleMask:backing:defer:"), new ObjC.NSRect(0, 0, ContentWidth + 20, 120), 1 << 7, 2, false);
-            ObjC.Send(panel, ObjC.Sel("setTitle:"), ObjC.Str("FlyknitBuddy Tasks"));
-            ObjC.SendNInt(panel, ObjC.Sel("setLevel:"), 3); // 和悬浮球同一层
-            ObjC.SendBool(panel, ObjC.Sel("setFloatingPanel:"), true);
-            ObjC.SendBool(panel, ObjC.Sel("setHidesOnDeactivate:"), false);
+            var (panel, content, list) = MacUi.CreatePanel("FlyknitBuddy Tasks", ContentWidth + 20, 120, theme, () => _current?.Hide());
             ObjC.SendBool(panel, ObjC.Sel("setBecomesKeyOnlyIfNeeded:"), true);
-            ObjC.SendBool(panel, ObjC.Sel("setReleasedWhenClosed:"), false);
-            ObjC.SendBool(panel, ObjC.Sel("setOpaque:"), false);
-            ObjC.SendBool(panel, ObjC.Sel("setHasShadow:"), true);
-            ObjC.Send(panel, ObjC.Sel("setBackgroundColor:"), ObjC.Send(ObjC.Class("NSColor"), ObjC.Sel("clearColor")));
-            ObjC.SendNInt(panel, ObjC.Sel("setCollectionBehavior:"), 1 | 16 | 64 | 256);
-            var appearance = theme switch
-            {
-                "dark" => "NSAppearanceNameDarkAqua",
-                "light" => "NSAppearanceNameAqua",
-                _ => null,
-            };
-            if (appearance is not null)
-            {
-                ObjC.Send(panel, ObjC.Sel("setAppearance:"), ObjC.Send(ObjC.Class("NSAppearance"), ObjC.Sel("appearanceNamed:"), ObjC.Str(appearance)));
-            }
-
-            // 毛玻璃圆角底（和系统弹出框一样的材质）
-            var content = ObjC.New("NSVisualEffectView");
-            ObjC.SendNInt(content, ObjC.Sel("setMaterial:"), 6); // popover
-            ObjC.SendNInt(content, ObjC.Sel("setBlendingMode:"), 0); // behindWindow
-            ObjC.SendNInt(content, ObjC.Sel("setState:"), 1); // active
-            ObjC.SendBool(content, ObjC.Sel("setWantsLayer:"), true);
-            var layer = ObjC.Send(content, ObjC.Sel("layer"));
-            ObjC.SendDouble(layer, ObjC.Sel("setCornerRadius:"), 12);
-            ObjC.SendBool(layer, ObjC.Sel("setMasksToBounds:"), true);
-            ObjC.Send(panel, ObjC.Sel("setContentView:"), content);
-            ObjC.Send(content, ObjC.Sel("release"));
-
-            var list = Stack(vertical: true, spacing: 6);
-            ObjC.SendBool(list, ObjC.Sel("setTranslatesAutoresizingMaskIntoConstraints:"), false);
-            ObjC.Send(content, ObjC.Sel("addSubview:"), list);
-            Pin(list, content, "leadingAnchor", 10);
-            Pin(list, content, "topAnchor", 10);
-            Pin(content, list, "trailingAnchor", 10);
-            Pin(content, list, "bottomAnchor", 10);
-
             // 鼠标移进 / 移出面板（收面板用）
-            Track(content, target);
+            MacUi.Track(content, target);
 
             _current = new MacTaskPanel(panel, content, list, target);
             return _current;
@@ -190,14 +147,11 @@ public sealed unsafe class MacTaskPanel
     private void Fit(ObjC.NSRect ball)
     {
         _anchor = ball;
-        ObjC.Send(_content, ObjC.Sel("layoutSubtreeIfNeeded"));
-        var size = ObjC.SendReturnSize(_list, ObjC.Sel("fittingSize"));
         var width = ContentWidth + 20;
-        var height = Math.Max(60, size.Height + 20);
+        var height = Math.Max(60, MacUi.FitHeight(_content, _list, 10));
         var area = MacFloatingBall.VisibleAreaAt(ball.X + ball.Width / 2, ball.Y + ball.Height / 2);
         var x = ball.X + ball.Width / 2 > area.X + area.Width / 2 ? ball.X - width + 8 : ball.X + ball.Width - 8;
-        var y = Math.Clamp(ball.Y + ball.Height / 2 - height / 2, area.Y + 4, Math.Max(area.Y + 4, area.Y + area.Height - height - 4));
-        ObjC.SendRect(_panel, ObjC.Sel("setFrame:display:animate:"), new ObjC.NSRect(x, y, width, height), true, false);
+        MacUi.Place(_panel, area, x, ball.Y + ball.Height / 2 - height / 2, width, height);
     }
 
     /// <summary>一行状态文字：「已暂停 · 2/5 · 3:12 · 正在做的事」。</summary>
@@ -300,41 +254,41 @@ public sealed unsafe class MacTaskPanel
             nint Tag(Act a) => slot * 8 + (int)a;
 
             // 标题：点了回到这个任务
-            _title = Button(t, "", Tag(Act.Open));
+            _title = Btn(t, "", Tag(Act.Open));
             ObjC.SendBool(_title, ObjC.Sel("setBordered:"), false);
             ObjC.SendNInt(_title, ObjC.Sel("setAlignment:"), 0); // 左对齐
             ObjC.Send(_title, ObjC.Sel("setFont:"), ObjC.SendDouble(ObjC.Class("NSFont"), ObjC.Sel("boldSystemFontOfSize:"), 13.5));
             ObjC.SendNInt(ObjC.Send(_title, ObjC.Sel("cell")), ObjC.Sel("setLineBreakMode:"), 4); // 太长时尾部省略
             ObjC.Send(_title, ObjC.Sel("setToolTip:"), ObjC.Str(NativeStrings.T("ball.panel.open")));
-            Width(_title, ContentWidth);
+            MacUi.Width(_title, ContentWidth);
 
             _status = ObjC.Send(ObjC.Class("NSTextField"), ObjC.Sel("labelWithString:"), ObjC.Str(""));
             ObjC.Send(_status, ObjC.Sel("setFont:"), ObjC.SendDouble(ObjC.Class("NSFont"), ObjC.Sel("systemFontOfSize:"), 12));
             ObjC.Send(_status, ObjC.Sel("setTextColor:"), ObjC.Send(ObjC.Class("NSColor"), ObjC.Sel("secondaryLabelColor")));
             ObjC.SendNInt(_status, ObjC.Sel("setLineBreakMode:"), 4);
-            Width(_status, ContentWidth);
+            MacUi.Width(_status, ContentWidth);
 
             _bar = ObjC.New("NSProgressIndicator");
             ObjC.SendNInt(_bar, ObjC.Sel("setStyle:"), 0); // 条形
             ObjC.SendBool(_bar, ObjC.Sel("setIndeterminate:"), false);
             ObjC.SendDouble(_bar, ObjC.Sel("setMinValue:"), 0);
             ObjC.SendNInt(_bar, ObjC.Sel("setControlSize:"), 1); // 细一点
-            Width(_bar, ContentWidth);
+            MacUi.Width(_bar, ContentWidth);
 
-            _pause = Button(t, NativeStrings.T("ball.panel.pause"), Tag(Act.PauseResume));
-            var stop = Button(t, NativeStrings.T("ball.panel.stop"), Tag(Act.Stop));
-            var talk = Button(t, NativeStrings.T("ball.panel.interject"), Tag(Act.ToggleInput));
-            var buttons = Stack(vertical: false, spacing: 6);
-            Width(buttons, ContentWidth);
-            AddRight(buttons, _pause);
-            AddRight(buttons, stop);
-            AddRight(buttons, talk);
+            _pause = Btn(t, NativeStrings.T("ball.panel.pause"), Tag(Act.PauseResume));
+            var stop = Btn(t, NativeStrings.T("ball.panel.stop"), Tag(Act.Stop));
+            var talk = Btn(t, NativeStrings.T("ball.panel.interject"), Tag(Act.ToggleInput));
+            var buttons = MacUi.Stack(vertical: false, spacing: 6);
+            MacUi.Width(buttons, ContentWidth);
+            MacUi.AddRight(buttons, _pause);
+            MacUi.AddRight(buttons, stop);
+            MacUi.AddRight(buttons, talk);
 
             // 插话：说明、输入框（回车 = 插话）、「排到之后」「插话」
             var hint = ObjC.Send(ObjC.Class("NSTextField"), ObjC.Sel("wrappingLabelWithString:"), ObjC.Str(NativeStrings.T("ball.panel.placeholder")));
             ObjC.Send(hint, ObjC.Sel("setFont:"), ObjC.SendDouble(ObjC.Class("NSFont"), ObjC.Sel("systemFontOfSize:"), 11.5));
             ObjC.Send(hint, ObjC.Sel("setTextColor:"), ObjC.Send(ObjC.Class("NSColor"), ObjC.Sel("secondaryLabelColor")));
-            Width(hint, ContentWidth);
+            MacUi.Width(hint, ContentWidth);
             Input = ObjC.New("NSTextField");
             ObjC.Send(Input, ObjC.Sel("setPlaceholderString:"), ObjC.Str(NativeStrings.T("ball.panel.interject")));
             ObjC.Send(Input, ObjC.Sel("setTarget:"), t);
@@ -342,21 +296,21 @@ public sealed unsafe class MacTaskPanel
             ObjC.SendNInt(Input, ObjC.Sel("setTag:"), Tag(Act.Send));
             // 只在按回车时发，点别处（失去焦点）不发
             ObjC.SendBool(ObjC.Send(Input, ObjC.Sel("cell")), ObjC.Sel("setSendsActionOnEndEditing:"), false);
-            Width(Input, ContentWidth);
-            var queue = Button(t, NativeStrings.T("ball.panel.queue"), Tag(Act.Queue));
-            var send = Button(t, NativeStrings.T("ball.panel.send"), Tag(Act.Send));
-            var sendRow = Stack(vertical: false, spacing: 6);
-            Width(sendRow, ContentWidth);
-            AddRight(sendRow, queue);
-            AddRight(sendRow, send);
-            _inputBox = Stack(vertical: true, spacing: 6);
+            MacUi.Width(Input, ContentWidth);
+            var queue = Btn(t, NativeStrings.T("ball.panel.queue"), Tag(Act.Queue));
+            var send = Btn(t, NativeStrings.T("ball.panel.send"), Tag(Act.Send));
+            var sendRow = MacUi.Stack(vertical: false, spacing: 6);
+            MacUi.Width(sendRow, ContentWidth);
+            MacUi.AddRight(sendRow, queue);
+            MacUi.AddRight(sendRow, send);
+            _inputBox = MacUi.Stack(vertical: true, spacing: 6);
             ObjC.Send(_inputBox, ObjC.Sel("addArrangedSubview:"), hint);
             ObjC.Send(_inputBox, ObjC.Sel("addArrangedSubview:"), Input);
             ObjC.Send(Input, ObjC.Sel("release")); // 加进去以后由父视图持有
             ObjC.Send(_inputBox, ObjC.Sel("addArrangedSubview:"), sendRow);
             ObjC.SendBool(_inputBox, ObjC.Sel("setHidden:"), true);
 
-            Root = Stack(vertical: true, spacing: 4);
+            Root = MacUi.Stack(vertical: true, spacing: 4);
             ObjC.SendRect(Root, ObjC.Sel("setEdgeInsets:"), new ObjC.NSRect(6, 4, 6, 4)); // 上、左、下、右
             foreach (var view in new[] { _title, _status, _bar, buttons, _inputBox })
             {
@@ -389,75 +343,9 @@ public sealed unsafe class MacTaskPanel
         }
     }
 
-    // —— 控件小工具 ——
-
-    private static IntPtr Button(IntPtr target, string title, nint tag)
-    {
-        var button = ObjC.Send(ObjC.Class("NSButton"), ObjC.Sel("buttonWithTitle:target:action:"), ObjC.Str(title), target, ObjC.Sel("flyknitTask:"));
-        ObjC.SendNInt(button, ObjC.Sel("setTag:"), tag);
-        ObjC.SendNInt(button, ObjC.Sel("setControlSize:"), 1); // small
-        ObjC.Send(button, ObjC.Sel("setFont:"), ObjC.SendDouble(ObjC.Class("NSFont"), ObjC.Sel("systemFontOfSize:"), 12));
-        return button;
-    }
-
-    private static IntPtr Stack(bool vertical, double spacing)
-    {
-        var stack = ObjC.New("NSStackView");
-        ObjC.SendNInt(stack, ObjC.Sel("setOrientation:"), vertical ? 1 : 0);
-        if (vertical)
-        {
-            ObjC.SendNInt(stack, ObjC.Sel("setAlignment:"), 5); // NSLayoutAttributeLeading
-        }
-        ObjC.SendDouble(stack, ObjC.Sel("setSpacing:"), spacing);
-        ObjC.Send(stack, ObjC.Sel("autorelease"));
-        return stack;
-    }
-
-    /// <summary>加到横排的右边（NSStackViewGravityTrailing = 3）。</summary>
-    private static void AddRight(IntPtr stack, IntPtr view) =>
-        ObjC.Send(stack, ObjC.Sel("addView:inGravity:"), view, (IntPtr)3);
-
-    private static void Width(IntPtr view, double width)
-    {
-        var anchor = ObjC.Send(view, ObjC.Sel("widthAnchor"));
-        ObjC.SendBool(ObjC.SendDouble(anchor, ObjC.Sel("constraintEqualToConstant:"), width), ObjC.Sel("setActive:"), true);
-    }
-
-    /// <summary>a 的边 = b 的同一边 + inset（用来把内容贴在面板里，四周留白）。</summary>
-    private static void Pin(IntPtr a, IntPtr b, string edge, double inset)
-    {
-        var from = ObjC.Send(a, ObjC.Sel(edge));
-        var to = ObjC.Send(b, ObjC.Sel(edge));
-        ObjC.SendBool(ObjC.SendObjDouble(from, ObjC.Sel("constraintEqualToAnchor:constant:"), to, inset), ObjC.Sel("setActive:"), true);
-    }
-
-    /// <summary>鼠标移进 / 移出 view 时通知 owner（mouseEntered: / mouseExited:）。</summary>
-    internal static void Track(IntPtr view, IntPtr owner)
-    {
-        // 移进移出（1）+ 程序不在前台也算（0x80）+ 跟着 view 大小走（0x200）
-        var area = ObjC.SendRect(ObjC.Send(ObjC.Class("NSTrackingArea"), ObjC.Sel("alloc")),
-            ObjC.Sel("initWithRect:options:owner:userInfo:"), new ObjC.NSRect(0, 0, 0, 0), 0x01 | 0x80 | 0x200, owner, IntPtr.Zero);
-        ObjC.Send(view, ObjC.Sel("addTrackingArea:"), area);
-        ObjC.Send(area, ObjC.Sel("release"));
-    }
+    private static IntPtr Btn(IntPtr target, string title, nint tag) => MacUi.Button(target, title, ObjC.Sel("flyknitTask:"), tag);
 
     // —— 运行时注册的类 ——
-
-    private static IntPtr PanelClass()
-    {
-        if (_panelClass != IntPtr.Zero)
-        {
-            return _panelClass;
-        }
-        var cls = ObjC.objc_allocateClassPair(ObjC.Class("NSPanel"), "FlyknitTaskPanel", IntPtr.Zero);
-        // 无边框面板默认拿不到键盘焦点，插话输入框就打不了字
-        ObjC.class_addMethod(cls, ObjC.Sel("canBecomeKeyWindow"), (IntPtr)(delegate* unmanaged<IntPtr, IntPtr, byte>)&Yes, "c@:");
-        // Esc 收起
-        ObjC.class_addMethod(cls, ObjC.Sel("cancelOperation:"), (IntPtr)(delegate* unmanaged<IntPtr, IntPtr, IntPtr, void>)&Cancel, "v@:@");
-        ObjC.objc_registerClassPair(cls);
-        _panelClass = cls;
-        return cls;
-    }
 
     private static IntPtr TargetClass()
     {
@@ -485,12 +373,6 @@ public sealed unsafe class MacTaskPanel
             Log.Warn("任务面板回调出错", ex);
         }
     }
-
-    [UnmanagedCallersOnly]
-    private static byte Yes(IntPtr self, IntPtr cmd) => 1;
-
-    [UnmanagedCallersOnly]
-    private static void Cancel(IntPtr self, IntPtr cmd, IntPtr sender) => Guard(() => _current?.Hide());
 
     [UnmanagedCallersOnly]
     private static void OnControl(IntPtr self, IntPtr cmd, IntPtr sender) =>

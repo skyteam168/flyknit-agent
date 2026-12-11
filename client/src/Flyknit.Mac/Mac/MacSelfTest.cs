@@ -14,6 +14,8 @@ namespace Flyknit.Client.Mac;
 /// </summary>
 internal static class MacSelfTest
 {
+    private static MacTranslatePopup? _direct;
+
     public static void Attach(MacMainWindow main) => main.Ready += () => _ = RunAsync(main);
 
     private static async Task RunAsync(MacMainWindow main)
@@ -123,6 +125,49 @@ internal static class MacSelfTest
                 "任务面板状态文字不对");
         });
 
+        // 划词翻译：快捷键注册上；剪贴板拷下来再放回去内容不变；按热键的整条路走一遍（CI 上没有辅助功能权限，
+        // 应该弹出浮窗并提示去允许）；直接给一段文字，浮窗去翻译（假服务器连不上，应该显示「连不上服务器」）
+        await OnMain(() =>
+        {
+            Check(main.TranslateHotKeyRegistered, "划词翻译快捷键没注册上");
+            var board = Native.ObjC.Send(Native.ObjC.Class("NSPasteboard"), Native.ObjC.Sel("generalPasteboard"));
+            Native.ObjC.Send(board, Native.ObjC.Sel("clearContents"));
+            Native.ObjC.Send(board, Native.ObjC.Sel("setString:forType:"), Native.ObjC.Str("flyknit-selftest-原来的内容"), Native.ObjC.Str("public.utf8-plain-text"));
+            using var saved = MacSelection.Snapshot.Take();
+            Native.ObjC.Send(board, Native.ObjC.Sel("clearContents"));
+            Native.ObjC.Send(board, Native.ObjC.Sel("setString:forType:"), Native.ObjC.Str("别的"), Native.ObjC.Str("public.utf8-plain-text"));
+            saved.Restore();
+            var back = Native.ObjC.ToManaged(Native.ObjC.Send(board, Native.ObjC.Sel("stringForType:"), Native.ObjC.Str("public.utf8-plain-text")));
+            Check(back == "flyknit-selftest-原来的内容", $"剪贴板放回去后内容变了（{back}）");
+        });
+        await main.TranslateSelectionAsync();
+        await Task.Delay(TimeSpan.FromSeconds(1));
+        await OnMain(() =>
+        {
+            var popup = main.TranslatePopup;
+            Check(popup is { IsVisible: true }, "按划词翻译后浮窗没弹出来");
+            if (popup is not null)
+            {
+                Log.Info($"自检：划词翻译浮窗状态「{popup.StatusText}」");
+                popup.Close();
+                Check(!popup.IsVisible, "划词翻译浮窗关不掉");
+            }
+            var direct = MacTranslatePopup.Open(main.Host.Server, main.Settings, NativeStrings.Language, main.Dispatcher.BeginInvoke,
+                "Hello, this is a self test.", new Native.ObjC.NSPoint { X = 300, Y = 500 }, false, false, false);
+            Check(direct is { IsVisible: true }, "划词翻译浮窗没显示");
+            _direct = direct;
+        });
+        await Task.Delay(TimeSpan.FromSeconds(6.5)); // 网关连不上会重试两次（等 1 秒、3 秒）再报错
+        await OnMain(() =>
+        {
+            if (_direct is { } popup)
+            {
+                Check(popup.StatusText == NativeStrings.T("sel.error.network"), $"连不上服务器时浮窗没说清楚（「{popup.StatusText}」）");
+                Check(popup.SourceText == "Hello, this is a self test.", "浮窗原文不对");
+                popup.Close();
+            }
+        });
+
         // Cmd+Q：应该先问；回答「不退出」后程序还在、窗口还在
         var original = main.ConfirmClose;
         var asked = 0;
@@ -143,7 +188,7 @@ internal static class MacSelfTest
 
         if (failures.Count == 0)
         {
-            Log.Info("Mac 自检通过：菜单栏图标、关窗留后台、从菜单栏打开、全局快捷键、编辑菜单、悬浮球、任务面板、Cmd+Q 先问");
+            Log.Info("Mac 自检通过：菜单栏图标、关窗留后台、从菜单栏打开、全局快捷键、编辑菜单、悬浮球、任务面板、划词翻译、Cmd+Q 先问");
         }
         else
         {

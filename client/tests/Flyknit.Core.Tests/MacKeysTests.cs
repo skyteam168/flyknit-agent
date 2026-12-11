@@ -40,4 +40,16 @@ public class MacKeysTests
         var toggle = Shortcuts.ForPlatform(isMac: true).Single(c => c.Id == "window.toggle");
         Assert.Equal((0x31u, MacKeys.Command | MacKeys.Shift), MacKeys.Parse(toggle.Default));
     }
+
+    [Theory]
+    [InlineData("Ctrl+Alt+T", "⌃⌥T")]
+    [InlineData("Shift+Meta+Space", "⇧⌘Space")]
+    [InlineData("Meta+Backspace", "⌘⌫")]
+    [InlineData("Meta+,", "⌘,")]
+    [InlineData("", "")]
+    [InlineData(null, "")]
+    public void DisplaysBindingsTheMacWay(string? binding, string expected)
+    {
+        Assert.Equal(expected, MacKeys.Display(binding));
+    }
 }
