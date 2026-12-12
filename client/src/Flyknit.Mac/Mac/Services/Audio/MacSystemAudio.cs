@@ -36,7 +36,13 @@ public sealed unsafe class LoopbackAudioSource : IAudioSource
     {
         try
         {
-            if (!OperatingSystem.IsMacOSVersionAtLeast(14, 2) || ObjC.Class("CATapDescription") == IntPtr.Zero)
+            if (!OperatingSystem.IsMacOSVersionAtLeast(14, 2))
+            {
+                return null;
+            }
+            // CATapDescription 在 CoreAudio 里：框架还没加载时按名字找类会找不到，先确保加载上（启动后第一个问的可能就是这里）
+            System.Runtime.InteropServices.NativeLibrary.TryLoad("/System/Library/Frameworks/CoreAudio.framework/CoreAudio", out _);
+            if (ObjC.Class("CATapDescription") == IntPtr.Zero)
             {
                 return null;
             }
