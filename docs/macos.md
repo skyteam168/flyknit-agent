@@ -167,7 +167,7 @@ Mac 端在 `claude/macos-client` 分支上单独开发。Windows 端（`main`）
 **第一版里 Mac 上没有 / 用不了的**（界面上按已有逻辑显示为不可用，或者点了没效果）
 - 系统通知只有横幅，没有「允许 / 拒绝」按钮，点通知也不会回到任务；确认要回窗口里点。
 
-**打包**：CI 的 `client-macos` 任务构建聊天界面，发布 Apple 芯片和 Intel 两份，用 `pack-app.sh` 装成 `FlyknitBuddy.app`（临时签名），启动 20 秒确认没崩、日志没有错误，然后上传 zip。目前没有 Apple 开发者账号，先用临时签名（ad-hoc）发。
+**打包**：CI 的 `client-macos` 任务构建聊天界面，版本号是 `0.1.<第几次运行>`（每次打包加一，看得出员工装的是哪一版），zip 名和 `publish-mac.sh` 一样（`FlyknitBuddy-版本-macos-arm64.zip`，后台上传时自动选好系统），发布 Apple 芯片和 Intel 两份，用 `pack-app.sh` 装成 `FlyknitBuddy.app`（临时签名），启动 20 秒确认没崩、日志没有错误，然后上传 zip。目前没有 Apple 开发者账号，先用临时签名（ad-hoc）发。
 
 **临时签名版怎么装**（从网上、聊天软件、邮件下载的都会被 Gatekeeper 拦，提示「无法验证开发者」）：
 1. 解压 zip，把 `FlyknitBuddy.app` 拖进「应用程序」。
