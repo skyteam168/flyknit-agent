@@ -25,6 +25,7 @@ import { SquareSlash,
 } from '@lucide/vue'
 import { bridge } from '../bridge'
 import { isMacHost } from '../shortcuts'
+import { voice, setVoicePrefs } from '../features/voice/store'
 import { uiLanguages } from '../i18n'
 import { errorText, fail, loadWorkspaces, rememberDefaultWorkspace, setFontScale, setLanguage, setLearning, setMaxSteps, setNotificationSound, setNotifications, setSoundEvents, setTheme, state, toast } from '../store'
 import type { ApprovalInfo, KeepAwakeMode, StorageInfo, Theme } from '../types'
@@ -433,6 +434,20 @@ const SOUND_CUES = ['done', 'attention', 'failed'] as const
                 <small>{{ t(isMacHost() ? 'settings.explorerMenuHintMac' : 'settings.explorerMenuHint') }}</small>
               </span>
               <input type="checkbox" class="switch" :checked="explorerMenu" @change="toggleExplorerMenu(($event.target as HTMLInputElement).checked)" />
+            </label>
+            <!-- 唤醒词：IT 在安全中心允许后，员工自己在这里（或语音浮层的齿轮里）打开 -->
+            <label v-if="voice.prefs?.wakeAllowed" class="row">
+              <span class="label">
+                <strong>{{ t('ui.voice.wake') }}</strong>
+                <small>{{ t('ui.voice.wakeHint', { phrase: voice.prefs.wakePhrase }) }}</small>
+                <small v-if="voice.prefs.wake && voice.prefs.wakeProblem" class="warn">{{ voice.prefs.wakeProblem }}</small>
+              </span>
+              <input
+                type="checkbox"
+                class="switch"
+                :checked="voice.prefs.wake"
+                @change="setVoicePrefs(($event.target as HTMLInputElement).checked, voice.prefs?.bargeIn ?? false)"
+              />
             </label>
             <div class="row">
               <span class="label">
@@ -868,6 +883,9 @@ h2 {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.label small.warn {
+  color: var(--amber);
 }
 .btn.logout {
   display: inline-flex;

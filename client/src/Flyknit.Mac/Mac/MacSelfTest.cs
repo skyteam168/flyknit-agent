@@ -67,6 +67,15 @@ internal static class MacSelfTest
             Check(main.HotKeyRegistered, "全局快捷键没注册上");
             Check(MacMenus.HasAction("copy:") && MacMenus.HasAction("paste:"), "菜单栏没有「编辑」菜单（⌘C / ⌘V 用不了）");
             Check(MacMenus.HasAction("terminate:"), "菜单栏没有「退出」");
+            // 界面快捷键不能被菜单栏先吃掉（Photino 自带浏览器那套 ⌘[ ⌘] ⌘R ⌘F）；⌘C / ⌘V 还在菜单里
+            foreach (var key in new[] { "Meta+[", "Meta+]", "Meta+F", "Meta+R", "Meta+Backspace", "Meta+N", "Meta+K", "Meta+B", "Meta+L" })
+            {
+                if (MacMenus.WhoHasKey(key) is { } who)
+                {
+                    Check(false, $"菜单栏「{who}」占着界面快捷键 {key}");
+                }
+            }
+            Check(MacMenus.WhoHasKey("Meta+C") is not null && MacMenus.WhoHasKey("Meta+V") is not null, "菜单栏里的 ⌘C / ⌘V 被误删了");
         });
 
         // 悬浮球：建成、显示、在屏幕上；收起主窗口后点它，主窗口回来；拖文件上去不出错；右键菜单有内容
@@ -290,6 +299,9 @@ internal static class MacSelfTest
         // 录音纪要、演示一遍：界面上的「麦克风 / 电脑声音」「浏览器 / Mac 程序」选项来自这两个桥方法，按界面的调用方式直接问一遍
         await CheckPageStatusAsync(main, Check);
 
+        // 全局快捷键真按一下：模拟键盘按 ⌃⌥⇧F12，确认系统真的把按键交给我们（注册成功不等于按了有反应）
+        await CheckHotKeyPressAsync(main, Check);
+
         // AI 浏览器：在本机起一个小网页，打开、读、填、点链接跳页、截图、网页里点「接管」
         await CheckBrowserAsync(Check);
 
@@ -468,6 +480,13 @@ internal static class MacSelfTest
             }
             var typed = await driver.TypeAsync(edit.Index, "flyknit selftest", false, timeout.Token);
             var value = typed.Snapshot?.Elements.FirstOrDefault(e => e.Role == "edit")?.Value ?? "";
+            if (typed.Ok && !value.Contains("flyknit selftest", StringComparison.Ordinal))
+            {
+                // 填完立刻拍的快照有时还是旧的（「文本编辑」还没刷新，演示录制却已经记到了填的字）：等一下再读一次
+                await Task.Delay(600);
+                var again = await driver.ReadAsync(window.Handle, timeout.Token);
+                value = again.Snapshot?.Elements.FirstOrDefault(e => e.Role == "edit")?.Value ?? value;
+            }
             Log.Info($"自检：电脑操作 填写后「{value}」{(typed.Ok ? "" : "：" + typed.Error)}");
             check(typed.Ok && value.Contains("flyknit selftest", StringComparison.Ordinal), "电脑操作：填不进「文本编辑」");
             if (capturing)
@@ -1117,4 +1136,80 @@ setTimeout(function(){{try{{location.href='{url}/nav'}}catch(e){{}}}},50);
             Native.ObjC.objc_autoreleasePoolPop(pool);
         }
     }
+    // 用一个员工不会用的组合键临时注册、按一下、再注销。模拟按键要辅助功能权限，没有时只记日志
+    private static async Task CheckHotKeyPressAsync(MacMainWindow main, Action<bool, string> check)
+    {
+        var pressed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var registered = false;
+        var go = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        main.Dispatcher.BeginInvoke(() =>
+        {
+            registered = MacAppHooks.SetHotKey(MacAppHooks.SelfTestId, "selftest", "Ctrl+Alt+Shift+F12", () => pressed.TrySetResult());
+            go.TrySetResult();
+        });
+        await go.Task;
+        check(registered, "自检用的全局快捷键注册不上");
+        if (!registered)
+        {
+            return;
+        }
+        try
+        {
+            if (!MacSelection.HasPermission(prompt: false))
+            {
+                Log.Warn("自检：没有辅助功能权限，没法模拟按全局快捷键（要在真 Mac 上按一次）");
+                return;
+            }
+            // 像真人一样：先按下 ⇧ ⌃ ⌥（每个修饰键单独一个事件），再按 F12，再倒着松开。只带标志位不按修饰键时系统可能不认
+            const ulong shift = 0x20000, control = 0x40000, option = 0x80000;
+            var steps = new (ushort Code, bool Down, ulong Flags)[]
+            {
+                (0x38, true, shift), (0x3B, true, shift | control), (0x3A, true, shift | control | option),
+                (0x6F, true, shift | control | option), (0x6F, false, shift | control | option),
+                (0x3A, false, shift | control), (0x3B, false, shift), (0x38, false, 0),
+            };
+            var source = SelfTestCGEventSourceCreate(1 /* kCGEventSourceStateHIDSystemState */);
+            foreach (var (code, down, flags) in steps)
+            {
+                var e = SelfTestCGEventCreateKeyboardEvent(source, code, down);
+                if (e == IntPtr.Zero)
+                {
+                    continue;
+                }
+                SelfTestCGEventSetFlags(e, flags);
+                SelfTestCGEventPost(0 /* kCGHIDEventTap */, e);
+                SelfTestCFRelease(e);
+                await Task.Delay(40);
+            }
+            if (source != IntPtr.Zero)
+            {
+                SelfTestCFRelease(source);
+            }
+            var got = await Task.WhenAny(pressed.Task, Task.Delay(TimeSpan.FromSeconds(3))) == pressed.Task;
+            // CI 虚拟机上模拟的按键不一定走系统的全局快捷键分发，收不到只记警告；真按要在员工的 Mac 上试（日志里有「全局快捷键按下」）
+            if (got)
+            {
+                Log.Info("自检：模拟按全局快捷键 收到了");
+            }
+            else
+            {
+                Log.Warn("自检：模拟按全局快捷键 3 秒没收到（CI 上模拟按键可能不触发全局快捷键，要在真 Mac 上按一次）");
+            }
+        }
+        finally
+        {
+            main.Dispatcher.BeginInvoke(() => MacAppHooks.SetHotKey(MacAppHooks.SelfTestId, "selftest", null, () => { }));
+        }
+    }
+
+    [System.Runtime.InteropServices.DllImport("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", EntryPoint = "CGEventCreateKeyboardEvent")]
+    private static extern IntPtr SelfTestCGEventCreateKeyboardEvent(IntPtr source, ushort keyCode, [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.I1)] bool keyDown);
+    [System.Runtime.InteropServices.DllImport("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", EntryPoint = "CGEventSourceCreate")]
+    private static extern IntPtr SelfTestCGEventSourceCreate(int state);
+    [System.Runtime.InteropServices.DllImport("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", EntryPoint = "CGEventSetFlags")]
+    private static extern void SelfTestCGEventSetFlags(IntPtr e, ulong flags);
+    [System.Runtime.InteropServices.DllImport("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", EntryPoint = "CGEventPost")]
+    private static extern void SelfTestCGEventPost(int tap, IntPtr e);
+    [System.Runtime.InteropServices.DllImport("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", EntryPoint = "CFRelease")]
+    private static extern void SelfTestCFRelease(IntPtr cf);
 }

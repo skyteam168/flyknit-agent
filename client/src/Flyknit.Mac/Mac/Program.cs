@@ -68,6 +68,24 @@ public static class Program
         {
             Log.Warn("读取登录 shell 的 PATH 失败", ex.InnerException);
         }
+        // 一行写清这台 Mac 认到了什么：员工反馈「找不到麦克风」「没有语音按钮」时先看这一行
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                var version = typeof(Program).Assembly.GetName().Version?.ToString(3) ?? "?";
+                var mic = Flyknit.Client.Services.Audio.WaveInRecorder.HasDevice();
+                var micPermission = Flyknit.Client.Services.Audio.WaveInRecorder.Permission();
+                var system = Flyknit.Client.Services.Audio.LoopbackAudioSource.TryCreate() is not null;
+                var ax = Flyknit.Client.Services.MacDesktopDriver.Trusted();
+                Log.Info($"启动：版本 {version}，macOS {Environment.OSVersion.Version}，{System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}，" +
+                         $"麦克风设备={mic} 权限={micPermission}（3=允许），录电脑声音={system}，辅助功能={ax}");
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("启动诊断失败", ex);
+            }
+        });
         var host = new AgentHost(settings);
         var main = new MacMainWindow(host, settings);
         var bridge = main.Bridge;

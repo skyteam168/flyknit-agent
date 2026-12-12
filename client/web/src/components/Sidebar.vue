@@ -502,11 +502,19 @@ const closeMenu = (e: MouseEvent) => {
     wsMenu.value = null
   }
 }
+// 快捷键删除当前对话（conversation.delete）：和菜单里点「删除」一样先弹确认框
+function onDeleteCurrent(e: Event) {
+  const id = (e as CustomEvent<string>).detail
+  if (id) confirm.value = { id, purge: false }
+}
+
 onMounted(() => {
+  window.addEventListener('flyknit:delete-current', onDeleteCurrent)
   document.addEventListener('mousedown', closeMenu)
   clock = window.setInterval(() => (now.value = Date.now()), 60000)
 })
 onBeforeUnmount(() => {
+  window.removeEventListener('flyknit:delete-current', onDeleteCurrent)
   document.removeEventListener('mousedown', closeMenu)
   clearInterval(clock)
   clearTimeout(moreTimer)

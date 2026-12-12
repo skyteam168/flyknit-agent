@@ -547,6 +547,7 @@ public sealed partial class AgentHost : IDisposable
                 },
                 Language = () => UiLanguage,
                 OnWake = () => VoiceWakeRequested?.Invoke(),
+                Log = message => Log.Info(message),
             });
         // 唤醒词跟着安全中心开关、录音纪要状态走：隔几秒核对一次（没开时什么都不做）
         _voiceWakeTimer = new Timer(_ => _ = ReconcileVoiceWakeAsync(), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(3));

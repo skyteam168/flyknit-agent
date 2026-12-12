@@ -154,10 +154,15 @@ jobs:
       - name: Publish and pack the Mac app (Apple silicon + Intel)
         run: |
           set -e
+          # 每次打包版本号加一（0.1.<第几次运行>）：员工装的是哪一版，在「设置 → 关于」和日志里看得出来；
+          # 上传到后台时版本号填这个就行（后台会核对 Info.plist 里的版本）
+          version="0.1.${{ github.run_number }}"
+          echo "Mac 版本号：$version"
           for rid in osx-arm64 osx-x64; do
-            dotnet publish client/src/Flyknit.Mac -c Release -r $rid --self-contained true -o publish/$rid
-            client/src/Flyknit.Mac/pack-app.sh publish/$rid artifacts/app-$rid
-            (cd artifacts/app-$rid && ditto -c -k --keepParent FlyknitBuddy.app ../FlyknitBuddy-$rid.zip)
+            dotnet publish client/src/Flyknit.Mac -c Release -r $rid --self-contained true -o publish/$rid -p:Version=$version
+            client/src/Flyknit.Mac/pack-app.sh publish/$rid artifacts/app-$rid $version
+            # 文件名和 publish-mac.sh 一样（FlyknitBuddy-版本-macos-arm64.zip）：后台上传时按文件名自动选好系统
+            (cd artifacts/app-$rid && ditto -c -k --keepParent FlyknitBuddy.app "../FlyknitBuddy-$version-${rid/osx/macos}.zip")
           done
       - name: Smoke test the Mac app (opens the login window, stays up, no errors in the log)
         run: |
@@ -190,5 +195,5 @@ jobs:
         continue-on-error: true
         with:
           name: flyknitbuddy-macos-app
-          path: artifacts/FlyknitBuddy-osx-*.zip
+          path: artifacts/FlyknitBuddy-*-macos-*.zip
           retention-days: 7
