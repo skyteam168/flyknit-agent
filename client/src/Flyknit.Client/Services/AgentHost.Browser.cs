@@ -1,4 +1,5 @@
 using System;
+using System.Threading.Tasks;
 using Flyknit.Client.Windows;
 using Flyknit.Core.Agent;
 using Flyknit.Core.Browser;
@@ -49,6 +50,21 @@ public sealed partial class AgentHost
     }
 
     /// <summary>员工点了「显示浏览器窗口」。还没用过浏览器时什么都不做。</summary>
+    /// <summary>
+    /// 员工在侧面板「浏览器」里打开网址：窗口叫到前面，在地址栏里打开（只开 http / https）。
+    /// AI 正在操作时不抢，只把窗口叫到前面，员工点「接管」以后再开。网址为空时只打开窗口。
+    /// </summary>
+    public async Task<object> OpenBrowserAsync(string url)
+    {
+        if (System.Windows.Application.Current is not { } app || Events is null)
+        {
+            return new { ok = false, error = "unavailable" };
+        }
+        var window = EnsureBrowserWindow(app);
+        var opened = await window.OpenByUserAsync(url);
+        return new { ok = opened, error = opened ? null : "busy" };
+    }
+
     public void ShowBrowser()
     {
         if (_browserWindow is { } w)

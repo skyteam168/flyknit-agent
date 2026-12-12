@@ -6,7 +6,7 @@ import {
   Pause, Play, RotateCcw, ScrollText, ShieldAlert, Smartphone, Square, X, Zap,
 } from '@lucide/vue'
 import { bridge } from '../bridge'
-import { dismissInterrupted, fail, loadRuns, openConversation, resumeInterrupted, state, toast } from '../store'
+import { dismissInterrupted, fail, loadRuns, openTask, resumeInterrupted, state, toast } from '../store'
 import type { RunningRun, TaskState, TaskView } from '../types'
 
 /**
@@ -152,7 +152,7 @@ const dismiss = (x: TaskView) => act(() => dismissInterrupted(x.conversationId))
             <span class="spacer" />
             <span class="meta">{{ liveRun(x) ? elapsed(liveRun(x)!.startedAt) : when(x.finishedAt ?? x.startedAt ?? x.createdAt) }}</span>
           </div>
-          <button type="button" class="title" :title="t('ui.tasks.open')" @click="openConversation(x.conversationId)">
+          <button type="button" class="title" :title="t('ui.tasks.open')" @click="openTask(x.conversationId)">
             {{ x.title || x.conversationTitle || t('ui.tasks.untitled') }}
           </button>
           <p class="facts">
@@ -186,7 +186,7 @@ const dismiss = (x: TaskView) => act(() => dismissInterrupted(x.conversationId))
               <button type="button" class="btn" @click="resume(x)"><RotateCcw :size="14" /> {{ t('ui.tasks.resume') }}</button>
             </template>
             <button v-else-if="!finished(x)" type="button" class="btn" @click="stopTask(x)"><Square :size="13" /> {{ t('ui.tasks.stop') }}</button>
-            <button type="button" class="btn primary" @click="openConversation(x.conversationId)">{{ t('ui.tasks.open') }}</button>
+            <button type="button" class="btn primary" @click="openTask(x.conversationId)">{{ t('ui.tasks.open') }}</button>
           </div>
         </div>
       </section>

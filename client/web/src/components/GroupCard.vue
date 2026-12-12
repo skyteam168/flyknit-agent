@@ -2,7 +2,7 @@
 import { computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { CircleAlert, CircleCheck, CircleStop, Clock, LoaderCircle, ShieldAlert, Split } from '@lucide/vue'
-import { answerConfirm, current, loadGroups, openConversation, pendingConfirmsOf, state } from '../store'
+import { answerConfirm, current, loadGroups, openTask, pendingConfirmsOf, state } from '../store'
 import type { GroupView } from '../types'
 import { bridge } from '../bridge'
 
@@ -50,7 +50,7 @@ async function allowAllSafe(g: GroupView) {
       <strong>{{ t('ui.router.groupTitle', { n: g.items.length }) }}</strong>
       <span class="muted">{{ t('ui.router.groupDone', { done: g.items.filter((i) => ['done', 'failed', 'stopped'].includes(i.state)).length, n: g.items.length }) }}</span>
     </div>
-    <button v-for="it in g.items" :key="it.taskId" type="button" class="item" :title="t('ui.tasks.open')" @click="openConversation(it.conversationId)">
+    <button v-for="it in g.items" :key="it.taskId" type="button" class="item" :title="t('ui.tasks.open')" @click="openTask(it.conversationId)">
       <component :is="icon(it.state)" :size="14" class="st" :class="[`st-${it.state}`, { spin: it.state === 'running' }]" />
       <span class="name">{{ it.title }}</span>
       <span class="muted">{{ it.state === 'running' && it.step ? it.step : t(`ui.tasks.state.${it.state}`) }}</span>

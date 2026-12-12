@@ -2034,6 +2034,10 @@ public sealed class WebBridge : IHostEvents, IConfirmationHandler, IBatchConfirm
                 _host.ShowBrowser();
                 return null;
 
+            // 员工在侧面板「浏览器」里自己打开网址（和在浏览器窗口地址栏里输入一样，不经过 AI）
+            case "browser.open":
+                return await _host.OpenBrowserAsync(Str("url"));
+
             // ---------- 终端：AI 执行的命令和输出，后台命令可以停 ----------
             case "terminal.list":
                 return _host.TerminalRuns(Str("conversationId"));

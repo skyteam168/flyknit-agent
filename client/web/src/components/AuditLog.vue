@@ -5,7 +5,8 @@ import BrandLoader from './BrandLoader.vue'
 import { ChevronLeft, Download, Search, Trash2, X } from '@lucide/vue'
 import { bridge } from '../bridge'
 import { errorText, fail, toast } from '../store'
-import { auditType, auditTypes, inRange, type AuditRange } from '../audit'
+import { auditDetail, auditType, auditTypes, inRange, type AuditRange } from '../audit'
+import { blockReason } from '../blockReasons'
 import type { SecurityDecision, SecurityEvent } from '../types'
 import ConfirmDialog from './ConfirmDialog.vue'
 import FilterSelect from './FilterSelect.vue'
@@ -67,7 +68,7 @@ const filtered = computed(() => {
       (!type.value || auditType(e) === type.value) &&
       (!result.value || e.decision === result.value) &&
       inRange(e, range.value as '' | AuditRange) &&
-      (!q || [e.detail, e.reason, e.title].some((s) => s.toLowerCase().includes(q))),
+      (!q || [e.detail, auditDetail(e, t), e.reason, blockReason(e.reason, t), e.title].some((s) => s.toLowerCase().includes(q))),
   )
 })
 const narrowed = computed(() => !!(type.value || result.value || range.value || keyword.value.trim()))
@@ -160,11 +161,11 @@ const fmtTime = (s: string) => new Date(s).toLocaleString()
         <span class="log">
           <span class="line">
             <span class="type">[{{ t(`ui.audit.types.${auditType(e)}`) }}]</span>
-            <span class="detail" :title="e.detail">{{ e.detail }}</span>
+            <span class="detail" :title="auditDetail(e, t)">{{ auditDetail(e, t) }}</span>
           </span>
           <span class="meta">
             <span class="badge" :class="e.decision">{{ t(`ui.usagePanel.decisions.${e.decision}`) }}</span>
-            <span v-if="e.reason" class="reason" :title="e.reason">{{ e.reason }}</span>
+            <span v-if="e.reason" class="reason" :title="blockReason(e.reason, t)">{{ blockReason(e.reason, t) }}</span>
             <span v-else-if="e.title" class="reason">{{ t('ui.usagePanel.fromTask', { title: e.title }) }}</span>
           </span>
         </span>

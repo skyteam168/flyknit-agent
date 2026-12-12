@@ -5,6 +5,8 @@ import { ArrowUp, MessageCircleQuestion, Square, Trash2, X } from '@lucide/vue'
 import { renderMarkdown } from '../markdown'
 import { askSide, state, stopSide, toggleSideChat } from '../store'
 
+/** docked：放在侧面板的「侧边对话」标签里（撑满那一格），否则浮在输入框上面 */
+defineProps<{ docked?: boolean }>()
 const { t } = useI18n()
 const text = ref('')
 const box = ref<HTMLTextAreaElement>()
@@ -46,7 +48,7 @@ function clear() {
 </script>
 
 <template>
-  <aside class="sidechat" role="complementary" :aria-label="t('ui.side.title')">
+  <aside class="sidechat" :class="{ docked }" role="complementary" :aria-label="t('ui.side.title')">
     <header>
       <MessageCircleQuestion :size="15" />
       <strong>{{ t('ui.side.title') }}</strong>
@@ -88,6 +90,17 @@ function clear() {
   background: var(--cloth);
   box-shadow: var(--shadow-card);
   overflow: hidden;
+}
+.sidechat.docked {
+  flex: 1;
+  width: auto;
+  max-width: none;
+  max-height: none;
+  min-height: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
 }
 header {
   display: flex;
