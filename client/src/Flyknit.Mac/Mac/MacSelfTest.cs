@@ -131,7 +131,8 @@ internal static class MacSelfTest
         {
             var f = ObjC.SendReturnRect(main.Keeper.Window, ObjC.Sel("frame"));
             Check(!main.Compact, "正常打开后还在对话浮窗模式");
-            Check(Math.Abs(f.Width - mainFrame.Width) < 2 && Math.Abs(f.Height - mainFrame.Height) < 2,
+            // 原来铺满屏幕时算「放大」状态，还原时再放大一次，系统按可见区域定高，可能差几个点（CI 上 674 → 677）
+            Check(Math.Abs(f.Width - mainFrame.Width) < 8 && Math.Abs(f.Height - mainFrame.Height) < 8,
                 $"退出对话浮窗后大小没还原（{f.Width}x{f.Height}，原来 {mainFrame.Width}x{mainFrame.Height}）");
         });
 
