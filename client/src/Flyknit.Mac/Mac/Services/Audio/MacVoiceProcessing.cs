@@ -31,8 +31,14 @@ public sealed unsafe class AecMicAudioSource : IAudioSource
     private IntPtr _unit;
     private IntPtr _buffer;
     private volatile bool _running;
+    private MicAudioSource? _fallback;
+    // 开的时候系统卡住、已经放弃的那个语音处理单元：它自己的线程回来后自己拆，别的地方不碰，也不再送声音
+    private volatile bool _abandoned;
 
     public event Action<short[]>? Samples;
+
+    /// <summary>这次开不起来回声消除、换成了普通麦克风（自检用）。</summary>
+    public bool UsedFallback => _fallback is not null;
 
     /// <summary>收到过几次系统给的声音块（自检用）。</summary>
     public int Callbacks { get; private set; }
@@ -88,7 +94,7 @@ public sealed unsafe class AecMicAudioSource : IAudioSource
     {
         lock (_gate)
         {
-            if (_running)
+            if (_running || _fallback is not null)
             {
                 return;
             }
@@ -97,24 +103,40 @@ public sealed unsafe class AecMicAudioSource : IAudioSource
             {
                 try { Open(start: true); }
                 catch (Exception ex) { error = ex; }
+                if (_abandoned)
+                {
+                    // 卡了很久终于回来了：已经换成普通麦克风，这个拆掉
+                    _running = false;
+                    Close();
+                }
             }) { IsBackground = true, Name = "AEC start" };
             t.Start();
             if (!t.Join(StepLimit))
             {
-                error = new InvalidOperationException("Mac 回声消除：麦克风开不起来（系统没有响应），请再试一次");
-                // 卡住的那次不碰了（可能还在系统里），以后都用普通麦克风
-                Volatile.Write(ref _probe, -1);
+                // 卡住的那次不碰了（可能还在系统里）：这一句换普通麦克风接着录，以后都用普通麦克风
+                _abandoned = true;
                 _running = false;
-                throw new AudioDeviceException(error.Message);
+                FallBack("系统的语音处理单元没有响应");
+                return;
             }
             if (error is not null)
             {
+                // 建不起来（设备换了之类）：同上
                 Close();
-                // 录到一半建不起来（设备换了之类）：下次换普通麦克风
-                Volatile.Write(ref _probe, -1);
-                throw new AudioDeviceException(error.Message);
+                FallBack(error.Message);
             }
         }
+    }
+
+    /// <summary>回声消除开不起来：这一句换成普通麦克风（员工不会看到这一句失败），这次运行以后都直接用普通麦克风。调用方持有 _gate。</summary>
+    private void FallBack(string why)
+    {
+        Volatile.Write(ref _probe, -1);
+        Log.Warn($"Mac 回声消除开不起来（{why}），换普通麦克风");
+        var mic = new MicAudioSource();
+        mic.Samples += samples => Samples?.Invoke(samples);
+        mic.Start(); // 普通麦克风也开不了就照常报错（权限、被占用）
+        _fallback = mic;
     }
 
     private void Open(bool start)
@@ -227,7 +249,7 @@ public sealed unsafe class AecMicAudioSource : IAudioSource
 
     private void Receive(uint* flags, IntPtr timestamp, uint bus, uint frames)
     {
-        if (!_running || _buffer == IntPtr.Zero || frames == 0 || frames > MaxFrames)
+        if (!_running || _abandoned || _buffer == IntPtr.Zero || frames == 0 || frames > MaxFrames)
         {
             return;
         }
@@ -256,7 +278,13 @@ public sealed unsafe class AecMicAudioSource : IAudioSource
     {
         lock (_gate)
         {
-            Close();
+            var mic = _fallback;
+            _fallback = null;
+            mic?.Dispose();
+            if (!_abandoned)
+            {
+                Close();
+            }
         }
     }
 

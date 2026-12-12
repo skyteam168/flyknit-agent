@@ -676,8 +676,9 @@ internal static class MacSelfTest
             var limit = TimeSpan.FromSeconds(10);
             await Task.Run(source.Start).WaitAsync(limit);
             await Task.Delay(TimeSpan.FromMilliseconds(800));
+            var fallback = source.UsedFallback;
             await Task.Run(source.Dispose).WaitAsync(limit);
-            Log.Info($"自检：回声消除麦克风 回调 {source.Callbacks} 次，{samples} 个样本");
+            Log.Info($"自检：回声消除麦克风 回调 {source.Callbacks} 次，{samples} 个样本{(fallback ? "（开不起来，换了普通麦克风）" : "")}");
             check(samples > 0, "回声消除麦克风开了但没录到数据");
         }
         catch (Exception ex)

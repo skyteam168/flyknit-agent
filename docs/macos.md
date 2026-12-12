@@ -92,7 +92,7 @@ Mac 端在 `claude/macos-client` 分支上单独开发。Windows 端（`main`）
 
 **麦克风**（语音输入、语音对话、录音纪要）：`Mac/Services/Audio/MacAudio.cs` 用系统自带的 AudioQueue（AudioToolbox 的 C 接口）直接要 16kHz 单声道 16 位，和 Windows 的 waveIn 版本对外一样，上层代码不用改。
   - 权限：第一次用时系统会弹「允许使用麦克风」，这次会提示员工点完允许再试一次；拒绝过的说明去「系统设置 → 隐私与安全性 → 麦克风」打开。Info.plist 里写了 `NSMicrophoneUsageDescription`（没有它系统会直接结束程序）。临时签名的版本每次装新版本可能要重新允许。
-  - 语音对话的回声消除（`Mac/Services/Audio/MacVoiceProcessing.cs`）：用系统自带的语音处理单元（AudioUnit VoiceProcessingIO，FaceTime 用的同一套），从麦克风里减掉这台 Mac 外放的声音（AI 念的话），对外和 Windows 的 `AecMicAudioSource` 一样：第一次用时试一次，用不了（没权限、建不起来）就退回普通麦克风，语音控制层（VoiceGate）照旧在。它要求输出那一路开着，我们只送静音；它默认会压低别的声音（界面念的 AI 回答也算），macOS 14 起调成压得最少，更早的系统由系统定。系统接口在有的机器上会卡住不返回（CI 的虚拟机就是），所以试探放在后台线程、10 秒没结果就当用不了，开麦克风也限时 5 秒，卡住不会拖住语音对话。CI 自检会试一次、录一小段；真机的消除效果、AI 声音会不会变小，要在员工的 Mac 上外放试一次。
+  - 语音对话的回声消除（`Mac/Services/Audio/MacVoiceProcessing.cs`）：用系统自带的语音处理单元（AudioUnit VoiceProcessingIO，FaceTime 用的同一套），从麦克风里减掉这台 Mac 外放的声音（AI 念的话），对外和 Windows 的 `AecMicAudioSource` 一样：第一次用时试一次，用不了（没权限、建不起来）就退回普通麦克风，语音控制层（VoiceGate）照旧在。它要求输出那一路开着，我们只送静音；它默认会压低别的声音（界面念的 AI 回答也算），macOS 14 起调成压得最少，更早的系统由系统定。系统接口在有的机器上会卡住不返回（CI 的虚拟机就是），所以试探放在后台线程、10 秒没结果就当用不了，开麦克风也限时 5 秒，卡住就这一句直接换普通麦克风接着录（员工看不到失败），这次运行以后都用普通麦克风。CI 虚拟机上试探能过、正式开会卡住，自检走的正是「换普通麦克风」这条路；真机的消除效果、AI 声音会不会变小，要在员工的 Mac 上外放试一次。
   - 还没有：唤醒词。
 
 **录电脑正在播放的声音**（录音纪要里会议对方说的话；语音对话的「说话打断」也用它分辨回声）：`Mac/Services/Audio/MacSystemAudio.cs`，用 macOS 14.2 起系统自带的音频抓取（Core Audio process tap），不装虚拟声卡、不要「屏幕录制」权限。
