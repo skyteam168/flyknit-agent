@@ -114,7 +114,7 @@ flyknitbuddy/
   沙箱任务（安全中心 `sandbox_tasks`，还要开发者工具；见 `docs/sandbox-execution-design.md`）：同名的文件 / 命令 / git 工具换成在容器里执行的版本，`create_pull_request` 换成出口
   命令行 / IDE 接入（安全中心 `cli_access`，默认关；`Flyknit.Core/Headless`，见 `docs/cli-and-acp.md`）：`flyknit -p` 需要确认的操作默认全拒，`--allow-writes` 只放行能记成规则的非高危操作；ACP 的确认交给 IDE，高危不给「总是允许」；没有完全权限、记忆、浏览器、连接器、子代理；审计 actor 记 `cli` / `ide`
   开发者工具（安全中心 `developer_tools`，默认关，任务走 `code` 场景）：`grep` `multi_edit` `git_status` `git_diff` `git_log` `git_commit`，PR：`create_pull_request` `pr_status` `watch_pull_request`（走员工电脑上的 `gh` 和员工自己的登录，令牌不经过服务端）
-  Office 文件：`create_document`（Word / Excel / PPT，`Flyknit.Core/Documents` 自带写入器，不靠 Office / Python；和 `write_file` 同一套写权限、备份、改动记录；只读专家、计划模式、沙箱任务里没有；读 / 改已有文件用 `read_document`（只读）/ `edit_document`（保留原格式，写权限同上，几步全成功才写）；功能模块 `OfficeDocumentsRunExtension` 在办事对话里加，命令行由会话自己加；见 `docs/office-documents.md`）
+  Office 文件：`create_document`（Word / Excel / PPT，`Flyknit.Core/Documents` 自带写入器，不靠 Office / Python；和 `write_file` 同一套写权限、备份、改动记录；只读专家、计划模式、沙箱任务里没有；读 / 改已有文件用 `read_document`（只读）/ `edit_document`（保留原格式，写权限同上，几步全成功才写）；Mac 上装了 Keynote / Pages / Numbers 时 `read_document` 也读 iWork 文件，多一个 `convert_document`（交给 App 转格式，写权限同上）；功能模块 `OfficeDocumentsRunExtension` 在办事对话里加，命令行由会话自己加；见 `docs/office-documents.md`）
   出图（`Flyknit.Core/Images`，办事模式）：`generate_image`（安全中心 `image_generation` 默认关 + `image` 场景配了模型）、`edit_image`（同一开关 + 有改图模型）、`render_image`（HTML/SVG 在本机画成 PNG，渲染时拦下所有网络请求）
   语言服务（开发者工具 + 员工信任的项目 + IT 装了语言服务，`Flyknit.Core/Lsp`，只读）：`code_diagnostics` `go_to_definition` `find_references` `document_symbols`
 - **新工具**：实现 `ITool` → 注册；`ToolResult.Outputs` 报产出；确认走 Policy，禁止私自绕过。

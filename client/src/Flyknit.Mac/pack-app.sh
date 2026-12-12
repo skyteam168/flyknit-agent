@@ -45,6 +45,8 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>NSMicrophoneUsageDescription</key><string>FlyknitBuddy 用麦克风做语音输入、语音对话和录音纪要。Microphone is used for voice input, voice chat and meeting minutes.</string>
   <!-- 录音纪要录会议里对方的声音（电脑正在播放的声音，macOS 14.2 起） -->
   <key>NSAudioCaptureUsageDescription</key><string>FlyknitBuddy 录电脑正在播放的声音，用来做录音纪要。System audio is recorded for meeting minutes.</string>
+  <!-- 读、转换 Keynote / Pages / Numbers 文件：交给这几个 App 打开、另存（AppleScript） -->
+  <key>NSAppleEventsUsageDescription</key><string>FlyknitBuddy 让 Keynote、Pages、Numbers 打开和转换你的文件。Keynote, Pages and Numbers are used to open and convert your files.</string>
   <!-- 访达右键菜单（macOS「服务」，见 Mac/MacServices.cs）：NSMessage 要和 MacServices.Messages 一致；
        文字按系统语言取 *.lproj/ServicesMenu.strings（和 Core 的 ExplorerMenu.Label 同样的三语） -->
   <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>

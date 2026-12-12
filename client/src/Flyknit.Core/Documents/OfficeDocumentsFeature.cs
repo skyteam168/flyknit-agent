@@ -15,6 +15,14 @@ public sealed class OfficeDocumentsRunExtension : IRunExtension<RunScope>
 {
     public const string ExtensionId = "office_documents";
 
+    private readonly IWorkConverter? _iwork;
+
+    /// <param name="iwork">Mac 上装了 Keynote / Pages / Numbers 时由宿主给：能读 iWork 文件，并多一个 convert_document。</param>
+    public OfficeDocumentsRunExtension(IWorkConverter? iwork = null)
+    {
+        _iwork = iwork;
+    }
+
     public string Id => ExtensionId;
     public IReadOnlyCollection<string> Excludes { get; } = Array.Empty<string>();
 
@@ -30,8 +38,22 @@ public sealed class OfficeDocumentsRunExtension : IRunExtension<RunScope>
         原来的格式、样式、公式都保留；不要用 create_document 整份重写。员工没说可以覆盖的模板、别人发来的原件，用 save_as 另存一份。
         """;
 
+    public const string IWorkGuide = """
+
+        ## Keynote 讲演 / Pages 文稿 / Numbers 表格（这台 Mac 上有）
+        员工要 Keynote / Pages / Numbers 格式，或者说「做个讲演 / 文稿」时：先用 create_document 生成 .pptx / .docx / .xlsx，再用 convert_document 转成 keynote / pages / numbers。
+        .key / .pages / .numbers 可以直接用 read_document 读（只读）；要改先 convert_document 转成 Office，用 edit_document 改完再转回去。
+        要发给用 Windows 的同事、或要 PDF 时，用 convert_document 转成 pptx / docx / xlsx / pdf。
+        """;
+
     public ValueTask<RunContribution?> PrepareAsync(RunScope scope, CancellationToken ct) =>
         ValueTask.FromResult<RunContribution?>(scope.Conversation.Mode == ConversationMode.Agent
-            ? new RunContribution { SystemPrompt = Guide, Tools = new ITool[] { new CreateDocumentTool(), new ReadDocumentTool(), new EditDocumentTool() } }
+            ? new RunContribution
+            {
+                SystemPrompt = _iwork is null ? Guide : Guide + IWorkGuide,
+                Tools = _iwork is null
+                    ? new ITool[] { new CreateDocumentTool(), new ReadDocumentTool(), new EditDocumentTool() }
+                    : new ITool[] { new CreateDocumentTool(), new ReadDocumentTool(_iwork), new EditDocumentTool(), new ConvertDocumentTool(_iwork) },
+            }
             : null);
 }

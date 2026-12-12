@@ -263,6 +263,106 @@ public sealed class MacMainWindow : IWindowActions
         HotKeyRegistered = MacAppHooks.SetHotKey(resolved.GetValueOrDefault("window.toggle"), ToggleNow);
         TranslateHotKeyRegistered = MacAppHooks.SetHotKey(MacAppHooks.TranslateId, "selection.translate",
             resolved.GetValueOrDefault("selection.translate"), () => _ = TranslateSelectionAsync());
+        ScreenshotHotKeyRegistered = MacAppHooks.SetHotKey(MacAppHooks.ScreenshotId, "screenshot.ask",
+            resolved.GetValueOrDefault("screenshot.ask"), () => _ = AskWithScreenshotAsync());
+        // 录音纪要、语音对话：和 Windows 一样只是叫出主窗口、交给界面（没在录就打开录音纪要页；开关没开界面会提示）
+        MeetingHotKeyRegistered = MacAppHooks.SetHotKey(MacAppHooks.MeetingId, "meeting.toggle",
+            resolved.GetValueOrDefault("meeting.toggle"), () =>
+            {
+                ShowNow();
+                Bridge.Post(new { type = "meeting.hotkey" });
+            });
+        VoiceHotKeyRegistered = MacAppHooks.SetHotKey(MacAppHooks.VoiceId, "voice.toggle",
+            resolved.GetValueOrDefault("voice.toggle"), () =>
+            {
+                ShowNow();
+                Bridge.Post(new { type = "voice.hotkey" });
+            });
+    }
+
+    /// <summary>截图提问 / 录音纪要 / 语音对话的全局快捷键注册成功没有（自检用）。</summary>
+    internal bool ScreenshotHotKeyRegistered { get; private set; }
+    internal bool MeetingHotKeyRegistered { get; private set; }
+    internal bool VoiceHotKeyRegistered { get; private set; }
+
+    // —— 截图提问 ——
+
+    private bool _capturingScreen;
+
+    /// <summary>截图提问这会儿能不能用（IT 在安全中心关了就不显示入口）。</summary>
+    private bool ScreenshotAllowed => _host.Security.On(Flyknit.Core.Security.SecuritySettings.ScreenshotAsk);
+
+    /// <summary>
+    /// 框选屏幕的一块，作为附件开一个新对话，员工接着打字问就行（和 Windows 同一条路：界面收到 screenshot.taken）。
+    /// 截之前先把悬浮球和主窗口藏起来，截的是员工正在看的东西。
+    /// </summary>
+    internal async Task AskWithScreenshotAsync()
+    {
+        if (_capturingScreen)
+        {
+            return;
+        }
+        if (!ScreenshotAllowed)
+        {
+            BackgroundNotice?.Invoke(NativeStrings.T("screenshot.blocked"));
+            return;
+        }
+        if (!MacScreenCapture.HasAccess())
+        {
+            // 没权限时系统只给桌面背景，截了也没用：请求一次，告诉员工去哪里打开
+            MacScreenCapture.RequestAccess();
+            BackgroundNotice?.Invoke(NativeStrings.T("screenshot.permission.mac"));
+            return;
+        }
+        _capturingScreen = true;
+        var ballVisible = _ball?.IsVisible == true;
+        var mainVisible = _keeper.IsVisible;
+        try
+        {
+            if (ballVisible)
+            {
+                _ball!.Hide();
+            }
+            if (mainVisible)
+            {
+                _keeper.Hide();
+            }
+            await Task.Delay(250); // 等窗口真正消失、桌面重绘完
+            var path = await MacScreenCapture.CaptureAsync(Flyknit.Client.Services.AppPaths.Temp);
+            await OnMain(() =>
+            {
+                if (path is null)
+                {
+                    if (mainVisible)
+                    {
+                        ShowNow();
+                    }
+                    return null;
+                }
+                Log.Info("截图提问：已截取一块屏幕");
+                ShowNow();
+                Bridge.Post(new { type = "screenshot.taken", attachment = AttachmentDto.FromPath(path) });
+                return null;
+            });
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("截图提问失败", ex);
+            // 截之前把主窗口藏起来了，出错也要拿回来，不然员工以为程序没了
+            if (mainVisible)
+            {
+                try { await OnMain(() => { ShowNow(); return null; }); }
+                catch (Exception showEx) { Log.Warn("恢复主窗口失败", showEx); }
+            }
+        }
+        finally
+        {
+            if (ballVisible)
+            {
+                await OnMain(() => { _ball?.Show(); return null; });
+            }
+            _capturingScreen = false;
+        }
     }
 
     /// <summary>划词翻译的全局快捷键注册成功没有（自检用）。</summary>
@@ -582,6 +682,7 @@ public sealed class MacMainWindow : IWindowActions
         new(NativeStrings.T("tray.newChat"), NewChat),
         // 点悬浮球不会把员工正在用的程序切走（不激活程序的面板），所以选中的字还在那里
         new(MenuText(NativeStrings.T("ball.menu.translate"), HotkeyText("selection.translate")), () => _ = TranslateSelectionAsync()),
+        ScreenshotAllowed ? new(MenuText(NativeStrings.T("ball.menu.screenshot"), HotkeyText("screenshot.ask")), () => _ = AskWithScreenshotAsync()) : null,
         null,
         // 只是这次隐藏：设置不变，下次启动照常显示
         new(NativeStrings.T("ball.menu.hide"), () =>
@@ -624,6 +725,12 @@ public sealed class MacMainWindow : IWindowActions
     {
         new(NativeStrings.T("tray.open"), ShowNow),
         new(NativeStrings.T("tray.newChat"), NewChat),
+        ScreenshotAllowed ? new(MenuText(NativeStrings.T("ball.menu.screenshot"), HotkeyText("screenshot.ask")), () => _ = AskWithScreenshotAsync()) : null,
+        new(MenuText(NativeStrings.T("tray.meeting"), HotkeyText("meeting.toggle")), () =>
+        {
+            ShowNow();
+            Bridge.Post(new { type = "meeting.open" });
+        }),
         new(NativeStrings.T("tray.settings"), () =>
         {
             ShowNow();

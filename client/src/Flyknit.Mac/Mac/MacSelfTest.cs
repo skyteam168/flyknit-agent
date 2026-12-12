@@ -135,6 +135,18 @@ internal static class MacSelfTest
         await OnMain(() =>
         {
             Check(main.TranslateHotKeyRegistered, "划词翻译快捷键没注册上");
+            Check(main.ScreenshotHotKeyRegistered, "截图提问快捷键没注册上");
+            Check(main.MeetingHotKeyRegistered, "录音纪要快捷键没注册上");
+            Check(main.VoiceHotKeyRegistered, "语音对话快捷键没注册上");
+            // CI 机器没有截屏权限，只确认查权限不会崩（真框选要在员工的 Mac 上试）
+            Log.Info($"自检：截屏权限 = {MacScreenCapture.HasAccess()}");
+            // Keynote / Pages / Numbers：CI 机器一般没装，只记下有没有（真转换要在装了 iWork 的 Mac 上试）
+            var iwork = Flyknit.Client.Services.MacIWorkConverter.CreateIfAvailable();
+            Log.Info($"自检：iWork {(iwork is null ? "没装" : $"Keynote={iwork.IsInstalled(Flyknit.Core.Documents.IWorkApp.Keynote)} Pages={iwork.IsInstalled(Flyknit.Core.Documents.IWorkApp.Pages)} Numbers={iwork.IsInstalled(Flyknit.Core.Documents.IWorkApp.Numbers)}")}");
+            // open_app：Mac 版注册上了，终端要确认、装好的「计算器」直接开（只判规则，不真打开）
+            var openApp = main.Host.Tools.Get("open_app");
+            Check(openApp is Flyknit.Client.Tools.MacOpenAppTool, "open_app 没注册 Mac 版");
+            Check(Flyknit.Core.Security.MacLaunchRisk.ForApp("/System/Applications/Utilities/Terminal.app", null).Level == Flyknit.Core.Security.RiskLevel.Confirm, "打开终端没要求确认");
             var board = Native.ObjC.Send(Native.ObjC.Class("NSPasteboard"), Native.ObjC.Sel("generalPasteboard"));
             Native.ObjC.Send(board, Native.ObjC.Sel("clearContents"));
             Native.ObjC.Send(board, Native.ObjC.Sel("setString:forType:"), Native.ObjC.Str("flyknit-selftest-原来的内容"), Native.ObjC.Str("public.utf8-plain-text"));

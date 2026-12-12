@@ -80,6 +80,16 @@ Excel 改过以后：删掉 `calcChain.xml`（连同关系和内容类型，留�
 
 安全：`Assess` 按**写入目标**（`save_as` 或原文件）走 `ctx.AssessWrite`；覆盖前 `FileBackup.Capture`、记 `FileChange`，能还原；文件上限 60 MB；带打开密码 / 旧格式的给出原因；XML 用禁 DTD、单部件有上限的读取器。和 `create_document` 一样归在写文件一类（只读专家、计划模式去掉，`ToolKinds.Write`、`LoopGuard.TargetTools`），沙箱任务里两个都去掉（读写的都是员工电脑上的文件）。`read_document` 不在写文件名单里，计划模式和只读专家里能用。
 
+## Keynote 讲演 / Pages 文稿 / Numbers 表格（Mac）
+
+iWork 的文件格式是苹果私有的（压缩包里是 protobuf），自己解析不稳，所以交给 App 自己做：Core 定接口 `Documents/IWork.cs`（`IWorkConverter` + 对应表 `IWorkFormats`），Mac 宿主实现 `Flyknit.Mac/Mac/Services/MacIWorkConverter.cs`。只有装了任意一个 iWork App 的 Mac 上，`OfficeDocumentsRunExtension` 才拿到转换器；Windows 和没装的 Mac 什么都不变。
+
+- `read_document` 认 `.key / .pages / .numbers`：交给 App 导出成 `.pptx / .docx / .xlsx` 放到临时目录，按 Office 读，读完删掉；原文件不动，只读不确认。没装对应 App 时告诉 AI 让员工导出成 Office。
+- `convert_document`（新）：`.key→pptx/pdf`、`.pages→docx/pdf`、`.numbers→xlsx/pdf`，反过来 `.pptx→keynote`、`.docx→pages`、`.xlsx→numbers`，Office 也能出 PDF。App 先存到临时目录，再按写文件那一套写到目标：`ctx.AssessWrite(目标)`、覆盖前备份、记 `FileChange`，能还原。和 `create_document` 一样在写文件名单里（只读专家、计划模式、沙箱任务去掉）。员工要 iWork 格式时 AI 先 `create_document` 出 Office 再转，提示词里有这几句（只在有 iWork 时加）。
+- 怎么交给 App：固定的 AppleScript 交给 `/usr/bin/osascript`，文件路径作为参数传（不拼进脚本）；App 原来没开就做完退出，原来开着只关掉我们打开的那份、不保存；3 分钟没做完就放弃。第一次用时系统问「FlyknitBuddy 想要控制 Keynote」（Info.plist 加了 `NSAppleEventsUsageDescription`），拒绝过的报错里写明去「系统设置 → 隐私与安全性 → 自动化」打开。
+- 预览：`IWorkPreviewProvider` 取文件里自带的封面图（`preview.jpg`、老版本的 `QuickLook/Preview.jpg`）显示，并提示完整内容用 App 打开；不用开 App，Windows 上也能看。
+- 测试：`IWorkTests`（对应表、用假 App 测读 / 转 / 备份 / 改动记录 / 权限 / 出错不写文件、模块只在有 iWork 时加工具、封面预览）。真的让 Keynote 打开导出要在装了 iWork 的 Mac 上试（CI 机器没装）。
+
 ## 测试
 
 - `client/tests/Flyknit.Core.Tests/OfficeEditTests.cs`：在 `Fixtures/office` 里由 python-docx / openpyxl / python-pptx 生成的真实文件上测（Excel 补了 calcChain）：读出来的编号、地址、公式、合并单元格；拆块占位符填写后格式还在、页眉也换了；表格加行照模板行格式；段落插入 / 改写 / 删除，`sectPr` 还在末尾；某一步失败文件一字节不变；另存不动原件；Excel 数字 / 日期 / 文字 / 公式 / 清空、新格子顺序和样式、`dimension`、`calcChain` 删干净、`fullCalcOnLoad`；加行扩大「表格」范围；合并区 / 不存在的表拒绝；PPT 跨块替换和换行；权限按写入目标判、各名单里的位置。

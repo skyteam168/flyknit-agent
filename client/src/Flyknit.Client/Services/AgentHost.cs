@@ -465,8 +465,8 @@ public sealed partial class AgentHost : IDisposable
             .AddRoot(AppPaths.Skills);
         SkillManager = new SkillService(Skills, settings, Server, () => _policy);
 #if MACOS
-        // Mac 版先不注册 open_app：.app / .command 的启动规则和 Windows 不同，单独做好分级再开
-        Tools = ToolRegistry.CreateDefault();
+        // Mac 版 open_app：.command / .pkg / 终端这类打开就会执行代码或改系统，规则单独分级（Core MacLaunchRisk）
+        Tools = ToolRegistry.CreateDefault().Add(new MacOpenAppTool(() => _settings.AppAliases));
 #else
         Tools = ToolRegistry.CreateDefault().Add(new OpenAppTool(() => _settings.AppAliases));
 #endif
@@ -569,7 +569,12 @@ public sealed partial class AgentHost : IDisposable
                 // 出图：generate_image（服务端生图模型）+ render_image（本机 HTML 排版成 PNG）（Core/Images）
                 new Flyknit.Core.Images.ImageRunExtension(() => _imageStatus, Server.SendShareAsync, _imageRenderer, Brand.DataUri),
                 // 生成 Word / Excel / PPT：create_document（Core/Documents，自带写入器，不靠 Office / Python）
+#if MACOS
+                // Mac 上装了 Keynote / Pages / Numbers：能读 iWork 文件，多一个 convert_document（交给 App 转格式）
+                new Flyknit.Core.Documents.OfficeDocumentsRunExtension(MacIWorkConverter.CreateIfAvailable()),
+#else
                 new Flyknit.Core.Documents.OfficeDocumentsRunExtension(),
+#endif
                 // 品牌素材库：IT 打开并配了素材时，把颜色、字体、规范、Logo 放进提示词（Core/Brand）
                 new Flyknit.Core.Brand.BrandRunExtension(Brand),
                 new Flyknit.Core.Experts.Delegation.DelegationRunExtension(DelegationEnabled, () => Experts.All, () => Dispatcher),

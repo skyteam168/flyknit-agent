@@ -50,9 +50,12 @@ public static unsafe class MacAppHooks
     /// <summary>已注册的全局快捷键：编号 → （系统句柄，按下时做什么）。</summary>
     private static readonly System.Collections.Generic.Dictionary<uint, (IntPtr Ref, Action OnPressed)> HotKeys = new();
 
-    /// <summary>快捷键编号：1 = 切换主窗口，2 = 划词翻译。</summary>
+    /// <summary>快捷键编号：1 = 切换主窗口，2 = 划词翻译，3 = 截图提问，4 = 录音纪要，5 = 语音对话。</summary>
     public const uint WindowToggleId = 1;
     public const uint TranslateId = 2;
+    public const uint ScreenshotId = 3;
+    public const uint MeetingId = 4;
+    public const uint VoiceId = 5;
     private static Action? _onQuitRequested;
     private static Action? _onSystemQuit;
 
