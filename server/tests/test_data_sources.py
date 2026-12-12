@@ -239,7 +239,9 @@ async def test_tokens_are_per_device_per_source_and_revocable(client, device_hea
 
     # 别的数据源的凭证、伪造的、没带的、设备令牌本身都不行
     assert (await _rpc(client, url, mine["db-mes"]["preset"]["FLYKNIT_DATA_TOKEN"], "tools/list")).status_code == 401
-    assert (await _rpc(client, url, token[:-2] + "00", "tools/list")).status_code == 401
+    # 伪造：末尾换一个一定不同的字符（原来写死换成 "00"，凭证碰巧以 00 结尾时等于没改，测试偶尔误报）
+    forged = token[:-1] + ("A" if token[-1] != "A" else "B")
+    assert (await _rpc(client, url, forged, "tools/list")).status_code == 401
     assert (await _rpc(client, url, device_headers["Authorization"].split()[1], "tools/list")).status_code == 401
     assert (await client.post("/api/v1/mcp/data/erp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})).status_code == 401
 
