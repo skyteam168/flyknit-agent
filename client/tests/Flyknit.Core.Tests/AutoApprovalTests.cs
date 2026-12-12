@@ -409,9 +409,9 @@ public class AutoApprovalTests
         var a = new ScheduleAuthorization
         {
             Enabled = true,
-            Apps = new() { "C:\\ERP\\Erp.exe", "erp", "kingdee.exe", "cmd.exe", "explorer", "*", "my app", "" },
+            Apps = new() { "C:\\ERP\\Erp.exe", "erp", "kingdee.exe", "cmd.exe", "explorer", "*", "Microsoft Excel", "bad\tname", "" },
         }.Normalized();
-        Assert.Equal(new[] { "erp", "kingdee" }, a.Apps);
+        Assert.Equal(new[] { "erp", "kingdee", "microsoft excel" }, a.Apps);
         Assert.Contains("ERP", a.AppSet);
 
         // 旧数据没有 apps 字段：照常读

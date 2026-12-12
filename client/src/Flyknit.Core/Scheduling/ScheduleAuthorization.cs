@@ -33,7 +33,7 @@ public sealed class ScheduleAuthorization
     [JsonIgnore]
     public IReadOnlySet<string> AppSet => Apps.ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>员工填的程序名（erp.exe、C:\ERP\erp.exe、ERP）→ 进程名（小写、不带 .exe）。带通配符、空白的不认；永远不能操作的程序（命令行、资源管理器、浏览器……）也不认。</summary>
+    /// <summary>员工填的程序名（erp.exe、C:\ERP\erp.exe、ERP）→ 进程名（小写、不带 .exe）。带通配符、控制字符的不认（程序名中间的空格可以，Mac 上常见）；永远不能操作的程序（命令行、资源管理器、浏览器……）也不认。</summary>
     public static string? AppOf(string raw)
     {
         var text = (raw ?? "").Trim();
@@ -42,7 +42,8 @@ public sealed class ScheduleAuthorization
             return null;
         }
         var name = Desktop.DesktopRisk.Normalize(text).ToLowerInvariant();
-        if (name.Length == 0 || name.Any(char.IsWhiteSpace) || Desktop.DesktopRisk.NeverAllowed.Contains(name))
+        // Mac 的程序名常带空格（Microsoft Excel、WPS Office），只拦换行、制表这类控制字符
+        if (name.Length == 0 || name.Any(char.IsControl) || Desktop.DesktopRisk.NeverAllowed.Contains(name))
         {
             return null;
         }
