@@ -11,7 +11,7 @@
 
 ## 支持的语言和安装方法
 
-| 语言 | 语言服务 | 安装（装在员工电脑上，管理员身份） | 依赖 |
+| 语言 | 语言服务 | 安装（装在员工电脑上；统一装法见下面「客户端去哪找」） | 依赖 |
 | --- | --- | --- | --- |
 | TypeScript / JavaScript / React | typescript-language-server（TS 5 / 6）或 TypeScript 7 自带的 `tsc --lsp` | `npm i -g typescript typescript-language-server` | Node.js |
 | Vue | @vue/language-server | `npm i -g typescript @vue/language-server` | Node.js |
@@ -26,34 +26,81 @@ TypeScript 会优先用项目自己 `node_modules` 里的版本（和项目一�
 
 按顺序找，找到第一个能用的：
 
-1. `C:\ProgramData\FlyknitBuddy\lsp\lsp.json` 里写的命令（见下）；
-2. `C:\ProgramData\FlyknitBuddy\lsp\` 目录下，以及它的 `bin\`、`node_modules\.bin\`；
-3. 系统 PATH（比如 `npm i -g` 装到的 `%APPDATA%\npm`）。
+1. IT 目录里 `lsp.json` 写的命令（见下）；
+2. IT 目录本身，以及它的 `bin`、`node_modules/.bin`；
+3. 系统 PATH（Windows 上比如 `npm i -g` 装到的 `%APPDATA%\npm`；Mac 上是员工终端里的 PATH，包括 Homebrew 的 `/opt/homebrew/bin`）。
 
-推荐统一装到 `C:\ProgramData\FlyknitBuddy\lsp\`：这个目录只有管理员能改，员工和项目里的文件改不了启动命令。例如：
+IT 目录：
 
-```bat
-cd /d C:\ProgramData\FlyknitBuddy\lsp
-npm i typescript typescript-language-server @vue/language-server pyright
+| 系统 | 位置 |
+| --- | --- |
+| Windows | `C:\ProgramData\FlyknitBuddy\lsp\` |
+| Mac | `/Library/Application Support/FlyknitBuddy/lsp/` |
+
+推荐统一装到 IT 目录：这两个位置只有管理员能改，员工和项目里的文件改不了启动命令。装在这里大多数情况下**不用写 lsp.json**。
+
+Windows（管理员身份打开 PowerShell，电脑上先装好 Node.js、Go、.NET SDK）：
+
+```powershell
+$D = "C:\ProgramData\FlyknitBuddy\lsp"
+New-Item -ItemType Directory -Force "$D\bin" | Out-Null
+npm install --prefix $D typescript typescript-language-server @vue/language-server pyright
+$env:GOBIN = "$D\bin"; go install golang.org/x/tools/gopls@latest
+dotnet tool install --tool-path "$D\bin" csharp-ls
+```
+
+Mac（终端里执行，需要管理员密码；先用 Homebrew 装好 node、go、dotnet，见 [安装与登录 · 装编程环境](/guide/install#装编程环境-写代码、编码模式用)）：
+
+```bash
+D="/Library/Application Support/FlyknitBuddy/lsp"
+sudo mkdir -p "$D/bin"
+sudo npm install --prefix "$D" typescript typescript-language-server @vue/language-server pyright
+sudo GOBIN="$D/bin" go install golang.org/x/tools/gopls@latest
+sudo dotnet tool install --tool-path "$D/bin" csharp-ls
 ```
 
 ## lsp.json（可选）
 
-放在 `C:\ProgramData\FlyknitBuddy\lsp\lsp.json`，用来指定命令或关掉某种语言：
+放在 IT 目录里，用来指定命令或关掉某种语言。可以写 `//` 注释；写错了、读不了就当没有，照常按上面的顺序找。
 
-```json
+Windows（`C:\ProgramData\FlyknitBuddy\lsp\lsp.json`，路径里的反斜杠写两个）：
+
+```jsonc
 {
   "servers": {
-    "python": { "command": "D:\\tools\\pyright\\pyright-langserver.cmd", "args": ["--stdio"] },
-    "java": { "command": "D:\\tools\\jdtls\\bin\\jdtls.bat", "args": ["-data", "{data}"] }
+    "typescript": { "command": "C:\\ProgramData\\FlyknitBuddy\\lsp\\node_modules\\.bin\\typescript-language-server.cmd", "args": ["--stdio"] },
+    "vue":        { "command": "C:\\ProgramData\\FlyknitBuddy\\lsp\\node_modules\\.bin\\vue-language-server.cmd", "args": ["--stdio"] },
+    "go":         { "command": "C:\\ProgramData\\FlyknitBuddy\\lsp\\bin\\gopls.exe", "args": [] },
+    "csharp":     { "command": "C:\\ProgramData\\FlyknitBuddy\\lsp\\bin\\csharp-ls.exe", "args": [] },
+    "java":       { "command": "D:\\tools\\jdtls\\bin\\jdtls.bat", "args": ["-data", "{data}"] }
   },
-  "disabled": ["csharp"]
+  // 公司不用的语言关掉，员工电脑上就不会启动
+  "disabled": ["python"]
 }
 ```
 
-- `servers` 里的 id：`typescript`、`vue`、`python`、`go`、`java`、`csharp`；
+Mac（`/Library/Application Support/FlyknitBuddy/lsp/lsp.json`）：
+
+```jsonc
+{
+  "servers": {
+    // Homebrew 装的 node，npm -g 装的语言服务
+    "typescript": { "command": "/opt/homebrew/bin/typescript-language-server", "args": ["--stdio"] },
+    "vue":        { "command": "/opt/homebrew/bin/vue-language-server", "args": ["--stdio"] },
+    // 装在 IT 目录 bin 里的，只写程序名也能找到
+    "go":         { "command": "gopls", "args": [] },
+    "csharp":     { "command": "csharp-ls", "args": [] }
+  },
+  "disabled": ["java", "python"]
+}
+```
+
+- `servers` 里的 id：`typescript`（含 JavaScript、React）、`vue`、`python`、`go`、`java`、`csharp`；没写的语言照常自动找；
+- `command` 写完整路径直接用，只写程序名就在 IT 目录和 PATH 里找；
 - `{data}` 会换成这个项目的缓存目录（jdtls 需要）；
 - `disabled` 里的语言不启动，员工看到「IT 已关闭」。
+
+装好后员工要彻底退出 FlyknitBuddy 再打开，才会找到新装的语言服务。
 
 ## 资源占用
 

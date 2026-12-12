@@ -72,6 +72,60 @@ IT 给你的（或者在产品主页下载的）是一个 zip，解压后有两�
 
 卸载：把「应用程序」里的 FlyknitBuddy 拖进废纸篓。对话记录和记忆在 `~/Library/Application Support/Flyknit`，不会跟着删除。
 
+## 装编程环境（写代码、编码模式用）
+
+只聊天、办事、翻译的同事**不用装**。编码模式里看代码、改代码本身也不需要装任何东西；下面这些是让 AI 能在你电脑上**运行**代码（`go run`、`npm run dev`、`dotnet build`），以及**查出代码哪里报错**。编码模式要 IT 在安全中心打开「开发者工具」。
+
+FlyknitBuddy 启动时会读一次终端里配好的路径：**在终端里能用的命令，程序里就能用**。装完新东西要彻底退出 FlyknitBuddy（菜单栏 / 托盘图标 → 退出）再打开。
+
+### Mac
+
+1. 装 Homebrew（Mac 上装软件的工具，装一次就行）。打开「终端」，粘贴这一行回车，按提示输入开机密码：
+
+   ```bash
+   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+   ```
+
+   装完照终端最后提示的两行（`echo ... >> ~/.zprofile` 和 `eval ...`）执行一下，关掉终端重开，`brew --version` 能看到版本号就好了。连不上时也可以去各语言官网下载 .pkg 双击安装（go.dev、nodejs.org、dotnet.microsoft.com），效果一样。
+
+2. 按需要装语言环境：
+
+   | 语言 | 安装 | 检查 |
+   | --- | --- | --- |
+   | Go | `brew install go` | `go version` |
+   | JavaScript / TypeScript / React / Vue（都靠 Node.js） | `brew install node` | `node -v`、`npm -v` |
+   | TypeScript 编译器 | `npm install -g typescript` | `tsc -v` |
+   | C#（.NET） | `brew install --cask dotnet-sdk` | `dotnet --version` |
+
+   React、Vue 不用单独装环境，它们是项目里的依赖：在项目文件夹里 `npm install` 就装好了。新建项目：React 用 `npm create vite@latest my-app -- --template react-ts`，Vue 用 `npm create vue@latest`。
+
+3. （可选）装语言服务，AI 才能查出代码报错、跳到定义、找引用：
+
+   ```bash
+   npm install -g typescript typescript-language-server   # TypeScript / JavaScript / React
+   npm install -g @vue/language-server                     # Vue
+   go install golang.org/x/tools/gopls@latest              # Go
+   dotnet tool install -g csharp-ls                        # C#
+   ```
+
+   Go 和 C# 的工具装在你的用户目录里，执行一次下面这行把它们加进路径，再重开终端：
+
+   ```bash
+   echo 'export PATH="$HOME/go/bin:$HOME/.dotnet/tools:$PATH"' >> ~/.zprofile
+   ```
+
+   `which typescript-language-server gopls csharp-ls vue-language-server` 每个都显示一个路径就对了。
+
+### Windows
+
+去官网下载安装包双击安装：Go（go.dev）、Node.js（nodejs.org，选 LTS）、.NET SDK（dotnet.microsoft.com）。装完打开新的 PowerShell，用上面表格里的「检查」命令确认。语言服务的安装命令和 Mac 一样（在 PowerShell 里执行），装好后彻底退出 FlyknitBuddy 再打开。
+
+### 怎么确认生效
+
+在编码模式里打开一个项目，第一次会问「信任并启用」，选信任（语言服务只在信任的项目里启动）。标签栏右边「…」→「语言服务」里能看到每种语言是「可用 / 运行中 / 没装」。让 AI「检查一下这个项目有没有报错」，能列出具体哪一行就说明好了。
+
+很多台电脑统一装、或者要指定程序路径 / 关掉某种语言，见 [编码模式的语言服务](/admin/language-servers)。
+
 ## 卸载
 
 Windows：「设置 → 应用 → 应用和功能」里找到 FlyknitBuddy 卸载。你的对话记录和记忆留在 `%APPDATA%\Flyknit`，卸载不会删除。
