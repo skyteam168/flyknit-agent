@@ -27,7 +27,7 @@ const searchBox = ref<HTMLInputElement>()
 const exporting = ref(false)
 const confirmClear = ref(false)
 
-const decisions: SecurityDecision[] = ['blocked', 'approved', 'remembered', 'allowed', 'rejected', 'changed']
+const decisions: SecurityDecision[] = ['blocked', 'approved', 'remembered', 'reviewed', 'allowed', 'rejected', 'changed']
 const ranges: AuditRange[] = ['today', 'week', 'month']
 
 async function load() {
@@ -329,6 +329,7 @@ const fmtTime = (s: string) => new Date(s).toLocaleString()
 }
 .badge.approved,
 .badge.remembered,
+.badge.reviewed,
 .badge.allowed {
   background: color-mix(in srgb, var(--thread) 14%, transparent);
   color: var(--thread);

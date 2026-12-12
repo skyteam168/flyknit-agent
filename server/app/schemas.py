@@ -7,7 +7,7 @@ Scene = Literal["chat", "agent", "code", "translate", "title", "vision", "asr"]
 # asr 是语音转文字，和对话模型不通用，所以它没有回退场景
 # embedding：把文字转成向量，员工端用来按意思检索记忆；没配置时员工端只按字面匹配
 # code：开了「开发者工具」的办事任务（读代码、改代码、跑 git）；没单独配置时回退到 agent
-SCENES: tuple[str, ...] = ("chat", "agent", "code", "translate", "title", "vision", "asr", "embedding", "background", "image", "image_edit", "tts", "asr_realtime", "asr_file")
+SCENES: tuple[str, ...] = ("chat", "agent", "code", "translate", "title", "vision", "asr", "embedding", "background", "image", "image_edit", "tts", "asr_realtime", "asr_file", "guard")
 
 # 「深度思考」开关的写法（客户端统一发 enable_thinking: bool，网关按模型配置换成上游认的参数）：
 #   enable_thinking       原样转发（通义千问 / 百炼等）
@@ -273,8 +273,8 @@ class AuditItem(BaseModel):
     arguments: str = ""
     risk: Literal["blocked", "confirm", "auto"]
     scene: Clip(20) = ""
-    #: session：员工点了「本次对话都允许」
-    decision: Literal["blocked", "approved", "remembered", "session", "rejected", "auto"]
+    #: session：员工点了「本次对话都允许」；reviewed：AI 审核员（自动审核）放行
+    decision: Literal["blocked", "approved", "remembered", "session", "rejected", "auto", "reviewed"]
     status: Clip(20) = ""
     summary: str = ""
     #: 专家执行时的子任务 ID；主助手自己的调用为空

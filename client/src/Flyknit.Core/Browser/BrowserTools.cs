@@ -27,6 +27,10 @@ public static partial class BrowserRisk
     [GeneratedRegex(@"密码|口令|验证码|动态码|password|passwd|pwd|passcode|otp|cvv|cvc|pin\b", RegexOptions.IgnoreCase)]
     private static partial Regex Secret();
 
+    /// <summary>删掉数据、动钱的按钮：按高危算，AI 审核员、「本任务内不再询问」放行不了（预先授权的网站照旧按员工的授权）。</summary>
+    [GeneratedRegex(@"删除|支付|付款|转账|作废|注销|delete|remove|pay\b|payment|transfer", RegexOptions.IgnoreCase)]
+    private static partial Regex Dangerous();
+
     [GeneratedRegex(@"身份证|银行卡|卡号|card ?number|id ?number|社保", RegexOptions.IgnoreCase)]
     private static partial Regex Personal();
 
@@ -93,7 +97,8 @@ public static partial class BrowserRisk
         return !h.Contains('.') || h.EndsWith(".local") || h.EndsWith(".lan") || h.EndsWith(".corp") || h.EndsWith(".internal") || h.EndsWith(".intranet");
     }
 
-    public static PolicyDecision Click(BrowserElement? el, PermissionMode permission, string host = "", IReadOnlySet<string>? trustedSites = null)
+    public static PolicyDecision Click(BrowserElement? el, PermissionMode permission, string host = "", IReadOnlySet<string>? trustedSites = null,
+        BrowserPage? page = null, Credentials.LoginMark? login = null)
     {
         if (el is null)
         {
@@ -110,12 +115,24 @@ public static partial class BrowserRisk
             return PolicyDecision.Blocked("当前是「仅可查看」权限，不能点会提交或修改数据的按钮");
         }
         var label = el.Label.Length > 0 ? el.Label : el.Name;
-        return Trusted(host, trustedSites)
-            ? PolicyDecision.Auto($"预先授权的网站 {host}：点击「{label}」")
-            : PolicyDecision.Confirm($"点击「{label}」可能会提交或修改数据") with { SessionKey = host.Length > 0 ? SiteKey(host) : null };
+        if (Trusted(host, trustedSites))
+        {
+            return PolicyDecision.Auto($"预先授权的网站 {host}：点击「{label}」");
+        }
+        if (Dangerous().IsMatch(text))
+        {
+            return PolicyDecision.Confirm($"点击「{label}」会删除数据或涉及付款") with { Effect = CommandEffect.Destructive };
+        }
+        // 刚代填完这个网站的密码、页面还停在登录页：点「登录」（提交按钮）不再问
+        if (Credentials.LoginSubmit.BrowserAllows(login, page, host, text.Trim().Length > 0 ? text : "submit"))
+        {
+            return PolicyDecision.Auto(Credentials.LoginSubmit.Reason(login!));
+        }
+        return PolicyDecision.Confirm($"点击「{label}」可能会提交或修改数据") with { SessionKey = host.Length > 0 ? SiteKey(host) : null };
     }
 
-    public static PolicyDecision Type(BrowserElement? el, bool submit, PermissionMode permission, string host = "", IReadOnlySet<string>? trustedSites = null)
+    public static PolicyDecision Type(BrowserElement? el, bool submit, PermissionMode permission, string host = "", IReadOnlySet<string>? trustedSites = null,
+        BrowserPage? page = null, Credentials.LoginMark? login = null)
     {
         if (permission == PermissionMode.ReadOnly)
         {
@@ -137,6 +154,10 @@ public static partial class BrowserRisk
         if (!submit)
         {
             return PolicyDecision.Auto();
+        }
+        if (Credentials.LoginSubmit.BrowserAllows(login, page, host, null))
+        {
+            return PolicyDecision.Auto(Credentials.LoginSubmit.Reason(login!));
         }
         return Trusted(host, trustedSites)
             ? PolicyDecision.Auto($"预先授权的网站 {host}：填完提交")
@@ -253,7 +274,8 @@ public sealed class BrowserClickTool : BrowserToolBase
     public override string Description => "点击页面上编号为 index 的元素（链接、按钮、勾选框）。提交、保存、删除这类按钮会先问员工。";
     public override JsonObject Parameters => ToolArgs.Schema(("index", "integer", "元素编号（browser_read 结果里方括号中的数字）", true));
     public override PolicyDecision Assess(JsonElement args, ToolContext ctx) =>
-        BrowserRisk.Click(Driver(ctx)?.LastPage?.Element(args.Int("index", -1)), ctx.EffectivePermission, BrowserRisk.HostOf(Driver(ctx)?.LastPage?.Url), ctx.TrustedSites);
+        BrowserRisk.Click(Driver(ctx)?.LastPage?.Element(args.Int("index", -1)), ctx.EffectivePermission, BrowserRisk.HostOf(Driver(ctx)?.LastPage?.Url), ctx.TrustedSites,
+            Driver(ctx)?.LastPage, ctx.RecentLogin);
     public override string Describe(JsonElement args) => $"点击网页元素 [{args.Int("index", -1)}]";
 
     public override Task<ToolResult> ExecuteAsync(JsonElement args, ToolContext ctx, CancellationToken ct)
@@ -274,7 +296,7 @@ public sealed class BrowserTypeTool : BrowserToolBase
         ("submit", "boolean", "填完是否回车提交，默认否", false));
     public override PolicyDecision Assess(JsonElement args, ToolContext ctx) =>
         BrowserRisk.Type(Driver(ctx)?.LastPage?.Element(args.Int("index", -1)), args.Bool("submit", false), ctx.EffectivePermission,
-            BrowserRisk.HostOf(Driver(ctx)?.LastPage?.Url), ctx.TrustedSites);
+            BrowserRisk.HostOf(Driver(ctx)?.LastPage?.Url), ctx.TrustedSites, Driver(ctx)?.LastPage, ctx.RecentLogin);
     public override string Describe(JsonElement args) => $"在网页元素 [{args.Int("index", -1)}] 填写「{args.Str("text")}」{(args.Bool("submit", false) ? "并提交" : "")}";
 
     public override Task<ToolResult> ExecuteAsync(JsonElement args, ToolContext ctx, CancellationToken ct)

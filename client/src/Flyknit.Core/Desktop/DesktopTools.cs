@@ -170,7 +170,7 @@ public sealed class DesktopClickTool : DesktopToolBase
     {
         var o = Options();
         var snap = Driver.Last;
-        return DesktopRisk.Click(snap, snap?.Element(args.Int("index", -1)), o.AllowedApps, ctx.EffectivePermission, o.ConfirmEveryAction);
+        return DesktopRisk.Click(snap, snap?.Element(args.Int("index", -1)), o.AllowedApps, ctx.EffectivePermission, o.ConfirmEveryAction, ctx.RecentLogin, ctx.TrustedApps);
     }
 
     public override string Describe(JsonElement args)
@@ -203,7 +203,7 @@ public sealed class DesktopTypeTool : DesktopToolBase
     {
         var o = Options();
         var snap = Driver.Last;
-        return DesktopRisk.Type(snap, snap?.Element(args.Int("index", -1)), args.Str("text"), args.Bool("submit", false), o.AllowedApps, ctx.EffectivePermission, o.ConfirmEveryAction);
+        return DesktopRisk.Type(snap, snap?.Element(args.Int("index", -1)), args.Str("text"), args.Bool("submit", false), o.AllowedApps, ctx.EffectivePermission, o.ConfirmEveryAction, ctx.RecentLogin, ctx.TrustedApps);
     }
 
     public override string Describe(JsonElement args) => $"在控件 [{args.Int("index", -1)}] 填写「{args.Str("text")}」{(args.Bool("submit", false) ? "并回车" : "")}";
@@ -228,7 +228,7 @@ public sealed class DesktopKeyTool : DesktopToolBase
     {
         var o = Options();
         var keys = DesktopKeys.Parse(args.Str("keys"), out var error);
-        return DesktopRisk.Key(Driver.Last, keys, error, o.AllowedApps, ctx.EffectivePermission, o.ConfirmEveryAction);
+        return DesktopRisk.Key(Driver.Last, keys, error, o.AllowedApps, ctx.EffectivePermission, o.ConfirmEveryAction, ctx.RecentLogin, ctx.TrustedApps);
     }
 
     public override string Describe(JsonElement args) => $"按键 {args.Str("keys")}";

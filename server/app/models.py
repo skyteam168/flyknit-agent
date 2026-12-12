@@ -522,7 +522,7 @@ class AuditLog(Base):
     arguments: Mapped[str] = mapped_column(Text, default="")
     scene: Mapped[str] = mapped_column(String(20), default="")  # agent / chat / translate
     risk: Mapped[str] = mapped_column(String(20))  # blocked / confirm / auto
-    decision: Mapped[str] = mapped_column(String(20))  # blocked / approved / remembered / rejected / auto
+    decision: Mapped[str] = mapped_column(String(20))  # blocked / approved / remembered / rejected / auto / reviewed（AI 审核员放行）
     status: Mapped[str] = mapped_column(String(20), default="")  # ok / error / skipped
     summary: Mapped[str] = mapped_column(Text, default="")
     #: 专家执行时的子任务 ID（subtasks.id）；主助手自己的调用为空

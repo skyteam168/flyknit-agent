@@ -27,12 +27,12 @@ DEFAULT_QUOTA = {
 }
 
 # 统计里展示的场景（title 场景只是生成标题，并入对话）
-SCENES = ("agent", "code", "chat", "translate", "vision", "title", "asr", "embedding", "background", "image", "image_edit", "tts", "asr_realtime", "asr_file",
+SCENES = ("agent", "code", "chat", "translate", "vision", "title", "asr", "embedding", "background", "image", "image_edit", "tts", "asr_realtime", "asr_file", "guard",
           # 不是选模型用的场景：按发起方单独统计的用量（定时任务、钉钉/企业微信、IT 指令），见 gateway.USAGE_SOURCES
           "schedule", "channel", "instruction", "mobile")
 
 # 模型调用的用途（客户端 Gateway/Purposes.cs 同步）。认不出的记成 other，不带的记成 turn
-PURPOSES = ("turn", "compact", "session_memory", "reflect", "memory", "title", "enhance", "sidechat", "watchdog", "router", "other")
+PURPOSES = ("turn", "compact", "session_memory", "reflect", "memory", "title", "enhance", "sidechat", "watchdog", "router", "guard", "other")
 
 
 def clean_purpose(value: object) -> str:

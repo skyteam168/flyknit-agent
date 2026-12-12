@@ -179,6 +179,8 @@ const form = reactive({
   preAuthWorkspace: true,
   /** 可以操作的网站，一行一个（网址或域名都行，宿主换成主机名） */
   preAuthSites: '',
+  /** 可以操作的桌面程序，一行一个（宿主换成进程名） */
+  preAuthApps: '',
 })
 
 /** 团队模式开着、有能用的团队时，定时任务可以交给团队做 */
@@ -210,6 +212,7 @@ function openNew(template?: (typeof templates)[number]) {
     preAuth: false,
     preAuthWorkspace: true,
     preAuthSites: '',
+    preAuthApps: '',
   })
   editing.value = form
 }
@@ -235,6 +238,7 @@ function openEdit(task: ScheduledTask) {
     preAuth: task.authorization?.enabled ?? false,
     preAuthWorkspace: task.authorization?.enabled ? task.authorization.workspace : true,
     preAuthSites: (task.authorization?.sites ?? []).join('\n'),
+    preAuthApps: (task.authorization?.apps ?? []).join('\n'),
   })
   editing.value = form
 }
@@ -249,7 +253,7 @@ async function save() {
   if (!canSave.value) return
   busy.value = 'save'
   try {
-    const { preAuth, preAuthWorkspace, preAuthSites, ...rest } = form
+    const { preAuth, preAuthWorkspace, preAuthSites, preAuthApps, ...rest } = form
     await bridge.saveSchedule({
       ...rest,
       at: form.kind === 'once' && form.at ? new Date(form.at).toISOString() : null,
@@ -258,6 +262,7 @@ async function save() {
         enabled: preAuth,
         workspace: preAuth && preAuthWorkspace,
         sites: preAuth ? preAuthSites.split(/[\s,，;；]+/).map((x) => x.trim()).filter(Boolean) : [],
+        apps: preAuth ? preAuthApps.split(/[\n,，;；]+/).map((x) => x.trim()).filter(Boolean) : [],
       },
     } as Partial<ScheduledTask>)
     editing.value = null
@@ -348,6 +353,7 @@ onMounted(() => {
         preAuth: draft.authorization.enabled,
         preAuthWorkspace: draft.authorization.workspace,
         preAuthSites: draft.authorization.sites.join(' '),
+        preAuthApps: (draft.authorization.apps ?? []).join('\n'),
       })
     }
   }
@@ -520,6 +526,11 @@ onMounted(() => {
             <span>{{ t('ui.schedules.preAuthSites') }}</span>
             <textarea v-model="form.preAuthSites" rows="3" :placeholder="t('ui.schedules.preAuthSitesPlaceholder')" />
             <small class="hint">{{ t('ui.schedules.preAuthSitesHint') }}</small>
+          </label>
+          <label class="field">
+            <span>{{ t('ui.schedules.preAuthApps') }}</span>
+            <textarea v-model="form.preAuthApps" rows="2" :placeholder="t('ui.schedules.preAuthAppsPlaceholder')" />
+            <small class="hint">{{ t('ui.schedules.preAuthAppsHint') }}</small>
           </label>
         </div>
 
