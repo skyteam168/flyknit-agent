@@ -705,8 +705,10 @@ public class DelegationTests : IDisposable
     public async Task TurningTheSwitchOffMidRunCancelsAndBlocksFurtherTools()
     {
         var h = new Harness(new DelegationLimits { SwitchPoll = TimeSpan.FromMilliseconds(50) });
+        // 第一步动手时关掉开关：不靠测试里等多少毫秒（CI 机器忙时 Task.Delay(100) 可能睡过头，专家已经交卷了）
         var first = new FakeTool("first", async (_, ct) =>
         {
+            h.Enabled = false;
             await Task.Delay(300, CancellationToken.None);
             return ToolResult.Success("ok");
         });
@@ -714,10 +716,7 @@ public class DelegationTests : IDisposable
         h.Host.AllTools.Add(first).Add(second);
         h.Gateway.Children(Call("first", new { }), Call("second", new { }), Call(SubmitResultTool.ToolName, Submit()));
 
-        var task = Dispatch(h, Ctx());
-        await Task.Delay(100);
-        h.Enabled = false;
-        await task;
+        await Dispatch(h, Ctx());
 
         Assert.Equal("cancelled", h.Only.Status);
         Assert.Equal("disabled", h.Only.CancelReason);
@@ -729,8 +728,10 @@ public class DelegationTests : IDisposable
     {
         // 定时检查迟迟没轮到（机器忙）：下一个工具动手前发现开关关了，也要把子任务记成取消，不能接着交卷成「完成」
         var h = new Harness(new DelegationLimits { SwitchPoll = TimeSpan.FromMinutes(10) });
+        // 第一步动手时关掉开关：不靠测试里等多少毫秒（CI 机器忙时 Task.Delay(100) 可能睡过头，专家已经交卷了）
         var first = new FakeTool("first", async (_, ct) =>
         {
+            h.Enabled = false;
             await Task.Delay(300, CancellationToken.None);
             return ToolResult.Success("ok");
         });
@@ -738,10 +739,7 @@ public class DelegationTests : IDisposable
         h.Host.AllTools.Add(first).Add(second);
         h.Gateway.Children(Call("first", new { }), Call("second", new { }), Call(SubmitResultTool.ToolName, Submit()));
 
-        var task = Dispatch(h, Ctx());
-        await Task.Delay(100);
-        h.Enabled = false;
-        await task;
+        await Dispatch(h, Ctx());
 
         Assert.Equal("cancelled", h.Only.Status);
         Assert.Equal("disabled", h.Only.CancelReason);
