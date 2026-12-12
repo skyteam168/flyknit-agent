@@ -157,11 +157,76 @@ public sealed class MacMainWindow : IWindowActions
     {
         if (_keeper.Attached)
         {
+            LeaveCompact();
             _keeper.Show();
             return;
         }
         _window.SetMinimized(false);
         Activate();
+    }
+
+    // 对话浮窗（悬浮球菜单「打开对话浮窗」，和 Windows 一样）：主窗口缩成 420×640 贴在悬浮球旁边、置顶；
+    // 从别处正常打开主窗口时还原原来的大小和位置。
+    private const double CompactWidth = 420;
+    private const double CompactHeight = 640;
+    private bool _compact;
+    private ObjC.NSRect? _beforeCompact;
+    private bool _zoomedBeforeCompact;
+
+    internal bool Compact => _compact;
+
+    internal void ShowCompact()
+    {
+        if (!_keeper.Attached || _ball is null)
+        {
+            ShowNow();
+            return;
+        }
+        var window = _keeper.Window;
+        if (!_compact)
+        {
+            _zoomedBeforeCompact = ObjC.SendReturnBool(window, ObjC.Sel("isZoomed"));
+            if (_zoomedBeforeCompact)
+            {
+                ObjC.Send(window, ObjC.Sel("zoom:"), IntPtr.Zero);
+            }
+            _beforeCompact = _keeper.IsVisible ? ObjC.SendReturnRect(window, ObjC.Sel("frame")) : null;
+            _compact = true;
+        }
+        var ball = _ball.Frame;
+        var area = MacFloatingBall.VisibleAreaAt(ball.X + ball.Width / 2, ball.Y + ball.Height / 2);
+        var width = Math.Min(CompactWidth, area.Width - 16);
+        var height = Math.Min(CompactHeight, area.Height - 16);
+        // 悬浮球在屏幕右半边就放在它左边，否则放右边；底边和悬浮球对齐（Mac 坐标原点在左下角）
+        var x = ball.X + ball.Width / 2 > area.X + area.Width / 2 ? ball.X - width - 8 : ball.X + ball.Width + 8;
+        x = Math.Clamp(x, area.X + 8, Math.Max(area.X + 8, area.X + area.Width - width - 8));
+        var y = Math.Clamp(ball.Y, area.Y + 8, Math.Max(area.Y + 8, area.Y + area.Height - height - 8));
+        ObjC.SendRectBool(window, ObjC.Sel("setFrame:display:"), new ObjC.NSRect(x, y, width, height), true);
+        _window.SetTopMost(true);
+        _keeper.Show();
+    }
+
+    private void LeaveCompact()
+    {
+        if (!_compact)
+        {
+            return;
+        }
+        _compact = false;
+        _window.SetTopMost(_topmost);
+        if (_beforeCompact is { } frame)
+        {
+            ObjC.SendRectBool(_keeper.Window, ObjC.Sel("setFrame:display:"), frame, true);
+        }
+        else
+        {
+            ObjC.SendRectBool(_keeper.Window, ObjC.Sel("setFrame:display:"), new ObjC.NSRect(0, 0, 1180, 800), true);
+            ObjC.Send(_keeper.Window, ObjC.Sel("center"));
+        }
+        if (_zoomedBeforeCompact)
+        {
+            ObjC.Send(_keeper.Window, ObjC.Sel("zoom:"), IntPtr.Zero);
+        }
     }
 
     /// <summary>真的退出（菜单栏「退出」、服务端要求、重新登录）：还有任务在跑会先问。</summary>
@@ -696,6 +761,7 @@ public sealed class MacMainWindow : IWindowActions
     private IReadOnlyList<MacFloatingBall.MenuEntry?> BallMenu() => new MacFloatingBall.MenuEntry?[]
     {
         new(NativeStrings.T("ball.menu.open"), ShowNow),
+        new(NativeStrings.T("ball.menu.compact"), ShowCompact),
         new(NativeStrings.T("tray.newChat"), NewChat),
         // 点悬浮球不会把员工正在用的程序切走（不激活程序的面板），所以选中的字还在那里
         new(MenuText(NativeStrings.T("ball.menu.translate"), HotkeyText("selection.translate")), () => _ = TranslateSelectionAsync()),

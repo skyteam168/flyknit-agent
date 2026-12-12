@@ -6,6 +6,7 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Threading.Tasks;
+using Flyknit.Client.Mac.Native;
 using Flyknit.Client.Services;
 
 namespace Flyknit.Client.Mac;
@@ -99,6 +100,39 @@ internal static class MacSelfTest
             System.IO.File.WriteAllText(file, "selftest");
             main.Ball?.Drop(new[] { file });
             Check(main.Keeper.IsVisible, "拖文件到悬浮球后主窗口不在");
+        });
+
+        // 悬浮球：鼠标停上去头像放大、移开还原；对话浮窗贴在悬浮球旁边，正常打开时还原原来的大小
+        ObjC.NSRect mainFrame = default;
+        await OnMain(() =>
+        {
+            var ball = main.Ball!;
+            ball.Hover(true);
+            Check(Math.Abs(ball.Scale - 1.08) < 1e-9, $"鼠标停上去悬浮球没放大（{ball.Scale}）");
+            ball.Hover(false);
+            Check(Math.Abs(ball.Scale - 1.0) < 1e-9, $"鼠标移开悬浮球没还原（{ball.Scale}）");
+            mainFrame = ObjC.SendReturnRect(main.Keeper.Window, ObjC.Sel("frame"));
+            main.ShowCompact();
+        });
+        await Task.Delay(TimeSpan.FromSeconds(1));
+        await OnMain(() =>
+        {
+            var ball = main.Ball!.Frame;
+            var f = ObjC.SendReturnRect(main.Keeper.Window, ObjC.Sel("frame"));
+            Log.Info($"自检：对话浮窗 {f.X:0},{f.Y:0} {f.Width:0}x{f.Height:0}，悬浮球 {ball.X:0},{ball.Y:0}");
+            Check(main.Compact && main.Keeper.IsVisible, "对话浮窗没打开");
+            Check(f.Width <= 421 && f.Height <= 641, $"对话浮窗大小不对（{f.Width}x{f.Height}）");
+            var gap = Math.Min(Math.Abs(f.X + f.Width - ball.X), Math.Abs(ball.X + ball.Width - f.X));
+            Check(gap < 20, $"对话浮窗没贴在悬浮球旁边（差 {gap:0}）");
+            main.ShowAndFocus();
+        });
+        await Task.Delay(TimeSpan.FromSeconds(1));
+        await OnMain(() =>
+        {
+            var f = ObjC.SendReturnRect(main.Keeper.Window, ObjC.Sel("frame"));
+            Check(!main.Compact, "正常打开后还在对话浮窗模式");
+            Check(Math.Abs(f.Width - mainFrame.Width) < 2 && Math.Abs(f.Height - mainFrame.Height) < 2,
+                $"退出对话浮窗后大小没还原（{f.Width}x{f.Height}，原来 {mainFrame.Width}x{mainFrame.Height}）");
         });
 
         // 任务面板：两个假任务（只测界面，不连到真的任务），显示在悬浮球旁边；点「插话」展开输入框；任务没了自动收起

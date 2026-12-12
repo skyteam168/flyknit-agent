@@ -34,6 +34,7 @@ public sealed unsafe class MacFloatingBall
     private readonly IntPtr _arc;
     private readonly IntPtr _badge;
     private readonly IntPtr _pause;
+    private readonly IntPtr _disc;
     private readonly List<Action> _menuActions = new();
     private ObjC.NSPoint _pressAt;
     private ObjC.NSPoint _originAt;
@@ -53,7 +54,7 @@ public sealed unsafe class MacFloatingBall
     public Func<IReadOnlyList<MenuEntry?>>? MenuItems { get; set; }
 
     private MacFloatingBall(AppSettings settings, IntPtr panel, IntPtr view, IntPtr target,
-        IntPtr halo, IntPtr arc, IntPtr badge, IntPtr pause)
+        IntPtr halo, IntPtr arc, IntPtr badge, IntPtr pause, IntPtr disc)
     {
         _settings = settings;
         _panel = panel;
@@ -63,6 +64,7 @@ public sealed unsafe class MacFloatingBall
         _arc = arc;
         _badge = badge;
         _pause = pause;
+        _disc = disc;
     }
 
     /// <summary>建悬浮球（先不显示）。Mac 以外的系统、或者 AppKit 调用出错时返回 null（不影响主窗口）。</summary>
@@ -148,7 +150,7 @@ public sealed unsafe class MacFloatingBall
             MacUi.Track(view, view);
 
             var target = ObjC.Send(ObjC.Send(TargetClass(), ObjC.Sel("alloc")), ObjC.Sel("init"));
-            var ball = new MacFloatingBall(settings, panel, view, target, halo, arc, badge, pause);
+            var ball = new MacFloatingBall(settings, panel, view, target, halo, arc, badge, pause, disc);
             _current = ball;
             ball.RestorePosition();
             ball.SetState(0, 0, Array.Empty<RunSnapshot>());
@@ -176,7 +178,26 @@ public sealed unsafe class MacFloatingBall
     internal ObjC.NSRect Frame => ObjC.SendReturnRect(_panel, ObjC.Sel("frame"));
 
     /// <summary>自检用：模拟鼠标移进 / 移出。</summary>
-    internal void Hover(bool over) => HoverChanged?.Invoke(over);
+    internal void Hover(bool over) => OnHover(over);
+
+    private void OnHover(bool over)
+    {
+        ScaleTo(over ? 1.08 : 1.0);
+        HoverChanged?.Invoke(over);
+    }
+
+    /// <summary>头像放大 / 还原（鼠标停上去 1.08、拖文件上来 1.15，和 Windows 一样 0.12 秒）。只放大头像，光环在转圈，不碰它。</summary>
+    private void ScaleTo(double scale)
+    {
+        ObjC.Send(ObjC.Class("CATransaction"), ObjC.Sel("begin"));
+        ObjC.SendDouble(ObjC.Class("CATransaction"), ObjC.Sel("setAnimationDuration:"), 0.12);
+        ObjC.Send(_disc, ObjC.Sel("setValue:forKeyPath:"), ObjC.Number(scale), ObjC.Str("transform.scale"));
+        ObjC.Send(ObjC.Class("CATransaction"), ObjC.Sel("commit"));
+        Scale = scale;
+    }
+
+    /// <summary>头像现在的放大倍数。自检用。</summary>
+    internal double Scale { get; private set; } = 1.0;
 
     /// <summary>自检用：模拟单击。</summary>
     internal void Click() => Clicked?.Invoke();
@@ -493,6 +514,7 @@ public sealed unsafe class MacFloatingBall
         // 程序不在前台时第一下点击也要算数（不然要点两下）
         ObjC.class_addMethod(cls, ObjC.Sel("acceptsFirstMouse:"), (IntPtr)(delegate* unmanaged<IntPtr, IntPtr, IntPtr, byte>)&AcceptsFirstMouse, "c@:@");
         ObjC.class_addMethod(cls, ObjC.Sel("draggingEntered:"), (IntPtr)(delegate* unmanaged<IntPtr, IntPtr, IntPtr, nuint>)&DraggingEntered, "Q@:@");
+        ObjC.class_addMethod(cls, ObjC.Sel("draggingExited:"), (IntPtr)(delegate* unmanaged<IntPtr, IntPtr, IntPtr, void>)&DraggingExited, "v@:@");
         ObjC.class_addMethod(cls, ObjC.Sel("performDragOperation:"), (IntPtr)(delegate* unmanaged<IntPtr, IntPtr, IntPtr, byte>)&PerformDrag, "c@:@");
         ObjC.objc_registerClassPair(cls);
         _viewClass = cls;
@@ -534,10 +556,10 @@ public sealed unsafe class MacFloatingBall
     private static void MouseUp(IntPtr self, IntPtr cmd, IntPtr evt) => Guard(() => _current?.OnMouseUp(evt));
 
     [UnmanagedCallersOnly]
-    private static void MouseEntered(IntPtr self, IntPtr cmd, IntPtr evt) => Guard(() => _current?.HoverChanged?.Invoke(true));
+    private static void MouseEntered(IntPtr self, IntPtr cmd, IntPtr evt) => Guard(() => _current?.OnHover(true));
 
     [UnmanagedCallersOnly]
-    private static void MouseExited(IntPtr self, IntPtr cmd, IntPtr evt) => Guard(() => _current?.HoverChanged?.Invoke(false));
+    private static void MouseExited(IntPtr self, IntPtr cmd, IntPtr evt) => Guard(() => _current?.OnHover(false));
 
     [UnmanagedCallersOnly]
     private static void RightMouseDown(IntPtr self, IntPtr cmd, IntPtr evt) => Guard(() => _current?.ShowMenu(evt));
@@ -546,7 +568,14 @@ public sealed unsafe class MacFloatingBall
     private static byte AcceptsFirstMouse(IntPtr self, IntPtr cmd, IntPtr evt) => 1;
 
     [UnmanagedCallersOnly]
-    private static nuint DraggingEntered(IntPtr self, IntPtr cmd, IntPtr info) => 1; // NSDragOperationCopy
+    private static nuint DraggingEntered(IntPtr self, IntPtr cmd, IntPtr info)
+    {
+        Guard(() => _current?.ScaleTo(1.15));
+        return 1; // NSDragOperationCopy
+    }
+
+    [UnmanagedCallersOnly]
+    private static void DraggingExited(IntPtr self, IntPtr cmd, IntPtr info) => Guard(() => _current?.ScaleTo(1.0));
 
     [UnmanagedCallersOnly]
     private static byte PerformDrag(IntPtr self, IntPtr cmd, IntPtr info)
@@ -554,6 +583,7 @@ public sealed unsafe class MacFloatingBall
         var ok = false;
         Guard(() =>
         {
+            _current?.ScaleTo(1.0);
             var files = MacDrops.Paths(info);
             if (files.Length > 0)
             {
