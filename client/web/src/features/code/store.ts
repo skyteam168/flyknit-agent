@@ -17,7 +17,7 @@
 import { computed, reactive, watch } from 'vue'
 import { bridge } from '../../bridge'
 import { loadLspStatus } from './lsp'
-import { closePreview, convState, current, draftMode, loadChanges, moveToWorkspace, openConversation, registerFeature, send, setPlanMode, state, suppressAutoPreview, toast } from '../../store'
+import { closePreview, conversationViewHooks, convState, current, draftMode, loadChanges, moveToWorkspace, openConversation, registerFeature, send, setPlanMode, state, suppressAutoPreview, toast } from '../../store'
 import type { ChangeTurn, CodeFile, HostEvent, UiMessage } from '../../types'
 
 export interface CodeTab {
@@ -118,7 +118,49 @@ watch(
 
 export function toggleIde(on = !ide.on) {
   ide.on = on
+  // 在任务里手动开关编码模式：这个任务以后从通知、任务中心打开就按这个来
+  if (codeAvailable.value) rememberCodeView(state.currentId, on)
 }
+
+/**
+ * 每个任务是不是编码任务（在编码界面里发的 / 在任务里开了编码模式）。
+ * 编码模式的开关是全局的；不记这个的话，开着编码模式时点别的任务完成通知的「查看」，
+ * 普通任务也会被拉进编码界面。只存最近一批，旧任务没记就按普通任务打开。
+ */
+const ViewsKey = 'flyknit.code.views'
+const MaxViews = 500
+
+function readViews(): Record<string, boolean> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(ViewsKey) ?? '{}')
+    return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
+  } catch {
+    return {}
+  }
+}
+
+const codeViews = readViews()
+
+export function rememberCodeView(id: string | null | undefined, on: boolean) {
+  if (!id) return
+  delete codeViews[id] // 删了再加，排到最后，超量时先丢最早的
+  codeViews[id] = on
+  const keys = Object.keys(codeViews)
+  for (const k of keys.slice(0, Math.max(0, keys.length - MaxViews))) delete codeViews[k]
+  try {
+    localStorage.setItem(ViewsKey, JSON.stringify(codeViews))
+  } catch {
+    // 存不了就只在这次打开期间记住
+  }
+}
+
+export function isCodeTask(id: string): boolean {
+  return codeViews[id] === true
+}
+
+conversationViewHooks.push((id) => {
+  ide.on = isCodeTask(id)
+})
 
 /**
  * 输入框模式下拉里选了「编码」：不是新的对话模式（任务还是办事、走 code 场景），

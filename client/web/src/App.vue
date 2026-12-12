@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { FilePlus2 } from '@lucide/vue'
 import Sidebar from './components/Sidebar.vue'
@@ -9,7 +9,6 @@ import SearchPalette from './features/search/SearchPalette.vue'
 import MeetingPage from './features/meeting/MeetingPage.vue'
 import VoiceOverlay from './features/voice/VoiceOverlay.vue'
 import { voice } from './features/voice/store'
-import { meetingOf } from './features/meeting/store'
 import { openSearch, searchUi } from './features/search/store'
 import SkillsPage from './components/SkillsPage.vue'
 import ConnectorsPage from './components/ConnectorsPage.vue'
@@ -34,7 +33,6 @@ import TeamsPage from './features/teams/TeamsPage.vue'
 import NoticesPage from './features/notices/NoticesPage.vue'
 import NoticePopup from './features/notices/NoticePopup.vue'
 import TeamBar from './features/teams/TeamBar.vue'
-import { currentTeamRun } from './features/teams/store'
 import TasksPage from './components/TasksPage.vue'
 import GroupCard from './components/GroupCard.vue'
 import PluginsPage from './components/PluginsPage.vue'
@@ -60,6 +58,9 @@ import { ide, ideActive, ideWelcome, toggleExplorer } from './features/code/stor
 import IdeStatusBar from './features/code/IdeStatusBar.vue'
 import { safeMode } from './render/useRichBlocks'
 import { closeFilesViewer, convFiles } from './conversationFiles'
+import QuickOpen from './components/QuickOpen.vue'
+import { closeTab, openPanel, panels, panelWanted, sideChatDocked, togglePanel } from './panels'
+import { quickOpen } from './quickOpen'
 import {
   addFiles,
   backTrace,
@@ -69,7 +70,6 @@ import {
   currentExpert,
   currentState,
   expertWithdrawn,
-  hasRunningBackground,
   init,
   newConversation,
   openConversation,
@@ -136,25 +136,16 @@ function stopSidebarResize() {
 /** 窄窗口（迷你模式）：侧栏改为抽屉 */
 const narrow = computed(() => width.value < 760)
 
-const showPlan = computed(() => width.value >= 1100 && (currentState.value?.plan.length ?? 0) > 0)
-/** 右侧面板：打开了预览或会话信息就显示；有计划、窗口够宽时也自动显示（员工关掉后不再自动弹） */
-const showRight = computed(
-  () =>
-    state.view === 'chat' &&
-    !!current.value &&
-    !narrow.value &&
-    (!!state.preview ||
-      // 文档画布开着（AI 写了文稿、员工点开了）
-      (!!state.docs[state.currentId ?? ''] && !state.rightClosed) ||
-      state.sessionPanel ||
-      // AI 浏览器在用、有后台命令在跑时自动显示（员工点了关闭就不再自动弹）
-      ((state.browser.active || hasRunningBackground(state.currentId)) && !state.rightClosed) ||
-      (showPlan.value && !state.rightClosed) ||
-      // 团队任务：成员进度、共享看板（员工点了关闭就不再自动弹）
-      (!!currentTeamRun.value && !state.rightClosed) ||
-      // 录音纪要的纪要任务：录音回放、转写、纪要（员工点了关闭就不再自动弹）
-      (!!meetingOf(state.currentId) && !state.rightClosed)),
-)
+/**
+ * 侧面板（components/RightPanel.vue + panels.ts）：打开了预览、活动或员工用「+」/ 快捷键开过标签就显示；
+ * 有计划（窗口够宽）、AI 浏览器、后台命令、文档、团队、纪要时自动显示（员工关掉后不再自动弹）。
+ */
+const showRight = computed(() => state.view === 'chat' && !!current.value && !narrow.value && panelWanted.value)
+watchEffect(() => {
+  panels.shown = showRight.value && !ideActive.value
+})
+/** 面板停在下面：聊天区和面板上下排 */
+const dockBottom = computed(() => showRight.value && !ideActive.value && !state.rightMax && panels.dock === 'bottom')
 /** 有当前对话时显示对话视图，否则显示新任务首页 */
 /**
  * 还没说过话的空任务（编码模式里新开的、带着工作区建好的）回到普通界面时：显示和首页一样的布局，不留一大片空白。
@@ -227,6 +218,26 @@ function wireShortcuts() {
   registerShortcut('schedules.open', openSchedules)
   registerShortcut('usage.open', () => (state.usageOpen = true))
   registerShortcut('window.fullscreen', () => void toggleMaximize())
+  // 侧面板（参照 Claude Code）：显示 / 隐藏、直接打开某个标签、展开、转到文件
+  const inChat = () => state.view === 'chat' && !!current.value
+  registerShortcut('panel.toggle', () => inChat() && togglePanel(showRight.value))
+  registerShortcut('panel.activity', () => inChat() && openPanel('session'))
+  registerShortcut('panel.changes', () => inChat() && openPanel('changes'))
+  registerShortcut('panel.browser', () => inChat() && openPanel('browser'))
+  registerShortcut('panel.files', () => inChat() && openPanel('files'))
+  registerShortcut('panel.terminal', () => inChat() && openPanel('terminal'))
+  // 侧边对话（顺便问一句）：放在面板里时关掉那个标签，否则在输入框上面打开 / 收起
+  registerShortcut('panel.sideChat', () => {
+    if (!inChat() || current.value?.mode === 'translate') return
+    if (sideChatDocked.value) closeTab('sidechat')
+    else toggleSideChat()
+  })
+  registerShortcut('panel.expand', () => {
+    if (!inChat()) return
+    if (!showRight.value) togglePanel(false)
+    state.rightMax = !state.rightMax
+  })
+  registerShortcut('files.goto', () => inChat() && quickOpen.open())
 }
 
 /** 上一个 / 下一个任务 */
@@ -289,11 +300,6 @@ function onKey(e: KeyboardEvent) {
     e.preventDefault()
     newConversation()
     window.dispatchEvent(new CustomEvent('flyknit:focus-input'))
-  }
-  // Ctrl+; 打开 / 收起侧聊（顺便问一句）
-  if ((e.ctrlKey || e.metaKey) && e.key === ';' && current.value && state.view === 'chat') {
-    e.preventDefault()
-    toggleSideChat()
   }
   if (e.key === 'Escape' && drawer.value) drawer.value = false
 }
@@ -378,7 +384,7 @@ onBeforeUnmount(() => {
     <UpdateBar v-if="narrow ? !drawer : sidebarHidden || autoCollapseSidebar" floating />
     <main class="main">
       <TopBar :narrow="narrow" :sidebar-hidden="narrow || sidebarHidden || autoCollapseSidebar" @toggle-sidebar="(peeking = false), toggleSidebar()" @peek-sidebar="peekSidebar" />
-      <div class="body">
+      <div class="body" :class="{ 'dock-bottom': dockBottom }">
         <LibraryPage v-if="state.view === 'library'" />
         <ExpertsPage v-else-if="state.view === 'experts'" />
         <TeamsPage v-else-if="state.view === 'teams'" />
@@ -422,7 +428,7 @@ onBeforeUnmount(() => {
           <MessageList v-else />
           <!-- 一句话拆开的几件事：进度汇总 + 合并确认（docs/c2-router.md 3.3） -->
           <GroupCard />
-          <SideChatPanel v-if="state.sideChat.open && current && current.mode !== 'translate'" />
+          <SideChatPanel v-if="state.sideChat.open && !sideChatDocked && current && current.mode !== 'translate'" />
           <Composer ref="composer" />
         </div>
         <Home v-else ref="home" />
@@ -449,6 +455,7 @@ onBeforeUnmount(() => {
     <SettingsDialog v-if="state.settingsOpen" />
     <!-- 搜索面板（features/search，Ctrl+K） -->
     <SearchPalette v-if="searchUi.open" />
+    <QuickOpen v-if="quickOpen.visible" />
     <NoticePopup />
     <!-- 语音对话（features/voice，Ctrl+Alt+V） -->
     <VoiceOverlay v-if="voice.open" />
@@ -564,6 +571,10 @@ onBeforeUnmount(() => {
   flex: 1;
   min-height: 0;
   display: flex;
+}
+/* 侧面板停在下面：聊天区在上、面板在下 */
+.body.dock-bottom {
+  flex-direction: column;
 }
 .conversation {
   flex: 1;

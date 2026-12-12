@@ -1,66 +1,89 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Activity, AudioLines, Eye, FilePen, FileText, FolderTree, Globe, Info, ListChecks, Maximize2, Minimize2, Rows2, SquareTerminal, Users, X } from '@lucide/vue'
-import { closeRightPanel, current, currentState, rightPanelWide, setPanelWidth, setPreviewWidth, setRightRatio, setRightSplit, setRightTab2, state } from '../store'
+import {
+  Activity,
+  AudioLines,
+  Check,
+  Eye,
+  FilePen,
+  Files,
+  FileText,
+  FolderTree,
+  Globe,
+  Info,
+  ListChecks,
+  Maximize2,
+  MessageCircleQuestion,
+  Minimize2,
+  PanelBottom,
+  PanelLeft,
+  PanelRight,
+  Plus,
+  Rows2,
+  SquareTerminal,
+  Users,
+  X,
+} from '@lucide/vue'
+import { closeRightPanel, rightPanelWide, setPanelWidth, setPreviewWidth, setRightRatio, setRightSplit, setRightTab2, state } from '../store'
 import RightPaneBody from './RightPaneBody.vue'
-import { currentTeamRun } from '../features/teams/store'
-import { backgroundCount, hasBackground } from '../background'
-import { meetingOf } from '../features/meeting/store'
+import Popover from './Popover.vue'
+import { backgroundCount } from '../background'
+import { keysFor } from '../shortcuts'
+import { changeCount, closeTab, OpenableTabs, openPanel, panels, panelTabs, setBottomHeight, setDock, tabAvailable, type PanelDock, type PanelTab } from '../panels'
 
 /**
- * 右侧面板：文档、计划、文件预览、改动的文件、AI 浏览器、终端、会话信息放在同一块地方，用标签切换。
- * 哪几个标签出现看当前有没有内容（没有计划就没有「计划」），显示哪个由 state.rightTab 决定。
- *
- * 两种展开方式（像 IDE 的面板一样）：
- * - 上下分屏：下面再开一格（state.rightTab2），比如上面看文档、下面看终端；中间的横条拖动调高度；
- * - 铺满：右侧面板占满聊天区，看长文档、大表格时用，再点一下恢复。
- * 只有一格时各标签保持自己的宽度（和以前一样）；分屏、铺满时整块面板统一宽度，左边缘拖动调宽。
+ * 侧面板（参照 Claude Code 的面板）：文档、计划、预览、更改、浏览器、终端、文件、产出、侧边对话、后台任务、活动放在同一块地方，用标签切换。
+ * - 有内容的标签自动出现；「+」可以随时打开任意一个（没内容时显示空状态）；每个标签都能单独关掉。
+ * - 整块面板可以停在右边、下面或左边（「移动到」），可以铺满聊天区（展开），可以上下分成两格同时看两个标签。
+ * - 只有一格时各标签保持自己的宽度；分屏、铺满时整块面板统一宽度；停在下面时拖上边缘调高度。
  */
 const { t } = useI18n()
 
-type Tab = 'team' | 'meeting' | 'document' | 'plan' | 'preview' | 'changes' | 'browser' | 'terminal' | 'files' | 'background' | 'session'
-const icons = { team: Users, meeting: AudioLines, document: FileText, plan: ListChecks, preview: Eye, changes: FilePen, browser: Globe, terminal: SquareTerminal, files: FolderTree, background: Activity, session: Info }
+const icons: Record<PanelTab, unknown> = {
+  team: Users,
+  meeting: AudioLines,
+  document: FileText,
+  plan: ListChecks,
+  preview: Eye,
+  changes: FilePen,
+  browser: Globe,
+  terminal: SquareTerminal,
+  files: FolderTree,
+  outputs: Files,
+  sidechat: MessageCircleQuestion,
+  background: Activity,
+  session: Info,
+}
+/** 「+」菜单里每一项对应的快捷键命令（Core Settings/Shortcuts.cs） */
+const shortcutOf: Partial<Record<PanelTab, string>> = {
+  changes: 'panel.changes',
+  browser: 'panel.browser',
+  files: 'panel.files',
+  terminal: 'panel.terminal',
+  sidechat: 'panel.sideChat',
+  session: 'panel.activity',
+}
 
-const tabs = computed<Tab[]>(() => {
-  const list: Tab[] = []
-  const id = current.value?.id
-  // 团队任务（docs/team-mode.md 7.5）：成员进度、共享看板
-  if (currentTeamRun.value) list.push('team')
-  // 录音纪要的纪要任务：录音回放、转写、章节（features/meeting/MeetingPanel.vue）
-  if (meetingOf(id)) list.push('meeting')
-  if (id && state.docs[id]) list.push('document')
-  if (currentState.value?.plan.length) list.push('plan')
-  if (state.preview) list.push('preview')
-  if (id && state.changes[id]?.some((x) => x.files.length)) list.push('changes')
-  if (state.browser.active) list.push('browser')
-  if (id && state.terminal[id]?.length) list.push('terminal')
-  // 文件：办事对话的工作区（只读浏览、搜索）
-  if (current.value?.mode === 'agent' && current.value.workspace) list.push('files')
-  // 后台：所有对话里正在进行的事（不只是当前对话）
-  if (hasBackground.value) list.push('background')
-  list.push('session')
-  return list
-})
-
-const active = computed<Tab>(() => (tabs.value.includes(state.rightTab as Tab) ? (state.rightTab as Tab) : tabs.value[0]))
+const tabs = panelTabs
+const active = computed<PanelTab>(() => (tabs.value.includes(state.rightTab as PanelTab) ? (state.rightTab as PanelTab) : tabs.value[0]))
 
 /** 分屏：至少要有两个标签才分得开 */
 const split = computed(() => state.rightLayout.split && tabs.value.length > 1)
 /** 下面一格能选的标签：上面正在看的除外（同一个面板不同时开两份） */
 const tabs2 = computed(() => tabs.value.filter((x) => x !== active.value))
-const active2 = computed<Tab>(() => (tabs2.value.includes(state.rightTab2 as Tab) ? (state.rightTab2 as Tab) : tabs2.value[0] ?? 'session'))
+const active2 = computed<PanelTab>(() => (tabs2.value.includes(state.rightTab2 as PanelTab) ? (state.rightTab2 as PanelTab) : tabs2.value[0] ?? 'session'))
 
 // 新出现计划、打开了预览时自动切过去（只在面板本来没选中有效标签时）
 watch(
   () => tabs.value.join(),
   () => {
-    if (!tabs.value.includes(state.rightTab as Tab)) state.rightTab = tabs.value[0]
+    if (!tabs.value.includes(state.rightTab as PanelTab)) state.rightTab = tabs.value[0]
   },
 )
 
 /** 上面一格点了下面正在显示的标签：两格对调 */
-function pickTop(tab: Tab) {
+function pickTop(tab: PanelTab) {
   if (split.value && tab === active2.value) setRightTab2(active.value)
   state.rightTab = tab
 }
@@ -68,6 +91,29 @@ function pickTop(tab: Tab) {
 function toggleSplit() {
   setRightSplit(!state.rightLayout.split)
 }
+
+const addMenu = ref<InstanceType<typeof Popover>>()
+function add(tab: PanelTab) {
+  addMenu.value?.close()
+  openPanel(tab)
+}
+
+const layoutMenu = ref<InstanceType<typeof Popover>>()
+const docks: { dock: PanelDock; icon: unknown }[] = [
+  { dock: 'left', icon: PanelLeft },
+  { dock: 'right', icon: PanelRight },
+  { dock: 'bottom', icon: PanelBottom },
+]
+function moveTo(dock: PanelDock) {
+  layoutMenu.value?.close()
+  setDock(dock)
+}
+function toggleMax() {
+  layoutMenu.value?.close()
+  state.rightMax = !state.rightMax
+}
+
+const bottom = computed(() => panels.dock === 'bottom')
 
 // ---------- 上下两格之间的横条：拖动调高度 ----------
 const panes = ref<HTMLElement>()
@@ -90,7 +136,7 @@ function onRowKey(e: KeyboardEvent) {
   else if (e.key === 'ArrowDown') setRightRatio(state.rightLayout.ratio + 0.05)
 }
 
-// ---------- 左边缘：拖动调整整块面板的宽度（预览、文稿、分屏用一个宽度，其余标签用另一个）----------
+// ---------- 面板边缘：停在右边拖左边缘、停在左边拖右边缘调宽度；停在下面拖上边缘调高度 ----------
 /** 宽度一律由面板自己管：各标签内容再长也不会把面板撑宽，每个标签都能拖 */
 const wide = computed(() => rightPanelWide(active.value, split.value))
 const width = computed(() => (wide.value ? state.previewWidth : state.panelWidth))
@@ -98,62 +144,104 @@ function setWidth(px: number) {
   if (wide.value) setPreviewWidth(px)
   else setPanelWidth(px)
 }
-const draggingCol = ref(false)
-function startCol(e: PointerEvent) {
-  draggingCol.value = true
+const draggingEdge = ref(false)
+function startEdge(e: PointerEvent) {
+  draggingEdge.value = true
   ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
   e.preventDefault()
 }
-function onCol(e: PointerEvent) {
-  if (draggingCol.value) setWidth(window.innerWidth - e.clientX)
+function onEdge(e: PointerEvent) {
+  if (!draggingEdge.value) return
+  if (bottom.value) setBottomHeight(window.innerHeight - e.clientY)
+  else if (panels.dock === 'left') {
+    const box = (e.currentTarget as HTMLElement).parentElement?.getBoundingClientRect()
+    setWidth(e.clientX - (box?.left ?? 0))
+  } else setWidth(window.innerWidth - e.clientX)
 }
-function endCol(e: PointerEvent) {
-  draggingCol.value = false
+function endEdge(e: PointerEvent) {
+  draggingEdge.value = false
   ;(e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId)
 }
-function onColKey(e: KeyboardEvent) {
-  if (e.key === 'ArrowLeft') setWidth(width.value + 32)
-  else if (e.key === 'ArrowRight') setWidth(width.value - 32)
+function onEdgeKey(e: KeyboardEvent) {
+  if (bottom.value) {
+    if (e.key === 'ArrowUp') setBottomHeight(panels.bottomHeight + 32)
+    else if (e.key === 'ArrowDown') setBottomHeight(panels.bottomHeight - 32)
+    return
+  }
+  const grow = panels.dock === 'left' ? 'ArrowRight' : 'ArrowLeft'
+  const shrink = panels.dock === 'left' ? 'ArrowLeft' : 'ArrowRight'
+  if (e.key === grow) setWidth(width.value + 32)
+  else if (e.key === shrink) setWidth(width.value - 32)
 }
+
+const size = computed(() => {
+  if (state.rightMax) return undefined
+  return bottom.value ? { height: panels.bottomHeight + 'px' } : { width: width.value + 'px' }
+})
 </script>
 
 <template>
   <div
     class="right sized"
-    :class="{ max: state.rightMax, dragging: draggingCol }"
-    :style="state.rightMax ? undefined : { width: width + 'px' }"
+    :class="[`dock-${panels.dock}`, { max: state.rightMax, dragging: draggingEdge }]"
+    :style="size"
     :aria-label="t('ui.right.title')"
   >
     <div
       v-if="!state.rightMax"
-      class="col-grip"
-      :class="{ dragging: draggingCol }"
+      class="edge-grip"
+      :class="{ dragging: draggingEdge }"
       role="separator"
-      aria-orientation="vertical"
+      :aria-orientation="bottom ? 'horizontal' : 'vertical'"
       tabindex="0"
       :aria-label="t('ui.preview.resize')"
-      @pointerdown="startCol"
-      @pointermove="onCol"
-      @pointerup="endCol"
-      @pointercancel="endCol"
-      @keydown="onColKey"
+      @pointerdown="startEdge"
+      @pointermove="onEdge"
+      @pointerup="endEdge"
+      @pointercancel="endEdge"
+      @keydown="onEdgeKey"
     />
-    <nav class="tabs" role="tablist">
-      <button
-        v-for="tab in tabs"
-        :key="tab"
-        type="button"
-        role="tab"
-        class="tab"
-        :class="{ on: tab === active, below: split && tab === active2 }"
-        :aria-selected="tab === active"
-        :title="t(`ui.right.${tab}`)"
-        @click="pickTop(tab)"
-      >
-        <component :is="icons[tab]" :size="14" />
-        <span>{{ t(`ui.right.${tab}`) }}</span>
-        <span v-if="tab === 'background' && backgroundCount" class="num">{{ backgroundCount }}</span>
-      </button>
+    <nav class="tabs">
+      <div class="tab-list" role="tablist">
+        <div
+          v-for="tab in tabs"
+          :key="tab"
+          class="tab"
+          :class="{ on: tab === active, below: split && tab === active2 }"
+        >
+          <button type="button" role="tab" class="tab-main" :aria-selected="tab === active" :title="t(`ui.right.${tab}`)" @click="pickTop(tab)">
+            <component :is="icons[tab]" :size="14" />
+            <span>{{ t(`ui.right.${tab}`) }}</span>
+            <span v-if="tab === 'background' && backgroundCount" class="num">{{ backgroundCount }}</span>
+          </button>
+          <button type="button" class="tab-x" :title="t('ui.right.closeTab')" :aria-label="t('ui.right.closeTab')" @click.stop="closeTab(tab)">
+            <X :size="11" />
+          </button>
+        </div>
+      </div>
+      <!-- 新建标签：随时打开任意一个面板 -->
+      <Popover ref="addMenu" placement="down" align="start" :width="250">
+        <template #trigger="{ toggle }">
+          <button type="button" class="act add" :title="t('ui.right.newTab')" :aria-label="t('ui.right.newTab')" @click="toggle">
+            <Plus :size="15" />
+          </button>
+        </template>
+        <div class="menu">
+          <button
+            v-for="tab in OpenableTabs"
+            :key="tab"
+            type="button"
+            class="item"
+            :disabled="!tabAvailable(tab)"
+            @click="add(tab)"
+          >
+            <component :is="icons[tab]" :size="15" />
+            <span class="label">{{ t(`ui.right.${tab}`) }}</span>
+            <span v-if="tab === 'changes' && changeCount" class="badge">{{ t('ui.right.changedFiles', { n: changeCount }) }}</span>
+            <span v-if="shortcutOf[tab] && keysFor(shortcutOf[tab]!)" class="keys">{{ keysFor(shortcutOf[tab]!) }}</span>
+          </button>
+        </div>
+      </Popover>
       <span class="spacer" />
       <button
         v-if="tabs.length > 1"
@@ -166,17 +254,41 @@ function onColKey(e: KeyboardEvent) {
       >
         <Rows2 :size="14" />
       </button>
-      <button
-        type="button"
-        class="act"
-        :class="{ on: state.rightMax }"
-        :title="t(state.rightMax ? 'ui.right.restore' : 'ui.right.maximize')"
-        :aria-pressed="state.rightMax"
-        @click="state.rightMax = !state.rightMax"
-      >
-        <Minimize2 v-if="state.rightMax" :size="14" />
-        <Maximize2 v-else :size="14" />
-      </button>
+      <!-- 移动到：右边 / 下面 / 左边；展开（铺满聊天区） -->
+      <Popover ref="layoutMenu" placement="down" align="end" :width="220">
+        <template #trigger="{ toggle }">
+          <button type="button" class="act" :class="{ on: state.rightMax }" :title="t('ui.right.layout')" :aria-label="t('ui.right.layout')" @click="toggle">
+            <Minimize2 v-if="state.rightMax" :size="14" />
+            <Maximize2 v-else :size="14" />
+          </button>
+        </template>
+        <div class="menu">
+          <p class="menu-title">{{ t('ui.right.moveTo') }}</p>
+          <div class="docks">
+            <button
+              v-for="d in docks"
+              :key="d.dock"
+              type="button"
+              class="dock"
+              :class="{ on: panels.dock === d.dock }"
+              :title="t(`ui.right.dock.${d.dock}`)"
+              :aria-label="t(`ui.right.dock.${d.dock}`)"
+              :aria-pressed="panels.dock === d.dock"
+              @click="moveTo(d.dock)"
+            >
+              <component :is="d.icon" :size="16" />
+            </button>
+          </div>
+          <hr />
+          <button type="button" class="item" @click="toggleMax">
+            <Minimize2 v-if="state.rightMax" :size="15" />
+            <Maximize2 v-else :size="15" />
+            <span class="label">{{ t(state.rightMax ? 'ui.right.restore' : 'ui.right.maximize') }}</span>
+            <Check v-if="state.rightMax" :size="13" />
+            <span v-if="keysFor('panel.expand')" class="keys">{{ keysFor('panel.expand') }}</span>
+          </button>
+        </div>
+      </Popover>
       <button type="button" class="act" :title="t('ui.right.close')" :aria-label="t('ui.right.close')" @click="closeRightPanel">
         <X :size="14" />
       </button>
@@ -202,22 +314,24 @@ function onColKey(e: KeyboardEvent) {
         @pointercancel="endRow"
         @keydown="onRowKey"
       />
-      <nav class="tabs sub" role="tablist" :aria-label="t('ui.right.lowerPane')">
-        <button
-          v-for="tab in tabs2"
-          :key="tab"
-          type="button"
-          role="tab"
-          class="tab"
-          :class="{ on: tab === active2 }"
-          :aria-selected="tab === active2"
-          :title="t(`ui.right.${tab}`)"
-          @click="setRightTab2(tab)"
-        >
-          <component :is="icons[tab]" :size="14" />
-          <span>{{ t(`ui.right.${tab}`) }}</span>
-          <span v-if="tab === 'background' && backgroundCount" class="num">{{ backgroundCount }}</span>
-        </button>
+      <nav class="tabs sub">
+        <div class="tab-list" role="tablist" :aria-label="t('ui.right.lowerPane')">
+          <button
+            v-for="tab in tabs2"
+            :key="tab"
+            type="button"
+            role="tab"
+            class="tab tab-main"
+            :class="{ on: tab === active2 }"
+            :aria-selected="tab === active2"
+            :title="t(`ui.right.${tab}`)"
+            @click="setRightTab2(tab)"
+          >
+            <component :is="icons[tab]" :size="14" />
+            <span>{{ t(`ui.right.${tab}`) }}</span>
+            <span v-if="tab === 'background' && backgroundCount" class="num">{{ backgroundCount }}</span>
+          </button>
+        </div>
         <span class="spacer" />
         <button type="button" class="act" :title="t('ui.right.closePane')" @click="setRightSplit(false)">
           <X :size="14" />
@@ -240,7 +354,6 @@ function onColKey(e: KeyboardEvent) {
   max-width: 70vw;
   /* 内容再长也只在面板里换行、滚动，不把面板撑宽 */
   min-width: 0;
-  overflow: hidden;
 }
 /* 拖动时面板里的预览（iframe、WebView）别抢鼠标 */
 .right.dragging :deep(iframe),
@@ -252,9 +365,23 @@ function onColKey(e: KeyboardEvent) {
   border-left: 1px solid var(--line);
   background: var(--cloth);
 }
+.right.dock-left {
+  order: -1;
+  border-left: 0;
+  border-right: 1px solid var(--line);
+}
+.right.dock-bottom {
+  min-width: 0;
+  max-width: none;
+  min-height: 160px;
+  max-height: 75vh;
+  border-left: 0;
+  border-top: 1px solid var(--line);
+}
 .right.max {
   flex: 1;
   max-width: none;
+  max-height: none;
 }
 .tabs {
   display: flex;
@@ -262,27 +389,59 @@ function onColKey(e: KeyboardEvent) {
   align-items: center;
   gap: 2px;
   padding: 6px 6px 0;
-  border-left: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
   background: var(--loom);
-  overflow-x: auto;
-}
-.sized .tabs {
-  border-left: 0;
 }
 .tabs.sub {
   padding-top: 4px;
 }
+.tab-list {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
 .tab {
+  position: relative;
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 4px;
-  padding: 5px 9px 7px;
   border-bottom: 2px solid transparent;
   color: var(--ink-faint);
   font-size: var(--t-xs);
   white-space: nowrap;
+}
+.tab-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 4px 7px 9px;
+  color: inherit;
+  font-size: var(--t-xs);
+}
+.tabs.sub .tab-main {
+  padding-right: 9px;
+}
+.tab-x {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin: 0 4px 2px 0;
+  border-radius: 4px;
+  color: var(--ink-faint);
+  opacity: 0;
+}
+.tab:hover .tab-x,
+.tab.on .tab-x,
+.tab-x:focus-visible {
+  opacity: 1;
+}
+.tab-x:hover {
+  background: var(--cloth-sunk);
+  color: var(--ink);
 }
 .tab:hover {
   color: var(--ink-soft);
@@ -321,6 +480,78 @@ function onColKey(e: KeyboardEvent) {
   background: var(--cloth-sunk);
   color: var(--ink);
 }
+.act.add {
+  margin-left: 2px;
+}
+.menu {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.menu-title {
+  margin: 2px 8px 6px;
+  color: var(--ink-faint);
+  font-size: var(--t-xs);
+}
+.menu hr {
+  margin: 6px 4px;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: var(--r-sm);
+  color: var(--ink);
+  font-size: var(--t-sm);
+  text-align: left;
+}
+.item:hover:not(:disabled) {
+  background: var(--cloth-sunk);
+}
+.item:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.item .label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.badge {
+  color: var(--indigo);
+  font-size: var(--t-xs);
+}
+.keys {
+  color: var(--ink-faint);
+  font-size: var(--t-xs);
+  white-space: nowrap;
+}
+.docks {
+  display: flex;
+  gap: 6px;
+  padding: 0 6px;
+}
+.dock {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 30px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  color: var(--ink-soft);
+}
+.dock:hover {
+  background: var(--cloth-sunk);
+}
+.dock.on {
+  border-color: var(--indigo);
+  color: var(--indigo);
+}
 .pane {
   display: flex;
   min-height: 0;
@@ -339,7 +570,7 @@ function onColKey(e: KeyboardEvent) {
   flex-shrink: 1;
   overflow: hidden;
 }
-/* 各标签不再用自己的宽度，统一撑满面板；它们自己的拖拽条交给面板（左边缘那一条） */
+/* 各标签不再用自己的宽度，统一撑满面板；它们自己的拖拽条交给面板（边缘那一条） */
 .sized :deep(.body) {
   width: auto !important;
   max-width: none !important;
@@ -349,14 +580,27 @@ function onColKey(e: KeyboardEvent) {
 .sized :deep(.grip) {
   display: none;
 }
-.col-grip {
+.edge-grip {
   position: absolute;
+  z-index: 3;
   top: 0;
   bottom: 0;
   left: -3px;
-  z-index: 3;
   width: 6px;
   cursor: col-resize;
+}
+.dock-left .edge-grip {
+  left: auto;
+  right: -3px;
+}
+.dock-bottom .edge-grip {
+  top: -3px;
+  bottom: auto;
+  left: 0;
+  right: 0;
+  width: auto;
+  height: 6px;
+  cursor: row-resize;
 }
 .row-grip {
   flex: none;
@@ -365,11 +609,11 @@ function onColKey(e: KeyboardEvent) {
   z-index: 2;
   cursor: row-resize;
 }
-.col-grip:hover,
-.col-grip.dragging,
+.edge-grip:hover,
+.edge-grip.dragging,
 .row-grip:hover,
 .row-grip.dragging,
-.col-grip:focus-visible,
+.edge-grip:focus-visible,
 .row-grip:focus-visible {
   background: var(--indigo);
   opacity: 0.35;

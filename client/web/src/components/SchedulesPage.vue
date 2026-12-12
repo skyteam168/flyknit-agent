@@ -27,7 +27,7 @@ import {
   Trash2,
 } from '@lucide/vue'
 import { bridge } from '../bridge'
-import { errorText, fail, loadSchedules, openConversation, state, takeScheduleDraft, toast } from '../store'
+import { errorText, fail, loadSchedules, openTask, state, takeScheduleDraft, toast } from '../store'
 import BrandLoader from './BrandLoader.vue'
 import KnitMark from './KnitMark.vue'
 import { loadTeams, teams } from '../features/teams/store'
@@ -283,7 +283,7 @@ async function runNow(task: ScheduledTask) {
       return
     }
     toast(t('ui.schedules.started', { name: task.name }))
-    if (r.conversationId) await openConversation(r.conversationId)
+    if (r.conversationId) await openTask(r.conversationId)
   } catch (e) {
     fail(e)
   } finally {
@@ -576,7 +576,7 @@ onMounted(() => {
                 v-if="task.lastConversationId"
                 type="button"
                 class="btn"
-                @click="openConversation(task.lastConversationId!)"
+                @click="openTask(task.lastConversationId!)"
               >
                 {{ t('ui.schedules.lastRun') }}
               </button>

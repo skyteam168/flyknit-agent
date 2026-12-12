@@ -7,8 +7,10 @@ import { useI18n } from 'vue-i18n'
 import { Activity, Copy, Languages, Menu, MessageCircleQuestion, MessageSquare, Minus, PanelLeft, PanelRight, Pin, Plus, Puzzle, Square, Wrench, X } from '@lucide/vue'
 import { bridge } from '../bridge'
 import ConversationFiles from './ConversationFiles.vue'
-import { current, fail, newConversation, renameConversation, state, toggleMaximize, toggleSessionPanel, toggleSideChat, usedSkills } from '../store'
+import { current, fail, newConversation, renameConversation, state, toggleMaximize, toggleSideChat, usedSkills } from '../store'
 import { backgroundCount } from '../background'
+import { openPanel, panels, togglePanel } from '../panels'
+import { keysFor } from '../shortcuts'
 import type { Mode } from '../types'
 
 defineProps<{ narrow: boolean; sidebarHidden: boolean }>()
@@ -49,11 +51,16 @@ function startNew() {
   newConversation()
   window.dispatchEvent(new CustomEvent('flyknit:focus-input'))
 }
-/** 打开右侧面板的「后台」标签 */
+/** 打开侧面板的「后台」标签 */
 function openBackground() {
-  toggleSessionPanel(true)
-  state.rightTab = 'background'
+  openPanel('background')
 }
+/** 显示 / 隐藏侧面板（Ctrl+.） */
+const panelTitle = computed(() => {
+  const keys = keysFor('panel.toggle')
+  const label = t(panels.shown ? 'ui.right.hidePanel' : 'ui.right.showPanel')
+  return keys ? `${label} (${keys})` : label
+})
 </script>
 
 <template>
@@ -121,10 +128,10 @@ function openBackground() {
       v-if="current && state.view === 'chat'"
       type="button"
       class="icon-btn"
-      :class="{ active: state.sessionPanel }"
-      :title="t('ui.session.open')"
-      :aria-pressed="state.sessionPanel"
-      @click="toggleSessionPanel()"
+      :class="{ active: panels.shown }"
+      :title="panelTitle"
+      :aria-pressed="panels.shown"
+      @click="togglePanel(panels.shown)"
     >
       <PanelRight :size="16" />
     </button>

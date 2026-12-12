@@ -24,6 +24,11 @@ export function hasHandler(id: string) {
   return handlers.has(id)
 }
 
+const PunctuationCodes: Record<string, string> = {
+  Backquote: '`', Backslash: '\\', Period: '.', Comma: ',', Semicolon: ';', Slash: '/',
+  BracketLeft: '[', BracketRight: ']', Minus: '-', Equal: '=', Quote: "'",
+}
+
 /** 浏览器 KeyboardEvent → "Ctrl+Shift+B"，和宿主的 Normalize 保持同一种写法 */
 export function describeEvent(e: KeyboardEvent): string {
   const parts: string[] = []
@@ -32,7 +37,8 @@ export function describeEvent(e: KeyboardEvent): string {
   if (e.shiftKey) parts.push('Shift')
   if (e.metaKey) parts.push('Meta')
 
-  let key = e.key
+  // 标点按 e.code 认：按住 Shift 时 e.key 是上档字符（\\ 变 |、` 变 ~），表里写的是下档那个
+  let key = PunctuationCodes[e.code] ?? e.key
   if (key === ' ') key = 'Space'
   else if (key === 'Escape') key = 'Escape'
   else if (key.startsWith('Arrow')) key = key.slice(5)

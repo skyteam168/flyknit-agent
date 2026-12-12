@@ -2,7 +2,7 @@
 import { computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { CalendarClock, ChevronRight, History } from '@lucide/vue'
-import { loadSchedules, openConversation, openSchedules, resumeInterrupted, state } from '../../store'
+import { loadSchedules, openSchedules, openTask, resumeInterrupted, state } from '../../store'
 
 /**
  * 首页「今天」：有内容才出现（docs/home-scenes.md）。
@@ -34,7 +34,7 @@ const clock = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString(lo
 
 function openSchedule() {
   const s = schedule.value
-  if (s?.lastConversationId) void openConversation(s.lastConversationId)
+  if (s?.lastConversationId) void openTask(s.lastConversationId)
   else openSchedules()
 }
 </script>
