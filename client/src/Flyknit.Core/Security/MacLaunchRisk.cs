@@ -46,13 +46,47 @@ public static class MacLaunchRisk
     /// <summary>程序装在这几个「应用程序」文件夹里算正常安装的，其余地方（下载、桌面、U 盘）的程序打开要确认。</summary>
     public static bool IsInstalledLocation(string appPath, string? home)
     {
-        var full = Path.GetFullPath(appPath).TrimEnd('/');
-        var roots = new List<string> { "/Applications", "/System/Applications" };
-        if (!string.IsNullOrEmpty(home))
+        // 不用 Path.GetFullPath / Path.Combine：Core 的测试也在 Windows 上跑，那里会把 /Applications 变成 D:\Applications
+        var full = NormalizePosix(appPath);
+        if (full is null)
         {
-            roots.Add(Path.Combine(home, "Applications"));
+            return false;
+        }
+        var roots = new List<string> { "/Applications", "/System/Applications" };
+        if (!string.IsNullOrEmpty(home) && NormalizePosix(home) is { } h)
+        {
+            roots.Add(h.TrimEnd('/') + "/Applications");
         }
         return roots.Any(r => full.StartsWith(r + "/", StringComparison.Ordinal));
+    }
+
+    /// <summary>规整 macOS 绝对路径：去掉 .、按 .. 回退、合并多余的 /。不是 / 开头、.. 退到根以上的返回 null。</summary>
+    public static string? NormalizePosix(string path)
+    {
+        var p = (path ?? "").Trim();
+        if (!p.StartsWith('/'))
+        {
+            return null;
+        }
+        var parts = new List<string>();
+        foreach (var seg in p.Split('/', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (seg == ".")
+            {
+                continue;
+            }
+            if (seg == "..")
+            {
+                if (parts.Count == 0)
+                {
+                    return null;
+                }
+                parts.RemoveAt(parts.Count - 1);
+                continue;
+            }
+            parts.Add(seg);
+        }
+        return "/" + string.Join('/', parts);
     }
 
     /// <summary>程序名统一写法：去掉 .app、大小写、首尾空格（「Script Editor.app」→「script editor」）。</summary>

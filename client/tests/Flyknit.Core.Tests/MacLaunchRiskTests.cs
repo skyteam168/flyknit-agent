@@ -66,6 +66,8 @@ public class MacLaunchRiskTests
 
     [Theory]
     [InlineData("/Users/a/Downloads/Tool.app")]
+    [InlineData("/Applications/../Users/a/Downloads/Tool.app")]   // 用 .. 绕出「应用程序」文件夹
+    [InlineData("Applications/Tool.app")]                          // 不是绝对路径
     [InlineData("/Volumes/U盘/App.app")]
     [InlineData("/Applications-fake/Evil.app")]   // 前缀相同但不是「应用程序」文件夹
     public void AppsOutsideApplicationsFolderNeedConfirmation(string app)
