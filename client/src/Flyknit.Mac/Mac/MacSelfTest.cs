@@ -717,6 +717,7 @@ internal static class MacSelfTest
             var hasDevice = Flyknit.Client.Services.Audio.WaveInRecorder.HasDevice();
             var permission = Flyknit.Client.Services.Audio.WaveInRecorder.Permission();
             Log.Info($"自检：麦克风 设备={hasDevice} 权限={permission}");
+            CheckWakeWord(check);
             await CheckSystemAudioAsync(check);
             if (!hasDevice || permission != 3)
             {
@@ -735,6 +736,16 @@ internal static class MacSelfTest
         {
             check(false, "麦克风出错：" + ex.Message);
         }
+    }
+
+    // 唤醒词：只看授权和这台 Mac 能离线识别哪些语言（不申请授权、不开麦克风）；送声音的格式和缓冲区要建得起来
+    private static void CheckWakeWord(Action<bool, string> check)
+    {
+        var auth = Flyknit.Client.Services.Audio.WindowsWakeWordSpotter.Authorization();
+        var languages = Flyknit.Client.Services.Audio.WindowsWakeWordSpotter.OnDeviceLanguages();
+        Log.Info($"自检：唤醒词 语音识别授权={auth} 能离线识别={string.Join("、", languages)}");
+        var (frames, first) = Flyknit.Client.Services.Audio.WindowsWakeWordSpotter.ProbeBuffer();
+        check(frames == 160 && Math.Abs(first - 0.5f) < 1e-6, $"唤醒词：声音缓冲区不对（帧数 {frames}，采样 {first}）");
     }
 
     // 开会提醒：自己正在录音时，查「谁在用麦克风」必须查得到自己（证明系统接口和属性编号对）；平时的提醒不算自己

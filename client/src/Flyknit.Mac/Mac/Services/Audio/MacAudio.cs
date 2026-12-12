@@ -13,7 +13,7 @@ namespace Flyknit.Client.Services.Audio;
 
 // Mac 的声音：麦克风用 AudioQueue（语音输入、语音对话、录音纪要都能用）。
 // 录电脑正在播放的声音见 MacSystemAudio.cs（macOS 14.2 起）。
-// 带回声消除的麦克风见 MacVoiceProcessing.cs；唤醒词还没做：报「这台电脑用不了」。
+// 带回声消除的麦克风见 MacVoiceProcessing.cs；唤醒词见 MacWakeWordSpotter.cs（系统语音识别，只在本机识别）。
 
 public sealed class AudioDeviceException : Exception
 {
@@ -326,18 +326,4 @@ public sealed class MicAudioSource : IAudioSource
     }
 
     public void Dispose() => Stop();
-}
-
-public sealed class WindowsWakeWordSpotter : IWakeWordSpotter
-{
-#pragma warning disable CS0067
-    public event Action<string>? Heard;
-#pragma warning restore CS0067
-
-    public Task<string?> StartAsync(string language, IReadOnlyDictionary<string, string[]> phrases, CancellationToken ct) =>
-        Task.FromResult<string?>("Mac 版暂不支持唤醒词");
-
-    public Task StopAsync() => Task.CompletedTask;
-
-    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }

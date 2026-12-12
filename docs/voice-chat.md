@@ -65,6 +65,8 @@ AI 自己的声音怎么不被当成员工的话，见「回声与打断」。
 - 宿主 `Services/Audio/WindowsWakeWordSpotter`：Windows 自带的离线语音识别（`Windows.Media.SpeechRecognition`，列表约束），
   只认 `WakePhrases` 里的几个词（中文「你好小飞 / 小飞小飞 / 嘿小飞」，英文「Hey / Hi / Hello Flyknit」；越南语没有离线识别，用英文），
   只要中、高把握的结果。**声音不离开电脑、不经过服务端、不花转写时长**。
+- Mac 版同名类在 `Flyknit.Mac/Mac/Services/Audio/MacWakeWordSpotter.cs`：系统语音识别（Speech 框架）强制本机识别，
+  自由文字交给 `WakePhrases.Match` 比对；这台 Mac 没有中文 / 英文离线识别就报用不了（见 docs/macos.md）。
 - 什么时候听由 `VoiceFeature.ReconcileWakeAsync` 决定（宿主每 3 秒、改开关、浮层开关、一句听完时都对一下）：
   IT 允许 + 员工打开 + 浮层没开（`voice.session active` 即使还没有对话）+ 没在听 / 打断监听 + 没在录音纪要。
 - 认到了：推 `voice.wake {phrase}`，宿主把主窗口叫出来，界面打开浮层；3 秒内重复的不算。

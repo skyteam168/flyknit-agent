@@ -36,7 +36,7 @@ Mac 端在 `claude/macos-client` 分支上单独开发。Windows 端（`main`）
 
 **怎么和 Windows 共用代码**
 - `Flyknit.Client` 的 `Bridge/` 和 `Services/` 直接编进 Mac 工程（csproj 里链接源文件），`AgentHost`、`WebBridge` 是同一份。
-- 只有 Windows 能用的文件在 csproj 的 `WindowsOnly` 里排除，Mac 版在 `Flyknit.Mac/Mac/` 下有同名替身：通知（`osascript` 横幅）、提示音（`afplay`）、锁屏运行（`caffeinate -w`）、开机自启（`~/Library/LaunchAgents`）、废纸篓删除、麦克风（AudioQueue）、录电脑声音（音频抓取，14.2 起）、唤醒词（先报用不了）。
+- 只有 Windows 能用的文件在 csproj 的 `WindowsOnly` 里排除，Mac 版在 `Flyknit.Mac/Mac/` 下有同名替身：通知（`osascript` 横幅）、提示音（`afplay`）、锁屏运行（`caffeinate -w`）、开机自启（`~/Library/LaunchAgents`）、废纸篓删除、麦克风（AudioQueue）、录电脑声音（音频抓取，14.2 起）、唤醒词（系统语音识别，只在本机识别）。
 - `WebBridge` 用到的 `CoreWebView2`、`Dispatcher` 在 Mac 上是 `Mac/Compat` 里的同名兼容类，桥接代码不改。
 - 共用文件里的改动都是 `#if MACOS`（Windows 编译结果不变），只有 `AppSettings` 的数据目录改成走 Core 的 `AppPaths`，Windows 上还是原来的目录。
 
@@ -93,7 +93,10 @@ Mac 端在 `claude/macos-client` 分支上单独开发。Windows 端（`main`）
 **麦克风**（语音输入、语音对话、录音纪要）：`Mac/Services/Audio/MacAudio.cs` 用系统自带的 AudioQueue（AudioToolbox 的 C 接口）直接要 16kHz 单声道 16 位，和 Windows 的 waveIn 版本对外一样，上层代码不用改。
   - 权限：第一次用时系统会弹「允许使用麦克风」，这次会提示员工点完允许再试一次；拒绝过的说明去「系统设置 → 隐私与安全性 → 麦克风」打开。Info.plist 里写了 `NSMicrophoneUsageDescription`（没有它系统会直接结束程序）。临时签名的版本每次装新版本可能要重新允许。
   - 语音对话的回声消除（`Mac/Services/Audio/MacVoiceProcessing.cs`）：用系统自带的语音处理单元（AudioUnit VoiceProcessingIO，FaceTime 用的同一套），从麦克风里减掉这台 Mac 外放的声音（AI 念的话），对外和 Windows 的 `AecMicAudioSource` 一样：第一次用时试一次，用不了（没权限、建不起来）就退回普通麦克风，语音控制层（VoiceGate）照旧在。它要求输出那一路开着，我们只送静音；它默认会压低别的声音（界面念的 AI 回答也算），macOS 14 起调成压得最少，更早的系统由系统定。系统接口在有的机器上会卡住不返回（CI 的虚拟机就是），所以试探放在后台线程、10 秒没结果就当用不了，开麦克风也限时 5 秒，卡住就这一句直接换普通麦克风接着录（员工看不到失败），这次运行以后都用普通麦克风。CI 虚拟机上试探能过、正式开会卡住，自检走的正是「换普通麦克风」这条路；真机的消除效果、AI 声音会不会变小，要在员工的 Mac 上外放试一次。
-  - 还没有：唤醒词。
+  - 唤醒词（`Mac/Services/Audio/MacWakeWordSpotter.cs`）：用系统自带的语音识别（Speech 框架），**强制只在本机识别**（`requiresOnDeviceRecognition`，声音不发给苹果、也不经过我们的服务端）。Windows 的识别器只认列表里的短语；Mac 的给的是自由文字，交给 Core 的 `WakePhrases.Match` 比对（去掉标点空格、晓 / 筱 → 小、菲 / 非 → 飞这类同音字），唤醒词同时作为提示词交给识别器。一次识别最长 50 秒或认到一次就重开，免得前面的话一直留着。开关、什么时候听、3 秒去重都和 Windows 共用 `VoiceFeature`。
+    - 第一次打开会弹「允许语音识别」（Info.plist 写了 `NSSpeechRecognitionUsageDescription`，没有它系统会直接结束程序）；拒绝过的、没有麦克风权限的，原因显示在浮层齿轮里。
+    - 这台 Mac 要有中文或英文的离线识别（「系统设置 › 键盘 › 听写」里加语言）；都没有就报用不了，不退回联网识别。界面语言优先，其次中文、英文。
+    - 验证：Core 单测覆盖比对（同音字、标点、半句不算）；CI 自检只看授权状态和能离线识别的语言（不申请授权、不开麦克风），再按识别时的做法建一块声音缓冲区读回来（证明自己写的系统调用签名对）。真喊「你好小飞」要在员工的 Mac 上试。
 
 **开会提醒**（录音纪要页的开关，默认关）：`Mac/Services/MeetingReminderWatcher.cs`。Windows 读注册表里「谁在用麦克风」，Mac 问系统音频（macOS 14 起的进程对象：哪些进程此刻在录音），拿到可执行文件路径交给 Core 的 `MeetingAppDetector` 认（按最外层的 .app 认：腾讯会议、钉钉、Teams、Zoom、飞书、Lark、企业微信、VooV，包里的辅助进程算外面那个程序）。不录音、不要额外授权。提醒是系统横幅，Mac 的通知点了回不到程序，所以文字写「打开录音纪要」。14 以前的系统查不到，开关打开了也不提醒。
   - 验证：Core 单测覆盖认名字；CI 自检在自己录音时查一次，必须查到自己（证明接口对），平时的查询不算自己。真开腾讯会议 / 钉钉看提醒要在员工的 Mac 上试。
@@ -157,7 +160,6 @@ Mac 端在 `claude/macos-client` 分支上单独开发。Windows 端（`main`）
 **登录**：同一个 `login.html`。Windows 的「授权登录」靠 Windows 替员工担保账号，Mac 没有这个担保，所以 Mac 上只走「服务器地址 + 注册密钥」，开通文件里的服务器地址会预先填好。
 
 **第一版里 Mac 上没有 / 用不了的**（界面上按已有逻辑显示为不可用，或者点了没效果）
-- 唤醒词。
 - 系统通知只有横幅，没有「允许 / 拒绝」按钮，点通知也不会回到任务；确认要回窗口里点。
 
 **打包**：CI 的 `client-macos` 任务构建聊天界面，发布 Apple 芯片和 Intel 两份，用 `pack-app.sh` 装成 `FlyknitBuddy.app`（临时签名），启动 20 秒确认没崩、日志没有错误，然后上传 zip。目前没有 Apple 开发者账号，先用临时签名（ad-hoc）发。
@@ -188,7 +190,7 @@ IT 批量装可以在终端里去掉下载标记，员工就不用自己点了�
 - 通知按钮（UNUserNotificationCenter，要正式签名后才能用）。
 
 **第 3 步：其他能力**
-- 唤醒词；语音对话的回声消除、桌面程序的演示录制在真 Mac 上试一遍。
+- 唤醒词、语音对话的回声消除、桌面程序的演示录制在真 Mac 上试一遍。
 - 密码保管箱代填在 Mac 上只在真 Mac 上点过才算数。
 
 **分发**
