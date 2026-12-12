@@ -331,9 +331,21 @@ public static class PathResolver
     private static string Normalize(string path) =>
         path.Replace('/', Path.DirectorySeparatorChar).TrimEnd(Path.DirectorySeparatorChar);
 
+    /// <summary>PowerShell 的环境变量写法 <c>$env:TEMP</c>（不区分大小写）；<c>${env:...}</c> 这种花括号写法不认，照样当动态。</summary>
+    private static readonly Regex PowerShellEnv = new(@"\$env:([A-Za-z_][A-Za-z0-9_]*)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    /// <summary>
+    /// 展开环境变量：cmd 的 <c>%TEMP%</c>，以及 PowerShell 的 <c>$env:TEMP</c>（普通变量 <c>$HOME</c>、<c>$out</c> 照样当动态）。
+    /// 命令在员工这台电脑上、用同一个账号跑，展开的值和命令运行时一样；以前 <c>$env:TEMP\x.png</c> 一律当成「看不出位置」，
+    /// 完全权限下把截图存到临时文件夹也要员工点。没定义的变量原样留着，后面的动态检查照样挡住。
+    /// </summary>
     private static string SafeExpand(string text)
     {
-        try { return Environment.ExpandEnvironmentVariables(text); }
+        try
+        {
+            text = PowerShellEnv.Replace(text, m => Environment.GetEnvironmentVariable(m.Groups[1].Value) is { Length: > 0 } v ? v : m.Value);
+            return Environment.ExpandEnvironmentVariables(text);
+        }
         catch (Exception) { return text; }
     }
 

@@ -95,6 +95,8 @@ public static class CommandAnalyzer
         "select-object", "select-string", "where-object", "sort-object", "measure-object", "group-object",
         "format-table", "format-list", "out-string", "out-host", "compare-object", "convertfrom-json",
         "convertto-json", "test-path", "resolve-path", "split-path", "join-path", "write-host", "write-output",
+        // 丢掉输出、读剪贴板：不动文件和系统
+        "out-null", "get-clipboard",
     };
 
     // 带子命令才算只读的程序：git status 只读，git push 不是
@@ -150,6 +152,8 @@ public static class CommandAnalyzer
         "md", "mkdir", "new-item", "copy", "xcopy", "robocopy", "copy-item", "set-content", "add-content",
         "out-file", "tee-object", "export-csv", "exportto-json", "export-clixml", "compress-archive",
         "expand-archive", "tar", "7z", "zip", "unzip", "curl", "wget", "invoke-webrequest", "start-sleep",
+        // 改剪贴板：只影响本机剪贴板，按「写」算（工作区内自动，只读权限下不行）
+        "set-clipboard",
         "new-itemproperty-dummy",
     };
 
@@ -195,6 +199,14 @@ public static class CommandAnalyzer
     /// 右边只认字面值（引号里没有 $ 和反引号、或者一个简单的词）：`$env:X = (Remove-Item a)` 右边会执行命令，不算。
     /// </summary>
     private static readonly Regex EnvAssignment = new(@"^\$env:[A-Za-z_][\w]*\s*=\s*(?:""[^""$`]*""|'[^']*'|[\w.:\\/-]*)$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// <summary>
+    /// 给普通变量赋一个算得出来的值：字面量、数字，或 [Convert]/[Math]/类型转换这类纯计算（<c>$h=[Convert]::ToInt64('0x6142A',16)</c>，
+    /// 操作程序窗口时常用来把十六进制句柄转成数字）。参数只能是字面量；带变量、子表达式、别的 .NET 类（[IO.File] 能删文件）的不认。
+    /// </summary>
+    private static readonly Regex PureAssignment = new(
+        @"^\$(?!env:)[A-Za-z_]\w*\s*=\s*(?:""[^""$`]*""|'[^']*'|-?\d+(?:\.\d+)?|\[(?:System\.)?(?:Convert|Math|int|long|int32|int64|double|string)\]::[A-Za-z]\w*\(\s*(?:'[^']*'|-?\d+)(?:\s*,\s*(?:'[^']*'|-?\d+))*\s*\))$",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     public static CommandAnalysis Analyze(string command)
     {
@@ -352,6 +364,10 @@ public static class CommandAnalyzer
         if (EnvAssignment.IsMatch(text))
         {
             return new CommandSegment(segment, "$env", "", CommandEffect.Read, "只是设置这次命令用的环境变量");
+        }
+        if (PureAssignment.IsMatch(text))
+        {
+            return new CommandSegment(segment, "$var", "", CommandEffect.Read, "只是给变量赋值");
         }
 
         // git / gh 按子命令加关键参数定级（push --force、branch -D、checkout -- 这类），见 DevCommandRules

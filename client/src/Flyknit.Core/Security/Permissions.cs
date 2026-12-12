@@ -172,7 +172,11 @@ public static class PermissionRules
             {
                 return PolicyDecision.Auto("完全权限（涉及的工作区外路径都是普通文件夹）") with { Effect = effect };
             }
-            return PolicyDecision.Confirm(baseline.Reason)
+            // 完全权限下还要问，原因是路径（看不出位置的变量、受保护的目录）而不是命令本身：照实说，员工和 AI 才知道怎么改
+            var reason = mode == PermissionMode.Full && outside.Count > 0
+                ? $"命令里有看不出位置或受保护的路径：{string.Join("、", outside.Take(3))}（{baseline.Reason}）"
+                : baseline.Reason;
+            return PolicyDecision.Confirm(reason)
                 with { Effect = effect, Rule = Candidate(policy, shell, command, workspace, baseline) };
         }
 
