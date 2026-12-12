@@ -287,6 +287,9 @@ internal static class MacSelfTest
         // 麦克风：找设备、查权限不能把程序弄崩；有设备又已经允许时真录半秒（CI 机器一般没有麦克风，也不会弹权限提示）
         await CheckMicrophoneAsync(Check);
 
+        // 录音纪要、演示一遍：界面上的「麦克风 / 电脑声音」「浏览器 / Mac 程序」选项来自这两个桥方法，按界面的调用方式直接问一遍
+        await CheckPageStatusAsync(main, Check);
+
         // AI 浏览器：在本机起一个小网页，打开、读、填、点链接跳页、截图、网页里点「接管」
         await CheckBrowserAsync(Check);
 
@@ -811,6 +814,45 @@ internal static class MacSelfTest
         finally
         {
             try { Directory.Delete(root, recursive: true); } catch (Exception) { }
+        }
+    }
+
+    private static async Task CheckPageStatusAsync(MacMainWindow main, Action<bool, string> check)
+    {
+        async Task<System.Text.Json.JsonElement?> Ask(string method)
+        {
+            if (!main.Host.BridgeModules.TryGet(method, out var module))
+            {
+                check(false, $"界面桥没有注册 {method}");
+                return null;
+            }
+            try
+            {
+                using var empty = System.Text.Json.JsonDocument.Parse("{}");
+                var reply = await module.HandleAsync(method, new Flyknit.Core.Hosting.BridgeArgs(empty.RootElement.Clone()), default)
+                    .WaitAsync(TimeSpan.FromSeconds(20));
+                var json = System.Text.Json.JsonSerializer.Serialize(reply);
+                Log.Info($"自检：{method} → {(json.Length > 600 ? json[..600] + "…" : json)}");
+                return System.Text.Json.JsonDocument.Parse(json).RootElement.Clone();
+            }
+            catch (Exception ex)
+            {
+                check(false, $"{method} 出错：{ex.GetType().Name} {ex.Message}");
+                return null;
+            }
+        }
+
+        if (await Ask("meeting.status") is { } meeting)
+        {
+            var hasDevice = Flyknit.Client.Services.Audio.WaveInRecorder.HasDevice();
+            check(!hasDevice || meeting.GetProperty("mic").GetBoolean(), "有麦克风，录音纪要页却显示找不到麦克风");
+            var system = Flyknit.Client.Services.Audio.LoopbackAudioSource.TryCreate() is not null;
+            check(!system || meeting.GetProperty("system").GetBoolean(), "能录电脑声音，录音纪要页却显示找不到");
+        }
+        if (await Ask("demo.status") is { } demo)
+        {
+            var sources = demo.GetProperty("sources").EnumerateArray().Select(e => e.GetString()).ToList();
+            check(sources.Contains("browser") && sources.Contains("desktop"), $"演示一遍没有可选的录制对象（{string.Join(",", sources)}）");
         }
     }
 
