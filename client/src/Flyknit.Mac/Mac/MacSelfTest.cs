@@ -468,6 +468,13 @@ internal static class MacSelfTest
             }
             var typed = await driver.TypeAsync(edit.Index, "flyknit selftest", false, timeout.Token);
             var value = typed.Snapshot?.Elements.FirstOrDefault(e => e.Role == "edit")?.Value ?? "";
+            if (typed.Ok && !value.Contains("flyknit selftest", StringComparison.Ordinal))
+            {
+                // 填完立刻拍的快照有时还是旧的（「文本编辑」还没刷新，演示录制却已经记到了填的字）：等一下再读一次
+                await Task.Delay(600);
+                var again = await driver.ReadAsync(window.Handle, timeout.Token);
+                value = again.Snapshot?.Elements.FirstOrDefault(e => e.Role == "edit")?.Value ?? value;
+            }
             Log.Info($"自检：电脑操作 填写后「{value}」{(typed.Ok ? "" : "：" + typed.Error)}");
             check(typed.Ok && value.Contains("flyknit selftest", StringComparison.Ordinal), "电脑操作：填不进「文本编辑」");
             if (capturing)
