@@ -31,6 +31,7 @@
       <symbol id="i-settings" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
       <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></symbol>
       <symbol id="i-windows" viewBox="0 0 24 24"><path d="M3 5.5 10.5 4.5v7H3z"/><path d="M12 4.3 21 3v8.5h-9z"/><path d="M3 12.5h7.5v7L3 18.5z"/><path d="M12 12.5h9V21l-9-1.3z"/></symbol>
+      <symbol id="i-apple" viewBox="0 0 24 24"><path d="M12 6.5c1-1.6 2.4-2.4 3.8-2.5"/><path d="M12 7.5c-1.2-1-2.6-1.4-4-1.2C5.3 6.7 3.8 9.4 4.3 12.9c.5 3.6 2.7 7.1 4.7 7.1 1 0 1.8-.6 3-.6s2 .6 3 .6c2 0 4.2-3.5 4.7-7.1.5-3.5-1-6.2-3.7-6.6-1.4-.2-2.8.2-4 1.2"/></symbol>
       <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
       <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
       <symbol id="i-file" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M8 13h2"/><path d="M14 13h2"/><path d="M8 17h2"/><path d="M14 17h2"/></symbol>
@@ -93,11 +94,11 @@
         <h1 class="reveal" data-i18n-html="hero.title">说出要做的事，<br /><span class="grad">剩下的交给 FlyknitBuddy</span></h1>
         <p class="lead reveal" data-i18n="hero.lead">整理文件、分析 Excel、写邮件和报告、翻译、安装软件、操作电脑——用你习惯的语言说一句，它就去办。数据留在公司内网，IT 统一管理。</p>
         <div class="hero-cta reveal">
-          <a class="btn primary lg" href="#download"><svg class="ic"><use href="#i-windows" /></svg><span data-i18n="hero.download">下载 Windows 版</span></a>
+          <a class="btn primary lg" href="#download" id="hero-dl"><svg class="ic"><use href="#i-windows" /></svg><span data-i18n="hero.download">下载 Windows 版</span></a>
           <a class="btn ghost lg" href="#features"><span data-i18n="hero.more">看看它能做什么</span><svg class="ic sm"><use href="#i-arrow" /></svg></a>
         </div>
         <ul class="hero-badges reveal">
-          <li><svg class="ic sm"><use href="#i-check" /></svg><span data-i18n="hero.b1">Windows 10 / 11</span></li>
+          <li><svg class="ic sm"><use href="#i-check" /></svg><span data-i18n="hero.b1" id="hero-b1">Windows 10 / 11</span></li>
           <li><svg class="ic sm"><use href="#i-check" /></svg><span data-i18n="hero.b2">公司内网部署</span></li>
           <li><svg class="ic sm"><use href="#i-check" /></svg><span data-i18n="hero.b3">域账号一键登录</span></li>
           <li><svg class="ic sm"><use href="#i-check" /></svg><span data-i18n="hero.b4">配套安卓手机 App</span></li>
@@ -541,15 +542,30 @@
             <a class="btn ghost lg" id="dl-zip" href="/api/v1/public/download?format=zip"><svg class="ic"><use href="#i-download" /></svg><span data-i18n="dl.zip">免安装版（.zip）</span></a>
           </div>
           <p class="dl-meta" id="dl-meta"><span data-i18n="dl.checking">正在查询最新版本…</span></p>
+          <div class="dl-mac" id="dl-mac" hidden>
+            <p class="dl-mac-title"><svg class="ic sm"><use href="#i-apple" /></svg><span data-i18n="dl.macTitle">Mac 版</span></p>
+            <div class="dl-actions">
+              <a class="btn ghost lg" id="dl-mac-arm64" href="/api/v1/public/download?platform=macos-arm64"><svg class="ic"><use href="#i-apple" /></svg><span data-i18n="dl.macArm">下载 Mac 版（Apple 芯片）</span></a>
+              <a class="btn ghost lg" id="dl-mac-x64" href="/api/v1/public/download?platform=macos-x64"><svg class="ic"><use href="#i-apple" /></svg><span data-i18n="dl.macIntel">下载 Mac 版（Intel）</span></a>
+            </div>
+            <p class="dl-meta" id="dl-mac-meta"></p>
+            <p class="dl-hint" data-i18n="dl.macChip">不知道是哪种芯片？点屏幕左上角的苹果菜单 →「关于本机」：写着 M1、M2、M3、M4 等就是 Apple 芯片，写着 Intel 就选 Intel。</p>
+          </div>
           <p class="dl-closed" id="dl-oldos" hidden><span data-i18n="dl.oldos">这台电脑看起来是 Windows 7 / 8，FlyknitBuddy 不支持，需要 Windows 10 1809 或更新的 Windows 10 / 11。可以下载后拿到 Win10 / 11 的电脑上安装。</span></p>
           <p class="dl-closed" id="dl-closed" hidden><span data-i18n="dl.closed">下载暂未开放。请联系 IT 信息科技部获取安装包。</span></p>
-          <div class="dl-steps">
+          <div class="dl-steps" id="dl-steps-win">
             <div><b>1</b><span data-i18n="dl.s1">下载并运行安装程序</span></div>
             <div><b>2</b><span data-i18n="dl.s2">用公司域账号一键登录</span></div>
             <div><b>3</b><span data-i18n="dl.s3">点开右下角的悬浮球，说出要做的事</span></div>
           </div>
+          <div class="dl-steps" id="dl-steps-mac" hidden>
+            <div><b>1</b><span data-i18n="dl.m1">解压后把 FlyknitBuddy 拖进「应用程序」</span></div>
+            <div><b>2</b><span data-i18n="dl.m2">双击旁边的「双击开通」</span></div>
+            <div><b>3</b><span data-i18n="dl.m3">按一下指纹（或输入开机密码）就登录好了</span></div>
+          </div>
           <a class="dl-phone" href="#mobile"><svg class="ic sm"><use href="#i-phone" /></svg><span data-i18n="dl.phone">还有安卓手机 App：扫码下载</span><svg class="ic sm"><use href="#i-arrow" /></svg></a>
           <p class="dl-req" data-i18n="dl.req">系统要求：Windows 10 / 11（64 位）· 需要连接公司内网 · 安装程序需要管理员权限；没有权限时请用免安装版</p>
+          <p class="dl-req" id="dl-req-mac" hidden data-i18n="dl.reqMac">Mac：macOS 12 或更新 · 需要连接公司内网 · 不需要管理员权限，第一次打开要在「系统设置 → 隐私与安全性」里点一次「仍要打开」</p>
         </div>
       </div>
     </section>
@@ -565,6 +581,7 @@
         <details class="reveal"><summary data-i18n="faq.q2">我的对话和文件会被别人看到吗？</summary><p data-i18n="faq.a2">对话和文件保存在你的电脑和公司内网服务器上，不会发到公司外部。按公司制度，IT 在必要时可以查阅审计记录。</p></details>
         <details class="reveal"><summary data-i18n="faq.q3">AI 会不会乱删我的文件？</summary><p data-i18n="faq.a3">默认只能在你选的工作区里操作；删除的文件进回收站，修改前自动备份；高危操作会被直接拦截，重要操作执行前会先问你。</p></details>
         <details class="reveal"><summary data-i18n="faq.q4">没有管理员权限能装吗？</summary><p data-i18n="faq.a4">可以下载免安装版（.zip），解压后双击 FlyknitBuddy.exe 即可。安装程序（.exe）需要管理员权限，安装后会自动更新。</p></details>
+        <details class="reveal"><summary data-i18n="faq.q9">Mac 上提示「无法打开」「无法验证开发者」怎么办？</summary><p data-i18n="faq.a9">第一次打开时 macOS 会拦一下。打开「系统设置 → 隐私与安全性」，往下翻到 FlyknitBuddy，点「仍要打开」并输入开机密码，以后就不会再问了。双击「双击开通」时如果提示选择打开方式，先把 FlyknitBuddy 拖进「应用程序」并打开一次再试。</p></details>
         <details class="reveal"><summary data-i18n="faq.q5">它支持哪些语言？</summary><p data-i18n="faq.a5">界面支持中文、越南语、英语，随时在设置里切换。对话时用哪种语言提问，它就用哪种语言回答。</p></details>
         <details class="reveal"><summary data-i18n="faq.q7">手机 App 怎么装、怎么用？</summary><p data-i18n="faq.a7">手机连上公司 Wi-Fi，扫本页「手机 App」里的二维码下载安装（目前只有安卓版）。打开后在自己电脑上点「设置 → 手机」显示二维码，用 App 扫一下就绑定好，不用另外登录。</p></details>
         <details class="reveal"><summary data-i18n="faq.q8">任务做到一半关机了怎么办？</summary><p data-i18n="faq.a8">每一步都实时保存。重新打开后在「任务中心 → 上次没做完」里点「接着做」，它会先核对做到哪了再继续，已经做过的不用重来。</p></details>

@@ -338,6 +338,12 @@ kbd {
 .dl-steps div { display: flex; align-items: center; gap: 10px; }
 .dl-steps b { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: #fff; color: var(--indigo); font-size: 13px; border: 1px solid #d9ddf5; }
 .dl-req { position: relative; margin-top: 26px; color: var(--ink-3); font-size: 13px; }
+.dl-req + .dl-req { margin-top: 6px; }
+.dl-steps[hidden], .dl-mac[hidden], .dl-req[hidden] { display: none; }
+.dl-mac { position: relative; margin-top: 26px; }
+.dl-mac .dl-actions { margin-top: 12px; }
+.dl-mac-title { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: 15px; font-weight: 600; }
+.dl-hint { position: relative; margin: 10px auto 0; max-width: 34em; color: var(--ink-3); font-size: 13.5px; }
 
 /* 最近更新：卡片右上角的「新」 */
 .card { position: relative; }

@@ -410,6 +410,30 @@ async def download_client_package(
 MAC_PROVISION_FILE = "双击开通.flyknit"
 
 
+def mac_app_folder(latest: ClientRelease) -> str:
+    """Mac 版 zip 里 FlyknitBuddy.app 所在的文件夹（.app 可能在根上，也可能套了一层），开通文件放在它旁边。"""
+    try:
+        with zipfile.ZipFile(_release_path(latest)) as zf:
+            folder = next((n.replace("\\", "/")[: n.replace("\\", "/").lower().index("flyknitbuddy.app/")]
+                           for n in zf.namelist() if "flyknitbuddy.app/" in n.replace("\\", "/").lower()), None)
+    except zipfile.BadZipFile as exc:
+        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, f"版本 {latest.version} 的安装包文件已损坏，请重新上传这个版本") from exc
+    if folder is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"版本 {latest.version} 的 zip 里找不到 FlyknitBuddy.app")
+    return folder
+
+
+async def build_mac_package(latest: ClientRelease, folder: str, provision: dict, out: Path) -> None:
+    """原样复制 Mac 版 zip，在 .app 旁边追加「双击开通.flyknit」。.app 里一个字节都不动（签名不坏）。"""
+    await anyio.to_thread.run_sync(shutil.copyfile, _release_path(latest), out)
+    try:
+        with zipfile.ZipFile(out, "a", compression=zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr(folder + MAC_PROVISION_FILE, json.dumps(provision, ensure_ascii=False, indent=2))
+    except (zipfile.BadZipFile, OSError) as exc:
+        out.unlink(missing_ok=True)
+        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "生成开通包失败，请重新上传这个版本后再试") from exc
+
+
 async def _mac_package(data: TicketIn, server_url: str, owner: AdminUser | None, session: AsyncSession) -> FileResponse:
     """Mac 开通包：最新发布的这个芯片的 Mac 版 zip，根目录追加一个「双击开通.flyknit」（服务器地址 + 一张新的安装凭证）。"""
     platform = data.platform
@@ -417,15 +441,7 @@ async def _mac_package(data: TicketIn, server_url: str, owner: AdminUser | None,
     latest = await _latest(session, platform)
     if latest is None or not _release_path(latest).exists():
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"还没有已发布的 {name} 版本：先在下面上传一个 {name} 版本并发布")
-    try:
-        with zipfile.ZipFile(_release_path(latest)) as zf:
-            # 开通文件放在 FlyknitBuddy.app 旁边（.app 可能在根上，也可能套了一层文件夹）
-            folder = next((n.replace("\\", "/")[: n.replace("\\", "/").lower().index("flyknitbuddy.app/")]
-                           for n in zf.namelist() if "flyknitbuddy.app/" in n.replace("\\", "/").lower()), None)
-            if folder is None:
-                raise HTTPException(status.HTTP_400_BAD_REQUEST, f"版本 {latest.version} 的 zip 里找不到 FlyknitBuddy.app")
-    except zipfile.BadZipFile as exc:
-        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, f"版本 {latest.version} 的安装包文件已损坏，请重新上传这个版本") from exc
+    folder = mac_app_folder(latest)
 
     who = owner.username if owner else "admin_token"
     token = new_token()
@@ -439,13 +455,7 @@ async def _mac_package(data: TicketIn, server_url: str, owner: AdminUser | None,
     await session.commit()
 
     out = _release_dir() / f".package-{new_token()[:16]}.zip"
-    await anyio.to_thread.run_sync(shutil.copyfile, _release_path(latest), out)
-    try:
-        with zipfile.ZipFile(out, "a", compression=zipfile.ZIP_DEFLATED) as zf:
-            zf.writestr(folder + MAC_PROVISION_FILE, json.dumps(_provision(server_url, token, ticket.label, latest.version), ensure_ascii=False, indent=2))
-    except (zipfile.BadZipFile, OSError) as exc:
-        out.unlink(missing_ok=True)
-        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "生成开通包失败，请重新上传这个版本后再试") from exc
+    await build_mac_package(latest, folder, _provision(server_url, token, ticket.label, latest.version), out)
     log.warning("%s 下载了 Mac 开通包 %s（%s，凭证 #%s，服务器 %s）", who, latest.version, platform, ticket.id, server_url)
     return FileResponse(out, media_type="application/zip", filename=f"FlyknitBuddy-{latest.version}-{platform}.zip",
                         background=BackgroundTask(out.unlink, missing_ok=True))

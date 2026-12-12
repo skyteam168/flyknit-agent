@@ -159,6 +159,7 @@ Mac 端在 `claude/macos-client` 分支上单独开发。Windows 端（`main`）
 
 **登录**（`Mac/MacLogin.cs`）：同一个 `login.html`，两种登录和 Windows 对应：
   - **开通包 + 指纹确认**（推荐，不用联网、手机、通讯软件）：IT 在后台「员工端版本 → 下载员工端安装包」选「Mac（Apple 芯片 / Intel）开通包」，下到的 zip 是最新发布的 Mac 版 + `FlyknitBuddy.app` 旁边一个 `双击开通.flyknit`（服务器地址 + 一张新的安装凭证，和 Windows 安装包同一张凭证表，能看用了几台、随时停用）。Mac 程序包里不能塞文件（一改签名就坏），所以开通信息放在旁边。员工把程序拖进「应用程序」，双击开通文件：Info.plist 的 `CFBundleDocumentTypes` 认领 `.flyknit`，系统走 `application:openURLs:` 交来 file:// 地址（`MacUrlHandler.OnProvisionFile`），内容有效就存成数据目录里的 `flyknit.provision.json`（Core `Provisioning.Import`，只认 http(s) 地址 + 凭证、64KB 以内，无效的不覆盖原来的），登录页重新加载成「用这台 Mac 的账号 张三 登录」。点登录先由系统确认本人（LocalAuthentication `LAPolicyDeviceOwnerAuthentication`：有触控 ID 按指纹，没有输开机密码；系统自己的框，密码我们拿不到），再用凭证注册，后台登录方式记 `mac`。以后令牌失效、退出再登录，点「登录」按指纹就行。已经登录时再双击开通文件只把窗口拿出来、提示不用再开通。
+  - **产品页下载**：打开了「产品页下载」时，产品页在 Mac 浏览器上把主按钮换成 Mac 版，步骤换成 Mac 的三步；下到的是同样的开通包，带产品页专用凭证（`/api/v1/public/download?platform=macos-arm64|macos-x64`，按版本 + 凭证 + 芯片缓存，Windows 和 Mac 的缓存互不清掉）。`/api/v1/public/release` 多了 `mac`（发布了的芯片和版本）；只发了 Mac 版也能开放下载。分不出芯片（Safari 永远报 Intel），页面上写了怎么看「关于本机」。
   - **服务器地址 + 注册密钥**：没有开通包时用，和以前一样。
   - 服务端：`login_method=mac` 和 Windows 本机账号一样，信任来自安装凭证（不带凭证不能用），系统确认只证明是这台 Mac 的主人在操作。
   - 验证：服务端测试覆盖开通包里的文件位置（.app 套一层文件夹也跟着放）、两种芯片分开、没发布不发凭证、用凭证按 mac 登录、吊销后登录不了；Core 单测覆盖导入开通文件（无效、太大、坏的不覆盖好的）；CI 自检确认 Info.plist 认领了 .flyknit、交给 delegate 的开通文件能收到（已经登录时不改开通信息）、别的文件不管，再让系统真打开一次，并查系统确认能不能用。真双击开通文件、按指纹要在员工的 Mac 上试。
