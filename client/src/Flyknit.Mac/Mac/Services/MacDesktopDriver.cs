@@ -21,7 +21,7 @@ namespace Flyknit.Client.Services;
 /// 能不能操作由 Core 的 DesktopRisk 先判（程序白名单、永远不能操作的程序、确认），这里只负责做（密码框在这里也再拦一次）。
 /// 每个对话一个实例（编号只对这个对话上次读到的内容有效）。AX 调用都在后台线程做。
 /// </summary>
-public sealed class MacDesktopDriver : IDesktopDriver
+public sealed partial class MacDesktopDriver : IDesktopDriver
 {
     private const int MaxIndexed = 300;
     private const int MaxTexts = 150;

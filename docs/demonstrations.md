@@ -1,6 +1,6 @@
 # 演示一遍，AI 学会
 
-员工在 AI 浏览器或 Windows 程序里正常操作一遍，FlyknitBuddy 录下「打开了哪里、点了什么、在哪一栏填了什么、选了什么」，
+员工在 AI 浏览器或电脑上的程序（Windows / Mac）里正常操作一遍，FlyknitBuddy 录下「打开了哪里、点了什么、在哪一栏填了什么、选了什么」，
 员工审阅、删改后存成**自己的技能**（AI 学会的技能）或**自己的快捷指令**。
 
 三条底线：
@@ -58,6 +58,8 @@
 | 宿主 | `Windows/DemoOverlay.cs` | 录制提示：红框、控制条、闪框、倒数 |
 | 宿主 | `Windows/BrowserWindow.cs` | 录制时打开 AI 浏览器窗口、员工接管，页面消息转给功能模块 |
 | 宿主 | `Services/UiaDemoCapture.cs` | Windows UI 自动化：焦点、Invoke、选择事件；排除 FlyknitBuddy 自己；密码框（`IsPassword`）不取值 |
+| 宿主（Mac） | `Mac/Services/MacDesktopDriver.Demo.cs` | Mac 辅助功能接口：只听的鼠标监听记下按下的位置，后台查那里是什么控件；每 0.3 秒看当前窗口和焦点（切窗口、输入框离开时内容变了才报）；排除 FlyknitBuddy 自己、程序坞和菜单栏系统图标、AI 自己发的点击；密码框（`AXSecureTextField`）不取值。要辅助功能权限 |
+| Core | `Demonstrations/AxDemoRules.cs` | Mac 那边的判断规则（点到的控件记成「点」还是「选」、往外找几层、哪些系统程序不录），有单测 |
 | 宿主 | `Services/AgentHost.Demonstrations.cs` | 录制来源 + 保存：技能走 `LearnedSkillLedger.Propose`（待验证，用得好才转正，和复盘学到的一样）；快捷指令进「我的快捷指令」 |
 | Web | `features/demo/` | `store.ts`、`DemoPage.vue`：开始 → 录制中（用时、暂停 / 继续、撤销上一步、完成、放弃）→ 审阅（删步骤、调顺序、加说明、改说明和填的内容；敏感步骤不能填内容）→ 草稿 → 保存 |
 | 服务端 | `services/security_settings.py` | 开关定义 |
@@ -70,3 +72,4 @@
 - `DemonstrationControlTests`：桌面先倒数、倒数取消不开始；暂停时不记；撤销上一步；完成保留 / 放弃清掉；到时间没有动作也停；提示出错不影响录制；网页发来的位置被忽略；员工加的说明进草稿、像密钥的丢掉；
 - `DemonstrationBrowserFixtureTests`：`Fixtures/demo/browser-events.jsonl` 是在真 Chromium 里跑录制脚本得到的事件（含密码框、回车提交、下拉选择），确认密码不出现在步骤里；
 - 宿主（WPF / UI 自动化）只能在 Windows CI 编译，需要在员工电脑上实际录一遍验收。
+- Mac 桌面程序录制：Mac 没有 Windows「按钮被按下」那样的事件，所以从员工按下鼠标的位置反查控件；只用键盘（Tab + 空格 / 回车）按的按钮记不到，填写和切窗口照常记。Mac 上没有红框和「闪一下」，只有屏幕下方的控制条。CI 自检在「文本编辑」里开着录填一次字（CI 机器焦点不一定对，记不到只写警告），真程序要在员工的 Mac 上录一遍。

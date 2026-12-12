@@ -14,7 +14,9 @@ namespace Flyknit.Client.Services;
 /// </summary>
 public sealed partial class AgentHost
 {
-#if !MACOS
+#if MACOS
+    private MacDesktopDriver.DemoCapture? _desktopDemo;
+#else
     private UiaDemoCapture? _desktopDemo;
 #endif
 
@@ -60,10 +62,12 @@ public sealed partial class AgentHost
         };
 
 #if MACOS
-    // Mac：网页在 AI 浏览器窗口里录（Mac/MacBrowserWindow.cs，和 Windows 共用录制脚本）；桌面程序录制还没有
+    // Mac：网页在 AI 浏览器窗口里录（Mac/MacBrowserWindow.cs，和 Windows 共用录制脚本）；
+    // 桌面程序用辅助功能接口看员工点了什么、填了什么（Mac/Services/MacDesktopDriver.Demo.cs）
     private IDemoCaptureSource? DemoSource(string name) => name switch
     {
         "browser" when Events is not null => new MacBrowserDemoSource(this),
+        "desktop" => _desktopDemo ??= new MacDesktopDriver.DemoCapture(),
         _ => null,
     };
 

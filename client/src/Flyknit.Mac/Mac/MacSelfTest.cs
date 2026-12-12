@@ -410,10 +410,36 @@ internal static class MacSelfTest
             {
                 return;
             }
+            // 顺带试桌面程序的演示录制：开着录的时候填字，停下时应该记到「切到 文本编辑」「在 … 里填 flyknit selftest」。
+            // CI 上「文本编辑」不一定在前台、焦点不一定在输入区，记不到只写警告；开始、停止出错才算失败。
+            var capture = new MacDesktopDriver.DemoCapture();
+            var demoEvents = new System.Collections.Concurrent.ConcurrentQueue<Flyknit.Core.Demonstrations.DemoEvent>();
+            var capturing = false;
+            try
+            {
+                await capture.StartAsync(demoEvents.Enqueue, timeout.Token);
+                capturing = true;
+                await Task.Delay(800);
+            }
+            catch (Exception ex)
+            {
+                check(false, "演示录制（桌面程序）开始不了：" + ex.Message);
+            }
             var typed = await driver.TypeAsync(edit.Index, "flyknit selftest", false, timeout.Token);
             var value = typed.Snapshot?.Elements.FirstOrDefault(e => e.Role == "edit")?.Value ?? "";
             Log.Info($"自检：电脑操作 填写后「{value}」{(typed.Ok ? "" : "：" + typed.Error)}");
             check(typed.Ok && value.Contains("flyknit selftest", StringComparison.Ordinal), "电脑操作：填不进「文本编辑」");
+            if (capturing)
+            {
+                await Task.Delay(500);
+                await capture.StopAsync().WaitAsync(TimeSpan.FromSeconds(10));
+                var recorded = demoEvents.ToArray();
+                Log.Info("自检：演示录制（桌面程序）记到：" + string.Join("；", recorded.Select(e => $"{e.Kind} {e.App}「{e.Title}{e.Label}」{e.Value}")));
+                if (!recorded.Any(e => e.Kind == "input" && (e.Value ?? "").Contains("flyknit selftest", StringComparison.Ordinal)))
+                {
+                    Log.Warn("自检：演示录制（桌面程序）没记到填写（CI 上焦点可能不在「文本编辑」），要在员工的 Mac 上录一遍");
+                }
+            }
         }
         catch (Exception ex)
         {
@@ -614,10 +640,38 @@ internal static class MacSelfTest
             var wav = recorder.Stop();
             Log.Info($"自检：麦克风录了 {recorder.ByteCount} 字节，WAV {wav.Length} 字节");
             check(recorder.ByteCount > 0 && wav.Length > 44, "麦克风开了但没录到数据");
+            await CheckEchoCancellationAsync(check);
         }
         catch (Exception ex)
         {
             check(false, "麦克风出错：" + ex.Message);
+        }
+    }
+
+    // 语音对话的回声消除麦克风：建起来、录一会儿、停下不能出错；用不了时只记一条（宿主会退回普通麦克风）
+    private static async Task CheckEchoCancellationAsync(Action<bool, string> check)
+    {
+        var source = Flyknit.Client.Services.Audio.AecMicAudioSource.TryCreate();
+        if (source is null)
+        {
+            Log.Info("自检：回声消除麦克风 这台机器用不了，语音对话会用普通麦克风");
+            return;
+        }
+        var samples = 0;
+        source.Samples += s => System.Threading.Interlocked.Add(ref samples, s.Length);
+        try
+        {
+            var limit = TimeSpan.FromSeconds(10);
+            await Task.Run(source.Start).WaitAsync(limit);
+            await Task.Delay(TimeSpan.FromMilliseconds(800));
+            await Task.Run(source.Dispose).WaitAsync(limit);
+            Log.Info($"自检：回声消除麦克风 回调 {source.Callbacks} 次，{samples} 个样本");
+            check(samples > 0, "回声消除麦克风开了但没录到数据");
+        }
+        catch (Exception ex)
+        {
+            source.Dispose();
+            check(false, "回声消除麦克风出错：" + ex.Message);
         }
     }
 
