@@ -154,11 +154,22 @@ public static class Program
         });
 
         main.BackgroundNotice = text => notifications.ShowNotice("FlyknitBuddy", text);
+        // 开会提醒（默认关，员工在录音纪要页打开）：Mac 的通知点了回不到程序，所以文字说「打开录音纪要」
+        var meetingReminder = new MeetingReminderWatcher(() => host.Meetings?.Active ?? false, app =>
+        {
+            if (host.Meetings?.Active != true)
+            {
+                notifications.ShowNotice(NativeStrings.T("meeting.remind.title"),
+                    string.Format(NativeStrings.T("meeting.remind.bodyMac"), app));
+            }
+        });
+        meetingReminder.SetEnabled(host.MeetingReminderOn);
+        host.MeetingReminderChanged += meetingReminder.SetEnabled;
         // 注销、关机：系统直接结束进程，先在这里把设置存好、后台服务停掉
-        main.SystemQuit = () => Shutdown(settings, host, notifications, noticeWatcher, instructions, channels);
+        main.SystemQuit = () => Shutdown(settings, host, notifications, noticeWatcher, instructions, channels, meetingReminder);
         main.FinalQuit = () =>
         {
-            Shutdown(settings, host, notifications, noticeWatcher, instructions, channels);
+            Shutdown(settings, host, notifications, noticeWatcher, instructions, channels, meetingReminder);
             if (relaunch)
             {
                 Relaunch();
@@ -172,7 +183,7 @@ public static class Program
         main.Run(silent: Array.IndexOf(args, "--silent") >= 0); // 阻塞到真的退出
 
         // 一般走不到这里（退出时 AppKit 直接结束进程，收尾在 FinalQuit 里做过了）；兜底再收一次，重复调用无害
-        Shutdown(settings, host, notifications, noticeWatcher, instructions, channels);
+        Shutdown(settings, host, notifications, noticeWatcher, instructions, channels, meetingReminder);
         return 0;
     }
 

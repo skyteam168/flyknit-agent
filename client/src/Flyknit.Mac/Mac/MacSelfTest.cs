@@ -299,7 +299,7 @@ internal static class MacSelfTest
 
         if (failures.Count == 0)
         {
-            Log.Info("Mac 自检通过：菜单栏图标、关窗留后台、从菜单栏打开、全局快捷键、编辑菜单、悬浮球、任务面板、划词翻译、本机文件服务、拖入文件、内置终端、PATH、文件放进剪贴板、排版成图、分享长图、麦克风、录电脑声音、访达服务、AI 浏览器、演示录制（网页）、电脑操作提示条、AI 鼠标、Cmd+Q 先问");
+            Log.Info("Mac 自检通过：菜单栏图标、关窗留后台、从菜单栏打开、全局快捷键、编辑菜单、悬浮球、任务面板、划词翻译、本机文件服务、拖入文件、内置终端、PATH、文件放进剪贴板、排版成图、分享长图、麦克风、开会提醒、录电脑声音、访达服务、AI 浏览器、演示录制（网页）、电脑操作提示条、AI 鼠标、Cmd+Q 先问");
         }
         else
         {
@@ -637,6 +637,7 @@ internal static class MacSelfTest
             using var recorder = new Flyknit.Client.Services.Audio.WaveInRecorder();
             recorder.Start();
             await Task.Delay(TimeSpan.FromMilliseconds(600));
+            CheckMeetingReminder(check);
             var wav = recorder.Stop();
             Log.Info($"自检：麦克风录了 {recorder.ByteCount} 字节，WAV {wav.Length} 字节");
             check(recorder.ByteCount > 0 && wav.Length > 44, "麦克风开了但没录到数据");
@@ -646,6 +647,21 @@ internal static class MacSelfTest
         {
             check(false, "麦克风出错：" + ex.Message);
         }
+    }
+
+    // 开会提醒：自己正在录音时，查「谁在用麦克风」必须查得到自己（证明系统接口和属性编号对）；平时的提醒不算自己
+    private static void CheckMeetingReminder(Action<bool, string> check)
+    {
+        if (!Flyknit.Client.Services.MeetingReminderWatcher.Supported)
+        {
+            Log.Info("自检：开会提醒 这个系统查不到谁在用麦克风");
+            return;
+        }
+        var all = Flyknit.Client.Services.MeetingReminderWatcher.InUse(includeSelf: true);
+        var self = Flyknit.Client.Services.MeetingReminderWatcher.SelfPath ?? "";
+        Log.Info($"自检：开会提醒 在录音的进程 {all.Count} 个");
+        check(all.Exists(p => string.Equals(p, self, StringComparison.Ordinal)), $"开会提醒：自己在录音，却没查到自己（{string.Join("、", all)}）");
+        check(!Flyknit.Client.Services.MeetingReminderWatcher.InUse().Exists(p => p == self), "开会提醒：平时的查询把自己也算进去了");
     }
 
     // 语音对话的回声消除麦克风：建起来、录一会儿、停下不能出错；用不了时只记一条（宿主会退回普通麦克风）

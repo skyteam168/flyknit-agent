@@ -527,6 +527,16 @@ public sealed class MeetingTests : IDisposable
         Assert.Equal("钉钉", MeetingAppDetector.Recognize("C:#Program Files (x86)#DingDing#main#current#DingTalk.exe"));
         Assert.Equal("Microsoft Teams", MeetingAppDetector.Recognize("MSTeams_8wekyb3d8bbwe"));
         Assert.Null(MeetingAppDetector.Recognize("C:#Program Files#Audacity#audacity.exe"));
+        // Mac：按最外层的 .app 认，包里的辅助进程算外面那个程序
+        Assert.Equal("Zoom", MeetingAppDetector.Recognize("/Applications/zoom.us.app/Contents/MacOS/zoom.us"));
+        Assert.Equal("飞书", MeetingAppDetector.Recognize("/Applications/Feishu.app/Contents/Frameworks/Feishu Helper.app/Contents/MacOS/Feishu Helper"));
+        Assert.Equal("腾讯会议", MeetingAppDetector.Recognize("/Applications/腾讯会议.app/Contents/MacOS/TencentMeeting"));
+        Assert.Equal("Microsoft Teams", MeetingAppDetector.Recognize("/Applications/Microsoft Teams.app/Contents/Helpers/Microsoft Teams WebView.app/Contents/MacOS/x"));
+        Assert.Equal("企业微信", MeetingAppDetector.Recognize("/Users/a/Applications/企业微信.app/Contents/MacOS/企业微信"));
+        Assert.Null(MeetingAppDetector.Recognize("/Applications/QuickTime Player.app/Contents/MacOS/QuickTime Player"));
+        Assert.Null(MeetingAppDetector.Recognize("/usr/libexec/coreaudiod"));
+        // 路径里只是带了会议软件的名字、外层不是它：不算
+        Assert.Null(MeetingAppDetector.Recognize("/Applications/Recorder.app/Contents/Resources/zoom.us.app/x"));
         Assert.Null(MeetingAppDetector.Recognize(""));
     }
 
