@@ -180,6 +180,30 @@ public sealed class MacBrowserWindow : IBrowserDriver
         return true;
     });
 
+    /// <summary>
+    /// 员工在侧面板的浏览器标签里输入网址：和在窗口地址栏里输入回车一样（只开 http / https）。
+    /// AI 正在操作时不抢，返回 false，让界面提示员工先在窗口里点「接管」。
+    /// </summary>
+    public async Task<bool> OpenByUserAsync(string text)
+    {
+        await EnsureAsync();
+        return await Ui(() =>
+        {
+            ObjC.Send(_window, ObjC.Sel("makeKeyAndOrderFront:"), IntPtr.Zero);
+            ObjC.SendBool(ObjC.App, ObjC.Sel("activateIgnoringOtherApps:"), true);
+            if (Control.State == BrowserController.Ai)
+            {
+                return false;
+            }
+            if (!string.IsNullOrWhiteSpace(text))
+            {
+                ObjC.Send(_address, ObjC.Sel("setStringValue:"), ObjC.Str(text.Trim()));
+                NavigateByUser(text.Trim());
+            }
+            return true;
+        });
+    }
+
     /// <summary>关掉（自检用；平时关窗只是隐藏）。</summary>
     public Task HideAsync() => Ui(() =>
     {

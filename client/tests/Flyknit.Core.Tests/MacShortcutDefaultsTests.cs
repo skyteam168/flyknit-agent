@@ -27,6 +27,9 @@ public class MacShortcutDefaultsTests
     [InlineData("search.open", "Meta+K")]
     [InlineData("settings.open", "Meta+,")]
     [InlineData("preview.toggle", "Shift+Meta+B")]
+    [InlineData("panel.toggle", "Meta+.")]
+    [InlineData("panel.terminal", "Ctrl+`")]       // Command+` 系统要用
+    [InlineData("files.goto", "Meta+P")]
     [InlineData("font.increase", "Meta+=")]
     [InlineData("conversation.delete", "Meta+Backspace")]
     [InlineData("window.fullscreen", "Ctrl+Meta+F")]

@@ -29,7 +29,7 @@ import { closeRightPanel, rightPanelWide, setPanelWidth, setPreviewWidth, setRig
 import RightPaneBody from './RightPaneBody.vue'
 import Popover from './Popover.vue'
 import { backgroundCount } from '../background'
-import { keysFor } from '../shortcuts'
+import { displayKeys, keysFor } from '../shortcuts'
 import { changeCount, closeTab, OpenableTabs, openPanel, panels, panelTabs, setBottomHeight, setDock, tabAvailable, type PanelDock, type PanelTab } from '../panels'
 
 /**
@@ -238,7 +238,7 @@ const size = computed(() => {
             <component :is="icons[tab]" :size="15" />
             <span class="label">{{ t(`ui.right.${tab}`) }}</span>
             <span v-if="tab === 'changes' && changeCount" class="badge">{{ t('ui.right.changedFiles', { n: changeCount }) }}</span>
-            <span v-if="shortcutOf[tab] && keysFor(shortcutOf[tab]!)" class="keys">{{ keysFor(shortcutOf[tab]!) }}</span>
+            <span v-if="shortcutOf[tab] && keysFor(shortcutOf[tab]!)" class="keys">{{ displayKeys(keysFor(shortcutOf[tab]!)) }}</span>
           </button>
         </div>
       </Popover>
@@ -285,7 +285,7 @@ const size = computed(() => {
             <Maximize2 v-else :size="15" />
             <span class="label">{{ t(state.rightMax ? 'ui.right.restore' : 'ui.right.maximize') }}</span>
             <Check v-if="state.rightMax" :size="13" />
-            <span v-if="keysFor('panel.expand')" class="keys">{{ keysFor('panel.expand') }}</span>
+            <span v-if="keysFor('panel.expand')" class="keys">{{ displayKeys(keysFor('panel.expand')) }}</span>
           </button>
         </div>
       </Popover>

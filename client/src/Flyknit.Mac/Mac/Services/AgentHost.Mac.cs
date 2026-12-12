@@ -140,4 +140,15 @@ public sealed partial class AgentHost
 
     /// <summary>员工点了「显示浏览器窗口」。还没用过浏览器时什么都不做。</summary>
     public void ShowBrowser() => _browserWindow?.ShowFront();
+
+    /// <summary>员工在侧面板浏览器标签里输入网址（browser.open）：交给 AI 浏览器窗口，按员工自己输入处理。</summary>
+    public async System.Threading.Tasks.Task<object> OpenBrowserAsync(string url)
+    {
+        if (Events is null)
+        {
+            return new { ok = false, error = "unavailable" };
+        }
+        var opened = await EnsureBrowserWindow().OpenByUserAsync(url ?? "");
+        return new { ok = opened, error = opened ? null : "busy" };
+    }
 }

@@ -105,6 +105,8 @@ public static class Shortcuts
         "window.toggle" => "Shift+Meta+Space",
         "conversation.delete" => "Meta+Backspace",
         "window.fullscreen" => "Ctrl+Meta+F",
+        // Command+` 是系统「切换同一程序的窗口」，到不了网页；终端用 Control+`（和 VS Code 在 Mac 上一样）
+        "panel.terminal" => "Ctrl+`",
         _ when c.Global => c.Default,
         _ => Normalize(string.Join("+", c.Default.Split('+').Select(p => p == "Ctrl" ? "Meta" : p))),
     };
