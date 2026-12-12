@@ -434,6 +434,24 @@ public sealed class BrowserWindow : Window, IBrowserDriver
         Cursor = Cursors.Hand,
     };
 
+    /// <summary>员工在 FlyknitBuddy 侧面板里打开网址：窗口叫到前面，像在地址栏里输入一样。AI 正在操作时返回 false（不抢）。</summary>
+    public Task<bool> OpenByUserAsync(string text) => OnUi(async () =>
+    {
+        await EnsureAsync();
+        Show();
+        Activate();
+        if (Control.State == BrowserController.Ai)
+        {
+            return false;
+        }
+        if (!string.IsNullOrWhiteSpace(text))
+        {
+            _address.Text = text.Trim();
+            await NavigateByUserAsync(text);
+        }
+        return true;
+    });
+
     /// <summary>员工在地址栏输入后回车。只开 http / https；AI 操作时地址栏是灰的（先点「接管」）。</summary>
     private async Task NavigateByUserAsync(string text)
     {

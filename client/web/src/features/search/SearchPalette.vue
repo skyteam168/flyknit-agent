@@ -24,7 +24,7 @@ import {
   X,
 } from '@lucide/vue'
 import { bridge } from '../../bridge'
-import { newConversation, openConversation, openSchedules, openSkills, state } from '../../store'
+import { newConversation, openSchedules, openSkills, openTask, state } from '../../store'
 import { openProjects, projects, loadProjects, selectProject } from '../projects/store'
 import type { Mode } from '../../types'
 import { closeSearch } from './store'
@@ -110,7 +110,7 @@ const taskRows = computed<Row[]>(() => {
     title: c.title || t('sidebar.untitled'),
     sub: c.snippet || base(c.workspace),
     time: ago(c.updatedAt),
-    run: () => go(() => void openConversation(c.id)),
+    run: () => go(() => void openTask(c.id)),
   }))
 })
 

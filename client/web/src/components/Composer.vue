@@ -58,7 +58,7 @@ import RunSummary from '../features/code/RunSummary.vue'
 import WorkflowHintBar from '../features/insights/WorkflowHintBar.vue'
 import DemoTrialBar from '../features/demo/DemoTrialBar.vue'
 // 编码模式下方案由 features/code 的方案卡片显示（这一行「方案好了」就不重复了）
-import { codeIntent, ide, ideActive, planCardVisible, toggleIde } from '../features/code/store'
+import { codeIntent, ide, ideActive, planCardVisible, rememberCodeView, toggleIde } from '../features/code/store'
 import UsageWarning from './UsageWarning.vue'
 import { openVoice, voice } from '../features/voice/store'
 import ExpertAvatar from './ExpertAvatar.vue'
@@ -259,6 +259,8 @@ async function submit(how?: InterjectMode) {
     if (sent) codeIntent.on = false
     else toggleIde(ideBefore)
   }
+  // 记下这个任务是在哪种界面里发的：完成通知点「查看」时按任务自己的类型打开
+  if (sent && mode.value === 'agent') rememberCodeView(state.currentId, ideActive.value)
   // 没发出去（例如新对话没建成）就把文字放回输入框；附件在发送成功前不会从待发列表里拿走
   if (!sent && !text.value) {
     text.value = value

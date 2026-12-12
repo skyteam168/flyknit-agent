@@ -1095,11 +1095,19 @@ export async function setTheme(theme: Theme) {
 }
 
 // ---------- 会话操作 ----------
-export async function openConversation(id: string) {
+/**
+ * 按任务恢复它自己的界面（编码模式这类功能模块挂进来）。
+ * 只在从「外面」打开任务时跑：通知的「查看」、任务中心、后台、侧栏、搜索……
+ * 编码界面里自己切任务不跑，免得把员工正在用的界面切走。
+ */
+export const conversationViewHooks: ((id: string) => void)[] = []
+
+export async function openConversation(id: string, opts?: { restoreView?: boolean }) {
   state.view = 'chat'
   // 换对话时退出「铺满」：新对话先看聊天
   if (state.currentId !== id) state.rightMax = false
   state.currentId = id
+  if (opts?.restoreView) for (const hook of conversationViewHooks) hook(id)
   const s = convState(id)
   if (!s.loaded) {
     s.loadError = ''
@@ -1125,6 +1133,9 @@ export async function openConversation(id: string) {
   // 专家任务卡片每次打开都和宿主对一下：切走期间可能跑完了，事件也可能丢了
   void restoreSubtasks(id)
 }
+
+/** 从外面打开一个任务：任务是编码任务就进编码界面，不是就回普通界面 */
+export const openTask = (id: string) => openConversation(id, { restoreView: true })
 
 /** 新建任务只在本地生成草稿，发送第一条消息时才真正创建，避免产生空会话。 */
 export function newConversation(mode?: Mode) {
@@ -2425,7 +2436,7 @@ function onHostEvent(e: HostEvent) {
     case 'app.openConversation':
       void (async () => {
         if (!state.conversations.some((c) => c.id === e.conversationId)) await refreshList()
-        await openConversation(e.conversationId)
+        await openConversation(e.conversationId, { restoreView: true })
       })()
       break
     case 'window.state':

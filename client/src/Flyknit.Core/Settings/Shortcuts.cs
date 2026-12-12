@@ -60,6 +60,18 @@ public static class Shortcuts
         new ShortcutCommand("schedules.open", "panel", "Ctrl+Shift+T"),
         new ShortcutCommand("usage.open", "panel", "Ctrl+Shift+U"),
 
+        // 侧面板：显示 / 隐藏、直接打开某个标签、展开；Ctrl+P 在工作区里找文件
+        // 浏览器用 Ctrl+Shift+O，因为 Ctrl+Shift+B 早给了「预览」
+        new ShortcutCommand("panel.toggle", "panel", "Ctrl+."),
+        new ShortcutCommand("panel.activity", "panel", "Ctrl+Shift+A"),
+        new ShortcutCommand("panel.changes", "panel", "Ctrl+Shift+D"),
+        new ShortcutCommand("panel.browser", "panel", "Ctrl+Shift+O"),
+        new ShortcutCommand("panel.files", "panel", "Ctrl+Shift+F"),
+        new ShortcutCommand("panel.terminal", "panel", "Ctrl+`"),
+        new ShortcutCommand("panel.sideChat", "panel", "Ctrl+;"),
+        new ShortcutCommand("panel.expand", "panel", "Ctrl+Shift+\\"),
+        new ShortcutCommand("files.goto", "panel", "Ctrl+P"),
+
         // 窗口
         new ShortcutCommand("window.fullscreen", "window", "F11"),
         new ShortcutCommand("window.toggle", "window", "Ctrl+Alt+Space", Global: true),

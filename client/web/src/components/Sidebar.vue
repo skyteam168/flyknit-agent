@@ -65,30 +65,7 @@ import NavCustomize from '../features/navmenu/NavCustomize.vue'
 import { navLayout, navUi, type NavId } from '../features/navmenu/store'
 import type { Component } from 'vue'
 import { notices } from '../features/notices/store'
-import {
-  addWorkspace,
-  deleteConversation,
-  draftMode,
-  moveToWorkspace,
-  newConversation,
-  newConversationIn,
-  openConversation,
-  openExperts,
-  openPlugins, openTasks,
-  purgeConversation,
-  refreshList,
-  removeWorkspace,
-  renameConversation,
-  reorderConversations,
-  reorderWorkspaces,
-  restoreConversation,
-  openPath,
-  runStatus,
-  selectedWorkspace,
-  state,
-  toast,
-  togglePin, openConnectors, openSchedules, openSkills,
-} from '../store'
+import { addWorkspace, deleteConversation, draftMode, moveToWorkspace, newConversation, newConversationIn, openConnectors, openExperts, openPath, openPlugins, openSchedules, openSkills, openTask, openTasks, purgeConversation, refreshList, removeWorkspace, renameConversation, reorderConversations, reorderWorkspaces, restoreConversation, runStatus, selectedWorkspace, state, toast, togglePin } from '../store'
 
 /** 一句话拆开、还没轮到的那几件：侧栏标「排队中」（不在跑、但不是没人管） */
 const isQueued = (id: string) => runStatus(id) === 'idle' && !!state.queued[id]
@@ -327,7 +304,7 @@ const initial = computed(() => (state.app?.userName ?? '?').trim().charAt(0).toU
 
 function select(c: Conversation) {
   if (editingId.value === c.id) return
-  void openConversation(c.id)
+  void openTask(c.id)
   emit('navigate')
 }
 

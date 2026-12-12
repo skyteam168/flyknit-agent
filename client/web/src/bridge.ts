@@ -481,6 +481,8 @@ class Bridge {
     this.call<boolean>('chat.interject', { conversationId, text, mode, messageId })
   /** 把 AI 浏览器窗口叫到前面 */
   showBrowser = () => this.call<void>('browser.show')
+  /** 员工自己在浏览器窗口里打开网址（侧面板「浏览器」）。AI 正在操作时 ok=false（只把窗口叫到前面） */
+  openBrowser = (url: string) => this.call<{ ok: boolean; error?: string | null }>('browser.open', { url })
   /** 侧聊：顺便问一句，读任务对话、不写回。答案通过 sidechat.delta / done / error 事件推回来 */
   askSide = (conversationId: string, requestId: string, question: string, history: { role: string; content: string }[]) =>
     this.call<void>('sidechat.ask', { conversationId, requestId, question, history })

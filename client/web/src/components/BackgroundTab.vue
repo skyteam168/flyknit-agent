@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { CalendarClock, History, LoaderCircle, Pause, Play, RotateCcw, Smartphone, Square, SquareTerminal, Users, X } from '@lucide/vue'
 import { bridge } from '../bridge'
-import { dismissInterrupted, fail, loadRuns, loadSchedules, openConversation, resumeInterrupted, state, stopTerminalRun, openSchedules } from '../store'
+import { dismissInterrupted, fail, loadRuns, loadSchedules, openSchedules, openTask, resumeInterrupted, state, stopTerminalRun } from '../store'
 import { activeSubtasks, backgroundCommands, backgroundCount, conversationTitle, upcomingSchedules } from '../background'
 import type { RunningRun, TerminalRun } from '../types'
 
@@ -54,7 +54,7 @@ const stopRun = (r: RunningRun) => act(() => bridge.stop(r.conversationId))
 
 /** 跳到这个后台命令所在的对话，并切到终端看输出 */
 async function openCommand(r: TerminalRun) {
-  await openConversation(r.conversationId)
+  await openTask(r.conversationId)
   state.rightTab = 'terminal'
 }
 </script>
@@ -75,7 +75,7 @@ async function openCommand(r: TerminalRun) {
         <h3>{{ t('ui.background.running') }}</h3>
         <div v-for="r in runs.running" :key="r.conversationId" class="item" :class="{ paused: r.paused }">
           <div class="row">
-            <button type="button" class="title" :title="t('ui.background.open')" @click="openConversation(r.conversationId)">
+            <button type="button" class="title" :title="t('ui.background.open')" @click="openTask(r.conversationId)">
               <Smartphone v-if="r.remote" :size="13" class="origin" />{{ r.title }}
             </button>
             <span class="meta">{{ elapsed(r.startedAt) }}</span>
@@ -114,7 +114,7 @@ async function openCommand(r: TerminalRun) {
         <div v-for="x in activeSubtasks" :key="x.sub.callId" class="item">
           <div class="row">
             <Users :size="13" class="origin" />
-            <button type="button" class="title" :title="t('ui.background.open')" @click="openConversation(x.conversationId)">
+            <button type="button" class="title" :title="t('ui.background.open')" @click="openTask(x.conversationId)">
               {{ x.sub.expert?.name || t('ui.background.expert') }}
             </button>
             <span class="meta">{{ elapsed(x.sub.startedAt) }}</span>
@@ -129,7 +129,7 @@ async function openCommand(r: TerminalRun) {
         <div v-for="r in runs.interrupted" :key="r.conversationId" class="item">
           <div class="row">
             <History :size="13" class="origin" />
-            <button type="button" class="title" :title="t('ui.background.open')" @click="openConversation(r.conversationId)">{{ r.title }}</button>
+            <button type="button" class="title" :title="t('ui.background.open')" @click="openTask(r.conversationId)">{{ r.title }}</button>
             <span class="meta">{{ at(r.startedAt) }}</span>
           </div>
           <div class="actions">

@@ -16,6 +16,9 @@ public class ShortcutTests
     [InlineData("control+,", "Ctrl+,")]
     [InlineData("ctrl+plus", "Ctrl+=")]
     [InlineData("arrowup", "Up")]
+    [InlineData("ctrl+shift+\\", "Ctrl+Shift+\\")]  // 侧面板展开：标点键原样保留
+    [InlineData("ctrl+`", "Ctrl+`")]
+    [InlineData("ctrl+.", "Ctrl+.")]
     public void BindingsAreNormalisedSoTheSameKeyAlwaysLooksTheSame(string input, string expected)
     {
         Assert.Equal(expected, Shortcuts.Normalize(input));
