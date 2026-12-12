@@ -14,6 +14,9 @@ public static class Scenes
     public const string Translate = "translate";
     public const string Title = "title";
     public const string Vision = "vision";
+
+    /// <summary>AI 审核员（自动审核，安全中心 auto_review）。后台没单独配置时服务端回退到 agent。</summary>
+    public const string Guard = "guard";
 }
 
 public sealed class ChatRequest
@@ -73,6 +76,8 @@ public static class Purposes
     public const string Watchdog = "watchdog";
     /// <summary>调度（Router）：钉钉追问归档、问进度、事件合并、一句话拆成几件事的建议。</summary>
     public const string Router = "router";
+    /// <summary>AI 审核员：替员工判断一步操作能不能直接执行（自动审核）。</summary>
+    public const string Guard = "guard";
 }
 
 public sealed class WebSource

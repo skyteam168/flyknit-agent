@@ -26,6 +26,8 @@ AgentLoop 先看 `SessionKey`，没有再按 `SessionApprovals.KeyFor` 算。
   还要 IT 打开 `trusted_folders`、工作区本身是能标的位置（`TrustedFolders.Ineligible`）。
 - **可以操作的网站**：主机名列表（最多 20 个，员工填网址也行，存成主机名；通配符、带空格、非 http(s) 的丢掉），
   进 `ToolContext.TrustedSites`：这些网站打开、点提交、填完提交不再问；个人信息照样问，密码照样不代填。
+- **可以操作的桌面程序**：进程名列表（最多 20 个），进 `ToolContext.TrustedApps`：点击、填写、回车、保存不再问，
+  「每一步都先确认」对它们不生效；删除 / 支付类按钮、Delete 键、关窗口照样问。程序还得在 IT 的允许名单里。详见 docs/auto-review.md。
 
 运行时：
 
@@ -39,6 +41,8 @@ AgentLoop 先看 `SessionKey`，没有再按 `SessionApprovals.KeyFor` 算。
 读到疑似提示词注入以后的操作（`AlwaysAsk`）、个人信息。
 
 存储：本机 `scheduled_tasks.pre_authorization`（JSON，只加不删，老任务为空 = 没有预先授权）。
-桥接：`schedules.save` / `schedules.list` 多一个 `authorization: { enabled, workspace, sites }`，没传时保持原样。
+桥接：`schedules.save` / `schedules.list` 多一个 `authorization: { enabled, workspace, sites, apps }`，没传时保持原样（旧界面不传 `apps` 时也保持原样）。
 
-测试：`PreAuthorizationTests`、`BrowserToolTests`、`ScheduleTests`。
+测试：`PreAuthorizationTests`、`BrowserToolTests`、`ScheduleTests`、`AutoApprovalTests`。
+
+员工打开了「自动审核」（docs/auto-review.md）时，范围外的确认先交给 AI 审核员，它判断放行的不再跳过；拿不准的照样跳过。

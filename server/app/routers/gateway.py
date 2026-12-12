@@ -103,6 +103,14 @@ async def chat_completions(
     subtask_prompt_chars = subtask_store.prompt_chars(body) if subtask_id else 0
 
     scene = str(body.get("scene") or body.get("model") or "chat")
+    if scene == "guard":
+        # AI 审核员只给 IT 打开了「自动审核」的电脑用：开关在服务端核对，员工端被改过、老配置没刷新也拿不到放行
+        # （拿不到审核结果时员工端一律照旧问员工）
+        merged = await device_security.effective_for(session, device)
+        if not bool(merged.get("auto_review", {}).get("value")):
+            return _error(403, "IT 没有打开「自动审核」，这台电脑不能使用 AI 审核员", "auto_review_disabled")
+        if body.get("tools"):
+            return _error(400, "AI 审核员的请求不能带工具")
     model_id = body.get("flyknit_model_id")
     model_id = model_id if isinstance(model_id, int) and scene != "title" else None
     if scene not in ("vision",) and model_router.has_image(body["messages"]):

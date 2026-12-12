@@ -280,6 +280,9 @@ public sealed class AgentLoop
         PromptInjectionGuard.Finding? taint = null;
         // 合并卡上的回答：调用 ID → （当时的判定，员工的选择）。每一步开始前重新填
         var preAnswers = new Dictionary<string, (PolicyDecision Decision, ConfirmChoice Choice)>(StringComparer.Ordinal);
+        // AI 审核员（自动审核，见 Security/ActionReview）：这一轮的次数 / 被拒计数，和给它看的前几步
+        var reviewBudget = new ReviewBudget();
+        var recentSteps = new List<string>();
         void SaveCheckpoint()
         {
             if (Checkpoint is null)
@@ -999,6 +1002,26 @@ public sealed class AgentLoop
                 {
                     decisionText = "session";
                 }
+                // 3. AI 审核员（员工打开了「自动审核」、IT 也允许）：能交给它的确认先请它判断，
+                //    放行的直接执行，明显越界的不执行，拿不准的照旧问员工。高危、每次都要问的、密码相关的不交给它（ActionReview.Eligible）
+                else if (await ReviewAsync(call, summary, decision, rationale, context, token) is { Verdict: not ReviewVerdict.Ask } review)
+                {
+                    if (review.Verdict == ReviewVerdict.Deny)
+                    {
+                        audit.Decision = "blocked";
+                        audit.Status = "skipped";
+                        audit.Summary = "AI 审核员拦下：" + review.Reason;
+                        _audit.Record(audit);
+                        var denied = ToolResult.Fail($"AI 审核员没有放行这一步：{(review.Reason.Length > 0 ? review.Reason : "看不出是员工要求的操作")}。"
+                            + "不要换个方式绕过；如果这一步确实是员工要的，停下来用文字向员工说明要做什么、为什么，请员工确认或自己操作。");
+                        obs.OnToolFinished(call, denied, "blocked");
+                        AppendTool(call, denied.Output);
+                        step.Dispose();
+                        return PreparedCall.Done(call, true);
+                    }
+                    decisionText = "reviewed";
+                    audit.Summary = "AI 审核员放行：" + review.Reason;
+                }
                 else
                 {
                     // 同一步的几个确认已经在一张合并卡上回答过（docs/approval-p0.md 第 7 节）：
@@ -1038,6 +1061,14 @@ public sealed class AgentLoop
                         AddSessionApproval(call.Name, summary, decision);
                     }
                     decisionText = "approved";
+                }
+            }
+            lock (recentSteps)
+            {
+                recentSteps.Add($"{call.Name}：{summary}");
+                if (recentSteps.Count > 12)
+                {
+                    recentSteps.RemoveAt(0);
                 }
             }
             return new PreparedCall(call, tool, args, decisionText, audit, step) { Effect = decision.Effect };
@@ -1139,7 +1170,9 @@ public sealed class AgentLoop
             var audit = p.Audit!;
             audit.Decision = p.DecisionText;
             audit.Status = result.Ok ? "ok" : "error";
-            audit.Summary = result.Output.Length > 500 ? result.Output[..500] : result.Output;
+            // AI 审核员放行的：判定时写下的理由留在前面，安全记录里看得出为什么没问员工
+            var summaryText = p.DecisionText == "reviewed" && audit.Summary.Length > 0 ? audit.Summary + "｜" + result.Output : result.Output;
+            audit.Summary = summaryText.Length > 500 ? summaryText[..500] : summaryText;
             _audit.Record(audit);
 
             obs.OnToolFinished(call, result, p.DecisionText);
@@ -1206,6 +1239,47 @@ public sealed class AgentLoop
             return decision;
         }
 
+        // 请 AI 审核员看一步。不能交给它（没开、不符合条件、次数用完、已在合并卡上回答过）时返回 null，照旧问员工
+        async Task<ReviewResult?> ReviewAsync(ToolCall call, string summary, PolicyDecision decision, string rationale, ToolContext context, CancellationToken token)
+        {
+            if (context.Reviewer is not { } reviewer || taint is not null || !ActionReview.Eligible(call.Name, decision)
+                || !reviewBudget.CanReview || preAnswers.ContainsKey(call.Id))
+            {
+                return null;
+            }
+            List<string> steps;
+            lock (recentSteps)
+            {
+                steps = recentSteps.ToList();
+            }
+            ReviewResult result;
+            try
+            {
+                result = await reviewer.ReviewAsync(new ReviewRequest
+                {
+                    UserRequest = context.UserRequest,
+                    ToolName = call.Name,
+                    Summary = summary,
+                    PolicyReason = decision.Reason,
+                    ArgumentsJson = call.ArgumentsJson,
+                    Workspace = context.Workspace ?? "",
+                    Permission = PermissionModes.Describe(context.EffectivePermission, context.Workspace),
+                    RecentSteps = steps,
+                    Unattended = context.Unattended,
+                }, token);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+            reviewBudget.Record(result.Verdict);
+            return result;
+        }
+
         // 要不要真的问员工：长期规则、本任务授权都放行不了的确认
         bool NeedsAsking(ToolCall call, string summary, PolicyDecision decision) =>
             decision.Level == RiskLevel.Confirm
@@ -1238,7 +1312,9 @@ public sealed class AgentLoop
                     var args = doc.RootElement.Clone();
                     var decision = Decide(call, tool, args, context);
                     var summary = tool.Describe(args);
-                    if (NeedsAsking(call, summary, decision))
+                    // 会交给 AI 审核员的先不合并问：审核员放行就不用打扰员工，拿不准的到执行时单独问
+                    var reviewable = context.Reviewer is not null && taint is null && reviewBudget.CanReview && ActionReview.Eligible(call.Name, decision);
+                    if (NeedsAsking(call, summary, decision) && !reviewable)
                     {
                         asks.Add(new ConfirmRequest
                         {

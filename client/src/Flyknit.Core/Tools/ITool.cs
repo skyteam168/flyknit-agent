@@ -270,6 +270,28 @@ public sealed class ToolContext
     public IReadOnlySet<string>? TrustedSites { get; init; }
 
     /// <summary>
+    /// 预先授权的桌面程序（进程名，小写、不带 .exe）：定时任务里员工列的，到点自动跑时这些程序里的点击、填写、回车不再问，
+    /// IT 的「每一步都确认」对它们也不生效；删除、支付、转账这类按钮和 Delete 键照样问，密码照样不代填、个人信息照样问。
+    /// 程序本身还得在 IT 的允许名单里。只在那一次定时运行里有。
+    /// </summary>
+    public IReadOnlySet<string>? TrustedApps { get; init; }
+
+    /// <summary>
+    /// AI 审核员（安全中心 auto_review 打开、员工打开「自动审核」时宿主填上）：本来要问员工的确认先交给它判断，
+    /// 见 <see cref="Security.ActionReview"/>。为空 = 照旧全部问员工。
+    /// </summary>
+    public Security.IActionReviewer? Reviewer { get; init; }
+
+    /// <summary>无人值守（定时任务到点自动跑）：告诉审核员员工不在电脑前。</summary>
+    public bool Unattended { get; init; }
+
+    /// <summary>
+    /// 刚用密码保管箱代填过密码的登录界面（窗口句柄 / 网站）：紧接着点「登录」、按回车不再问，见 <see cref="Credentials.LoginSubmit"/>。
+    /// 代填工具执行成功后写入。
+    /// </summary>
+    public Credentials.LoginMark? RecentLogin { get; set; }
+
+    /// <summary>
     /// 只读的文件夹：任务所在项目的参考文件夹（Core/Projects）。AI 能看，不能写、不能删（哪个权限档都一样）；
     /// 命令里提到这些文件夹、又不是只读命令的，至少要员工确认。工作区本身不会在这里。
     /// </summary>
@@ -323,6 +345,9 @@ public sealed class ToolContext
         Permission = (PermissionMode)Math.Min((int)Permission, (int)permission),
         WorkspaceMarkedTrusted = WorkspaceMarkedTrusted,
         TrustedSites = TrustedSites,
+        TrustedApps = TrustedApps,
+        Reviewer = Reviewer,
+        Unattended = Unattended,
         ReadOnlyFolders = ReadOnlyFolders,
         GrantId = GrantId,
         TaskId = TaskId,

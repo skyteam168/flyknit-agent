@@ -14,6 +14,8 @@ const mockTemplates: AssetTemplate[] = [
   { id: 'tpl_2', name: '质检周报', usage: '', fileName: '质检周报-第48周.docx', kind: 'document', size: 31200, libraryItemId: 'lib2', createdAt: new Date(Date.now() - 20 * 86400000).toISOString(), usedCount: 2, lastUsedAt: null, exists: true },
 ]
 let mockHintsOff = false
+/** 自动审核开关（mock）：宿主 Security/AutoReviewFeature */
+let mockAutoReview = false
 const mockHinted = new Set<string>()
 function mockWeekly(offset: number): WeeklyReport {
   const d = new Date()
@@ -2416,6 +2418,11 @@ const mockMigrationHistory: Record<string, unknown>[] = []
         messages.set(c.id, x.messages.map((m: MockShare) => ({ id: uid(), role: m.role, content: m.content, createdAt: now() })))
         return { ok: true, conversationId: c.id }
       }
+      case 'review.get':
+        return { ok: true, allowed: true, on: mockAutoReview }
+      case 'review.set':
+        mockAutoReview = Boolean(p.on)
+        return { ok: true, allowed: true, on: mockAutoReview }
       case 'trust.get': {
         const ws = String(p.workspace ?? '')
         const root = /^[A-Za-z]:\\?$/.test(ws)

@@ -171,10 +171,11 @@ async def resolve(session: AsyncSession, scene: str, model_id: int | None = None
         order.append("chat")
     if scene == "chat":
         order.append("agent")
-    if scene == "code":
+    if scene in ("code", "guard"):
+        # AI 审核员（自动审核）没单独配模型时用「任务」的模型
         order.append("agent")
     # background 不回退：没配就由调用方照原来的场景走（见 background_route）
-    if scene in ("agent", "code"):
+    if scene in ("agent", "code", "guard"):
         order.append("chat")
 
     for s in order:

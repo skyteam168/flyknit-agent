@@ -102,6 +102,9 @@ public sealed class SecuritySettings
     /// <summary>AI 专用文件夹：员工标过的工作区里普通操作不再逐个确认（见 TrustedFolders）。默认关闭。</summary>
     public const string TrustedFolders = "trusted_folders";
 
+    /// <summary>自动审核：员工打开后，本来要弹窗的确认先交给 AI 审核员判断（见 ActionReview）。高危照样问人。默认关闭。</summary>
+    public const string AutoReview = "auto_review";
+
     /// <summary>子代理（spawn_agent，主助手按任务开分身去调研、干活）。默认关闭。</summary>
     public const string SubAgents = "subagents";
 

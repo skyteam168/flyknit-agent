@@ -156,6 +156,9 @@ public sealed partial class AgentHost : IDisposable
 
     private bool VaultEnabled => Security.On(SecuritySettings.PasswordVault, fallback: false);
 
+    /// <summary>自动审核（权限菜单里的开关；IT 打开 auto_review 才能用）。</summary>
+    public Flyknit.Core.Security.AutoReviewFeature AutoReview { get; private set; } = null!;
+
     /// <summary>分享对话（Core/Sharing，docs/conversation-share.md）：链接、附件、分享图片。</summary>
     public Flyknit.Core.Sharing.ShareFeature Shares { get; }
 
@@ -652,6 +655,10 @@ public sealed partial class AgentHost : IDisposable
         var meetingStore = new Flyknit.Core.Meetings.MeetingStore(AppPaths.Meetings);
         BridgeModules = new Flyknit.Core.Hosting.BridgeModuleRegistry().Register(Teams).Register(Notices).Register(Outcomes).Register(Demonstrations).Register(HomeScenes).Register(Insights).Register(Assets).Register(Code).Register(UserTerminals).Register(Projects).Register(SourceControl).Register(Lsp).Register(TrustedFolders).Register(Migration)
             .Register(new Flyknit.Core.Credentials.CredentialVaultFeature(() => VaultEnabled, Vault))
+            .Register(AutoReview = new Flyknit.Core.Security.AutoReviewFeature(
+                () => Security.On(SecuritySettings.AutoReview, fallback: false),
+                () => _settings.AutoReview,
+                on => { _settings.AutoReview = on; _settings.Save(); }))
             .Register(Shares).Register(new Flyknit.Core.Dlp.DlpFeature(Server.SendShareAsync))
             .Register(new Flyknit.Core.Speech.ReadAloudFeature(Server))
             .Register(Voice)
@@ -1300,6 +1307,11 @@ public sealed partial class AgentHost : IDisposable
                 WorkspaceMarkedTrusted = TrustedFolders.Store.Contains(workspace) || RunTrustsWorkspace(id, workspace),
                 // 定时任务预先授权的网站（只在那一次定时运行里）
                 TrustedSites = RunTrustedSites(id),
+                // 定时任务预先授权的桌面程序：点击、填写、回车不再问（删除 / 支付按钮照样问）
+                TrustedApps = RunTrustedApps(id),
+                // 自动审核：本来要弹窗的确认先交给 AI 审核员（高危、密码、注入后照样问人）
+                Reviewer = AutoReview.Active ? new Flyknit.Core.Security.GatewayActionReviewer(Server) : null,
+                Unattended = RunIsScheduled(id),
                 // 任务所在项目的参考文件夹：只读（AI 能看不能改）
                 ReadOnlyFolders = Projects.Store.FindFor(workspace)?.References.Select(r => r.Path).ToList()
                     ?? (System.Collections.Generic.IReadOnlyList<string>)Array.Empty<string>(),
@@ -2299,7 +2311,7 @@ public sealed partial class AgentHost : IDisposable
                 // 白名单内自动放行的联网操作也记一笔：员工和 IT 都该能看到 AI 访问过哪些网站
                 decision = "allowed";
             }
-            if (decision is not ("blocked" or "approved" or "remembered" or "rejected" or "allowed"))
+            if (decision is not ("blocked" or "approved" or "remembered" or "rejected" or "allowed" or "reviewed"))
             {
                 return;
             }
@@ -2312,7 +2324,8 @@ public sealed partial class AgentHost : IDisposable
                     Tool = entry.ToolName,
                     Detail = Detail(entry),
                     Decision = decision,
-                    Reason = entry.Decision == "blocked" ? entry.Summary : "",
+                    // 被拦下的、AI 审核员放行的都记上理由，员工和 IT 回头能看懂为什么
+                    Reason = entry.Decision is "blocked" or "reviewed" ? entry.Summary : "",
                     CreatedAt = entry.OccurredAt,
                 });
             }

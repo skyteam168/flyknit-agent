@@ -164,6 +164,8 @@ public class SecuritySwitchTests
         var wired = new[]
         {
             SecuritySettings.Sandbox,
+            // AgentHost 读这一项决定给不给任务配 AI 审核员（AutoReviewFeature.Active，见 AutoApprovalTests）
+            SecuritySettings.AutoReview,
             SecuritySettings.SystemTools,
             SecuritySettings.NetworkAllowlist,
             SecuritySettings.DeleteProtection,

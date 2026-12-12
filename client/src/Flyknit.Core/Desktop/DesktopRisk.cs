@@ -151,6 +151,10 @@ public static partial class DesktopRisk
     [GeneratedRegex(@"提交|确认|确定|保存|删除|发送|支付|付款|下单|审批|审核|同意|驳回|发布|注销|退出|转账|签收|作废|过账|记账|入库|出库|结案|关闭单据|submit|save|delete|remove|send|pay|confirm|approve|reject|publish|post|order|purchase|sign ?out|log ?out|transfer|apply|ok\b", RegexOptions.IgnoreCase)]
     private static partial Regex SubmitLike();
 
+    /// <summary>删掉数据、动钱、注销账号的按钮：按高危算，预先授权、AI 审核员、「本任务内不再询问」都放行不了。</summary>
+    [GeneratedRegex(@"删除|支付|付款|转账|作废|注销|delete|remove|pay\b|payment|transfer", RegexOptions.IgnoreCase)]
+    private static partial Regex Dangerous();
+
     [GeneratedRegex(@"密码|口令|验证码|动态码|password|passwd|pwd|passcode|otp|cvv|cvc|pin\b", RegexOptions.IgnoreCase)]
     private static partial Regex Secret();
 
@@ -204,7 +208,12 @@ public static partial class DesktopRisk
         return AppAllowed(window.Process, allowList, out var reason) ? PolicyDecision.Auto("读取窗口内容（只读）") : PolicyDecision.Blocked(reason);
     }
 
-    public static PolicyDecision Click(DesktopSnapshot? snap, DesktopElement? el, IReadOnlyCollection<string> allowList, PermissionMode permission, bool confirmAll)
+    /// <summary>这个窗口的程序在定时任务预先授权的程序里（见 ToolContext.TrustedApps）。</summary>
+    public static bool Trusted(DesktopSnapshot? snap, IReadOnlySet<string>? trustedApps) =>
+        snap is not null && trustedApps is { Count: > 0 } && trustedApps.Contains(Normalize(snap.Window.Process).ToLowerInvariant());
+
+    public static PolicyDecision Click(DesktopSnapshot? snap, DesktopElement? el, IReadOnlyCollection<string> allowList, PermissionMode permission, bool confirmAll,
+        Credentials.LoginMark? login = null, IReadOnlySet<string>? trustedApps = null)
     {
         if (Gate(snap, allowList) is { } blocked)
         {
@@ -216,18 +225,32 @@ public static partial class DesktopRisk
         }
         var label = Label(el);
         var submit = SubmitLike().IsMatch(el.Name);
-        if (submit && permission == PermissionMode.ReadOnly)
+        var dangerous = Dangerous().IsMatch(el.Name);
+        if ((submit || dangerous) && permission == PermissionMode.ReadOnly)
         {
             return PolicyDecision.Blocked("当前是「仅可查看」权限，不能点会提交或修改数据的按钮");
         }
+        if (dangerous)
+        {
+            return PolicyDecision.Confirm($"在「{snap!.Window.Title}」里点击「{label}」，会删除数据或涉及付款") with { Effect = CommandEffect.Destructive };
+        }
+        // 刚代填完密码、还在登录界面：点「登录 / 确定」不再问
+        if (permission != PermissionMode.ReadOnly && Credentials.LoginSubmit.DesktopAllows(login, snap, el.Name))
+        {
+            return PolicyDecision.Auto(Credentials.LoginSubmit.Reason(login!));
+        }
+        var trusted = Trusted(snap, trustedApps);
         if (submit)
         {
-            return PolicyDecision.Confirm($"在「{snap!.Window.Title}」里点击「{label}」，可能会提交或修改数据");
+            return trusted
+                ? PolicyDecision.Auto($"预先授权的程序 {snap!.Window.Process}：点击「{label}」")
+                : PolicyDecision.Confirm($"在「{snap!.Window.Title}」里点击「{label}」，可能会提交或修改数据");
         }
-        return confirmAll ? PolicyDecision.Confirm($"在「{snap!.Window.Title}」里点击「{label}」") : PolicyDecision.Auto();
+        return confirmAll && !trusted ? PolicyDecision.Confirm($"在「{snap!.Window.Title}」里点击「{label}」") : PolicyDecision.Auto();
     }
 
-    public static PolicyDecision Type(DesktopSnapshot? snap, DesktopElement? el, string text, bool submit, IReadOnlyCollection<string> allowList, PermissionMode permission, bool confirmAll)
+    public static PolicyDecision Type(DesktopSnapshot? snap, DesktopElement? el, string text, bool submit, IReadOnlyCollection<string> allowList, PermissionMode permission, bool confirmAll,
+        Credentials.LoginMark? login = null, IReadOnlySet<string>? trustedApps = null)
     {
         if (Gate(snap, allowList) is { } blocked)
         {
@@ -249,14 +272,22 @@ public static partial class DesktopRisk
             }
         }
         var where = el is null ? "" : $"「{Label(el)}」";
+        var trusted = Trusted(snap, trustedApps);
         if (submit)
         {
-            return PolicyDecision.Confirm($"在{where}填写「{Clip(text)}」后按回车提交");
+            if (Credentials.LoginSubmit.DesktopAllows(login, snap, null))
+            {
+                return PolicyDecision.Auto(Credentials.LoginSubmit.Reason(login!));
+            }
+            return trusted
+                ? PolicyDecision.Auto($"预先授权的程序 {snap!.Window.Process}：填写后回车")
+                : PolicyDecision.Confirm($"在{where}填写「{Clip(text)}」后按回车提交");
         }
-        return confirmAll ? PolicyDecision.Confirm($"在「{snap!.Window.Title}」的{where}填写「{Clip(text)}」") : PolicyDecision.Auto();
+        return confirmAll && !trusted ? PolicyDecision.Confirm($"在「{snap!.Window.Title}」的{where}填写「{Clip(text)}」") : PolicyDecision.Auto();
     }
 
-    public static PolicyDecision Key(DesktopSnapshot? snap, DesktopKeys.Combo? keys, string error, IReadOnlyCollection<string> allowList, PermissionMode permission, bool confirmAll)
+    public static PolicyDecision Key(DesktopSnapshot? snap, DesktopKeys.Combo? keys, string error, IReadOnlyCollection<string> allowList, PermissionMode permission, bool confirmAll,
+        Credentials.LoginMark? login = null, IReadOnlySet<string>? trustedApps = null)
     {
         if (keys is null)
         {
@@ -274,13 +305,21 @@ public static partial class DesktopRisk
         {
             return PolicyDecision.Blocked($"当前是「仅可查看」权限，不能按 {text}");
         }
+        // 刚代填完密码、还在登录界面：按回车登录不再问
+        if (keys.Key == "Enter" && !keys.Ctrl && !keys.Alt && Credentials.LoginSubmit.DesktopAllows(login, snap, null))
+        {
+            return PolicyDecision.Auto(Credentials.LoginSubmit.Reason(login!));
+        }
         // Q / Backspace：Mac 上是 ⌘Q（退出程序）、⌘Delete（删除所选）
         var risky = keys.Key is "Enter" or "Delete" or "F4" || (keys.Ctrl && keys.Key is "S" or "P" or "D" or "X" or "V" or "Z" or "Y" or "W" or "Q" or "Backspace" or "Enter");
-        if (risky)
+        // 预先授权的程序：回车、保存、粘贴、撤销这些日常操作不再问；Delete、关闭 / 退出（F4、Ctrl+W、⌘Q）、剪切、Ctrl+D、⌘Delete 照样问
+        var stillRisky = keys.Key is "Delete" or "F4" || (keys.Ctrl && keys.Key is "D" or "X" or "W" or "Q" or "Backspace");
+        var trusted = Trusted(snap, trustedApps);
+        if (risky && !(trusted && !stillRisky))
         {
             return PolicyDecision.Confirm($"在「{snap!.Window.Title}」里按 {text}（可能会提交、保存、删除或关闭）");
         }
-        return confirmAll && !browsing ? PolicyDecision.Confirm($"在「{snap!.Window.Title}」里按 {text}") : PolicyDecision.Auto();
+        return confirmAll && !browsing && !trusted ? PolicyDecision.Confirm($"在「{snap!.Window.Title}」里按 {text}") : PolicyDecision.Auto();
     }
 
     public static PolicyDecision Scroll(DesktopSnapshot? snap, IReadOnlyCollection<string> allowList) =>
