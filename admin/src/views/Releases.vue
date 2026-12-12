@@ -37,7 +37,9 @@ async function load() {
 // 员工解压运行后直接点「登录」：域账号一键，本机账号输入 Windows 密码。不用再告诉他们服务器地址和注册密钥
 const tickets = ref<EnrollmentTicket[]>([])
 const packageDialog = ref(false)
-const packageForm = reactive({ server_url: '', label: '', format: 'exe' as 'exe' | 'zip' })
+// target：Windows 的两种格式，或者某个芯片的 Mac 开通包
+const packageForm = reactive({ server_url: '', label: '', target: 'exe' as 'exe' | 'zip' | 'macos-arm64' | 'macos-x64' })
+const macPublished = (p: ReleasePlatform) => currentMac.value.some((r) => platformOf(r) === p)
 const downloading = ref(false)
 
 /**
@@ -122,6 +124,8 @@ function openPackage() {
     packageForm.server_url = last?.server_url ?? (unreachableReason(origin) ? '' : origin)
   }
   packageForm.label = ''
+  // 只发布了 Mac 版时默认选 Mac
+  if (!current.value && currentMac.value.length) packageForm.target = platformOf(currentMac.value[0]) as 'macos-arm64' | 'macos-x64'
   packageDialog.value = true
 }
 async function downloadPackage() {
@@ -143,15 +147,23 @@ async function downloadPackage() {
   }
   downloading.value = true
   try {
-    const saved = await api.downloadClientPackage(packageForm.server_url.trim(), packageForm.label.trim(), packageForm.format)
+    const mac = packageForm.target === 'macos-arm64' || packageForm.target === 'macos-x64'
+    const saved = await api.downloadClientPackage(
+      packageForm.server_url.trim(), packageForm.label.trim(),
+      packageForm.target === 'exe' ? 'exe' : 'zip', mac ? (packageForm.target as ReleasePlatform) : 'windows')
     packageDialog.value = false
-    if (packageForm.format === 'exe' && !saved.toLowerCase().endsWith('.exe')) {
+    if (mac) {
+      ElMessage.success('已开始下载。拷到员工的 Mac 上解压：把 FlyknitBuddy 拖进「应用程序」，再双击「双击开通」文件，员工按一下指纹就登录了')
+      tickets.value = await api.tickets()
+      return
+    }
+    if (packageForm.target === 'exe' && !saved.toLowerCase().endsWith('.exe')) {
       // 后台网页是新的、服务端代码还是旧的（更新后没重启）：旧接口不认 format，照旧给了 zip
       ElMessageBox.alert('选的是安装程序 .exe，服务端却返回了 zip：服务端更新代码后还没重启。请重启服务端后重新下载。', '服务端需要重启', { type: 'warning' })
       tickets.value = await api.tickets()
       return
     }
-    ElMessage.success(packageForm.format === 'exe'
+    ElMessage.success(packageForm.target === 'exe'
       ? '已开始下载。在员工电脑上双击它（会要求管理员密码），员工端和运维代理一起装好'
       : '已开始下载。解压后把文件夹发给员工，运行 FlyknitBuddy.exe 点「登录」即可')
     tickets.value = await api.tickets()
@@ -269,7 +281,7 @@ async function remove(r: Release) {
       </div>
       <div class="toolbar">
         <el-button :icon="Refresh" :loading="loading" @click="load" />
-        <el-button :icon="Download" :disabled="!canPublish || !current" @click="openPackage">下载员工端安装包</el-button>
+        <el-button :icon="Download" :disabled="!canPublish || (!current && !currentMac.length)" @click="openPackage">下载员工端安装包</el-button>
         <el-button type="primary" :icon="Upload" :disabled="!canPublish" @click="openUpload">上传新版本</el-button>
       </div>
     </div>
@@ -402,18 +414,23 @@ async function remove(r: Release) {
 
     <el-dialog v-model="packageDialog" title="下载员工端安装包" width="560px">
       <el-alert type="info" :closable="false" show-icon class="notice"
-                :title="`打包当前下发中的版本 ${current?.version ?? ''}，带上服务器地址和一张安装凭证`"
-                description="员工打开后直接点「登录」：加了域的电脑一键登录，没加域的输入这台电脑的 Windows 密码。不用再告诉员工服务器地址和注册密钥。" />
+                title="打包当前下发中的版本，带上服务器地址和一张安装凭证"
+                description="员工打开后直接点「登录」：加了域的 Windows 电脑一键登录，没加域的输入这台电脑的 Windows 密码；Mac 按一下指纹或输开机密码。不用再告诉员工服务器地址和注册密钥，也不用联网。" />
       <el-form label-position="top">
         <el-form-item label="格式">
-          <el-radio-group v-model="packageForm.format" class="formats">
-            <el-radio value="exe" border>
+          <el-radio-group v-model="packageForm.target" class="formats">
+            <el-radio value="exe" border :disabled="!current">
               <strong>安装程序 .exe（推荐）</strong>
               <small>IT 在员工电脑上双击，输一次管理员密码，员工端和运维代理一起装好；以后员工端由运维代理自动升级</small>
             </el-radio>
-            <el-radio value="zip" border>
+            <el-radio value="zip" border :disabled="!current">
               <strong>压缩包 .zip</strong>
               <small>解压即用，只有员工端，装在员工自己的目录里；运维代理要另外装</small>
+            </el-radio>
+            <el-radio v-for="p in (['macos-arm64', 'macos-x64'] as const)" :key="p" :value="p" border :disabled="!macPublished(p)">
+              <strong>{{ PLATFORM_NAME[p] }} 开通包</strong>
+              <small v-if="macPublished(p)">解压后是程序和一个「双击开通」文件：程序拖进「应用程序」，双击开通文件，员工按一下指纹（或输开机密码）就登录了</small>
+              <small v-else>还没有发布 {{ PLATFORM_NAME[p] }} 版本</small>
             </el-radio>
           </el-radio-group>
         </el-form-item>

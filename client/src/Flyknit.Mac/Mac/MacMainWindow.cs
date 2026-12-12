@@ -292,6 +292,12 @@ public sealed class MacMainWindow : IWindowActions
         MacDrops.Install(_keeper.Window);
         // 分享链接：被链接拉起时事件在 run 之后才到，这里（run 之前）就要登记
         MacUrlHandler.Install(id => DeliverShare(id, 40));
+        // 已经登录了还双击开通文件（IT 又发了一次）：不用再开通，拿出窗口说一声
+        MacUrlHandler.OnProvisionFile = _ =>
+        {
+            ShowNow();
+            BackgroundNotice?.Invoke(NativeStrings.T("login.alreadySignedIn"));
+        };
         MacServices.Install(OnShellRequest);
         // 红色关闭按钮：OnClosing 返回 true = 不关
         _closeHooked = _keeper.HookClose(() => !OnClosing());

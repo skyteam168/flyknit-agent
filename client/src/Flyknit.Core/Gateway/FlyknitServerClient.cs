@@ -389,13 +389,14 @@ public sealed class FlyknitServerClient : IChatGateway, IEmbeddingGateway, Flykn
     /// 用安装包里的安装凭证注册（员工点了「登录」）。员工身份由本机确认过：域账号是 Windows 已验证的，本机账号刚校验过密码。
     /// </summary>
     /// <param name="agreedLegal">登录界面上同意的用户协议和隐私政策版本（<see cref="GetLegalAsync"/> 给的 versions）。</param>
-    public Task<DeviceRegistration> RegisterWithTicketAsync(string ticket, Setup.WindowsAccount account, string agreedLegal, string uiLanguage, string clientVersion, CancellationToken ct) =>
+    /// <param name="loginMethod">不填按账号算 domain / local；Mac 由系统确认（指纹 / 开机密码）后传 "mac"。</param>
+    public Task<DeviceRegistration> RegisterWithTicketAsync(string ticket, Setup.WindowsAccount account, string agreedLegal, string uiLanguage, string clientVersion, CancellationToken ct, string? loginMethod = null) =>
         PostRegistrationAsync(new
         {
             ticket,
             agreed_legal = agreedLegal,
-            login_method = account.Kind == Setup.LoginKind.Domain ? "domain" : "local",
-            domain = account.Kind == Setup.LoginKind.Domain ? account.Domain : "",
+            login_method = loginMethod ?? (account.Kind == Setup.LoginKind.Domain ? "domain" : "local"),
+            domain = loginMethod is null && account.Kind == Setup.LoginKind.Domain ? account.Domain : "",
             machine_name = account.MachineName,
             user_name = account.Display,
             os_version = Environment.OSVersion.VersionString,

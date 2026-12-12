@@ -196,8 +196,10 @@ export const api = {
   deleteRelease: (id: number, platform: ReleasePlatform = 'windows') => del(`/releases/${id}?platform=${platform}`),
   /** 员工端安装包：最新发布的版本 + 服务器地址 + 一张新的安装凭证，员工装完点「登录」就行 */
   /** exe：安装程序（员工端 + 运维代理，IT 双击一次装好）；zip：解压即用（只有员工端） */
-  downloadClientPackage: (server_url: string, label: string, format: 'exe' | 'zip') =>
-    downloadPost('/client-package', { server_url, label, format }, format === 'exe' ? 'FlyknitBuddy-Setup.exe' : 'FlyknitBuddy.zip'),
+  /** Mac（platform 是 macos-*）：Mac 开通包，程序 + 旁边一个「双击开通」文件，format 不看 */
+  downloadClientPackage: (server_url: string, label: string, format: 'exe' | 'zip', platform: ReleasePlatform = 'windows') =>
+    downloadPost('/client-package', { server_url, label, format, platform },
+      platform !== 'windows' ? `FlyknitBuddy-${platform}.zip` : format === 'exe' ? 'FlyknitBuddy-Setup.exe' : 'FlyknitBuddy.zip'),
   tickets: () => get<EnrollmentTicket[]>('/tickets'),
 
   // 工具规则：AI 调用工具前后的拦截 / 必须确认 / 提醒 / 结果打码

@@ -157,7 +157,11 @@ Mac 端在 `claude/macos-client` 分支上单独开发。Windows 端（`main`）
 
 **Keynote 讲演 / Pages 文稿 / Numbers 表格**：装了任意一个 iWork App 时，AI 能直接读 `.key / .pages / .numbers`（`read_document`），能用 `convert_document` 在 Office 和 iWork 之间互转、导出 PDF（员工说「做个讲演」时先生成 PPT 再转成 Keynote）；预览面板显示文件自带的封面图。交给 App 自己打开、另存（AppleScript，第一次要允许「自动化」权限）。细节见 `docs/office-documents.md`。真转换要在装了 iWork 的 Mac 上试（CI 机器没装）。
 
-**登录**：同一个 `login.html`。Windows 的「授权登录」靠 Windows 替员工担保账号，Mac 没有这个担保，所以 Mac 上只走「服务器地址 + 注册密钥」，开通文件里的服务器地址会预先填好。
+**登录**（`Mac/MacLogin.cs`）：同一个 `login.html`，两种登录和 Windows 对应：
+  - **开通包 + 指纹确认**（推荐，不用联网、手机、通讯软件）：IT 在后台「员工端版本 → 下载员工端安装包」选「Mac（Apple 芯片 / Intel）开通包」，下到的 zip 是最新发布的 Mac 版 + `FlyknitBuddy.app` 旁边一个 `双击开通.flyknit`（服务器地址 + 一张新的安装凭证，和 Windows 安装包同一张凭证表，能看用了几台、随时停用）。Mac 程序包里不能塞文件（一改签名就坏），所以开通信息放在旁边。员工把程序拖进「应用程序」，双击开通文件：Info.plist 的 `CFBundleDocumentTypes` 认领 `.flyknit`，系统走 `application:openURLs:` 交来 file:// 地址（`MacUrlHandler.OnProvisionFile`），内容有效就存成数据目录里的 `flyknit.provision.json`（Core `Provisioning.Import`，只认 http(s) 地址 + 凭证、64KB 以内，无效的不覆盖原来的），登录页重新加载成「用这台 Mac 的账号 张三 登录」。点登录先由系统确认本人（LocalAuthentication `LAPolicyDeviceOwnerAuthentication`：有触控 ID 按指纹，没有输开机密码；系统自己的框，密码我们拿不到），再用凭证注册，后台登录方式记 `mac`。以后令牌失效、退出再登录，点「登录」按指纹就行。已经登录时再双击开通文件只把窗口拿出来、提示不用再开通。
+  - **服务器地址 + 注册密钥**：没有开通包时用，和以前一样。
+  - 服务端：`login_method=mac` 和 Windows 本机账号一样，信任来自安装凭证（不带凭证不能用），系统确认只证明是这台 Mac 的主人在操作。
+  - 验证：服务端测试覆盖开通包里的文件位置（.app 套一层文件夹也跟着放）、两种芯片分开、没发布不发凭证、用凭证按 mac 登录、吊销后登录不了；Core 单测覆盖导入开通文件（无效、太大、坏的不覆盖好的）；CI 自检确认 Info.plist 认领了 .flyknit、交给 delegate 的开通文件能收到（已经登录时不改开通信息）、别的文件不管，再让系统真打开一次，并查系统确认能不能用。真双击开通文件、按指纹要在员工的 Mac 上试。
 
 **第一版里 Mac 上没有 / 用不了的**（界面上按已有逻辑显示为不可用，或者点了没效果）
 - 系统通知只有横幅，没有「允许 / 拒绝」按钮，点通知也不会回到任务；确认要回窗口里点。

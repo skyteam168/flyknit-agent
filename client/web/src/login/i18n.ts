@@ -38,6 +38,10 @@ const zh = {
   serverLabel: '服务器 {0}',
   secure: '密码仅由本机 Windows 校验，不会保存或上传',
   minimize: '最小化',
+  macAccount: 'Mac 账号',
+  macHint: '这台 Mac 的账号，按指纹或输开机密码确认',
+  macManualHint: '有 IT 给的 Mac 开通包？双击里面的「双击开通」文件，就不用填下面这些',
+  provisionError: '这个开通文件不对，请找 IT 重新下载一个 Mac 开通包',
 }
 
 type Dict = typeof zh
@@ -80,6 +84,10 @@ const vi: Dict = {
   serverLabel: 'Máy chủ {0}',
   secure: 'Mật khẩu chỉ được Windows trên máy này kiểm tra, không lưu, không gửi đi',
   minimize: 'Thu nhỏ',
+  macAccount: 'Tài khoản Mac',
+  macHint: 'Tài khoản của máy Mac này, xác nhận bằng vân tay hoặc mật khẩu máy',
+  macManualHint: 'Có gói kích hoạt Mac do IT gửi? Bấm đúp tệp «双击开通» trong đó, không cần điền các ô bên dưới',
+  provisionError: 'Tệp kích hoạt không hợp lệ, hãy nhờ IT tải lại gói kích hoạt Mac',
 }
 
 const en: Dict = {
@@ -120,6 +128,10 @@ const en: Dict = {
   serverLabel: 'Server {0}',
   secure: 'Your password is only checked by Windows on this computer and is never stored or sent',
   minimize: 'Minimize',
+  macAccount: 'Mac account',
+  macHint: 'This Mac\'s account, confirm with Touch ID or your login password',
+  macManualHint: 'Got a Mac setup package from IT? Double-click the «双击开通» file in it and skip the fields below',
+  provisionError: 'This setup file is not valid. Ask IT to download a new Mac setup package',
 }
 
 const dicts: Record<string, Dict> = { 'zh-CN': zh, 'vi-VN': vi, 'en-US': en }

@@ -44,6 +44,7 @@ onMounted(async () => {
   info.value = i
   username.value = i.account.display
   view.value = i.provisioned ? 'authorize' : 'manual'
+  if (i.provisionError) error.value = t('provisionError')
   if (i.provisioned) void loadLegal()
 })
 
@@ -167,9 +168,9 @@ function finish() {
             <span class="avatar">{{ initial }}</span>
             <span class="who">
               <strong :title="account!.display">{{ account!.display }}</strong>
-              <small>{{ account!.kind === 'domain' ? t('authorizeHint') : t('localHint') }}</small>
+              <small>{{ account!.kind === 'domain' ? t('authorizeHint') : account!.kind === 'mac' ? t('macHint') : t('localHint') }}</small>
             </span>
-            <span class="tag" :class="account!.kind">{{ account!.kind === 'domain' ? t('domainAccount') : t('localAccount') }}</span>
+            <span class="tag" :class="account!.kind">{{ account!.kind === 'domain' ? t('domainAccount') : account!.kind === 'mac' ? t('macAccount') : t('localAccount') }}</span>
           </div>
           <button type="button" class="primary" :class="{ busy }" :disabled="busy" @click="signIn('windows')">
             <span v-if="busy" class="spinner" />
@@ -208,6 +209,7 @@ function finish() {
         <!-- 手动连接服务器（没有安装包里的开通文件，或者 IT 让换服务器） -->
         <section v-else key="manual" class="panel">
           <p class="intro">{{ t('manualIntro') }}</p>
+          <p v-if="account!.kind === 'mac'" class="hint">{{ t('macManualHint') }}</p>
           <label class="field">
             <Server :size="18" class="icon" />
             <input v-model="server" :placeholder="t('server')" spellcheck="false" />
@@ -239,7 +241,7 @@ function finish() {
       </div>
 
       <div class="links">
-        <a v-if="view === 'authorize'" href="#" @click.prevent="go('password')">{{ t('usePassword') }}</a>
+        <a v-if="view === 'authorize' && account!.kind !== 'mac'" href="#" @click.prevent="go('password')">{{ t('usePassword') }}</a>
         <a v-else-if="view === 'password'" href="#" @click.prevent="go('authorize')"><ArrowLeft :size="15" /> {{ t('backToAuthorize') }}</a>
         <a v-else-if="info.provisioned" href="#" @click.prevent="go('authorize')"><ArrowLeft :size="15" /> {{ t('backToLogin') }}</a>
       </div>
@@ -546,6 +548,10 @@ h1 {
 .tag.local {
   background: #f1f5f9;
   color: #475569;
+}
+.tag.mac {
+  background: #dcfce7;
+  color: #15803d;
 }
 
 .primary {

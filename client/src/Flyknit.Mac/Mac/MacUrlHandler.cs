@@ -32,6 +32,16 @@ public static unsafe class MacUrlHandler
     /// <summary>最近一次收到的分享编号（自检用）。</summary>
     public static string? LastShare { get; private set; }
 
+    /// <summary>
+    /// 员工双击了 Mac 开通包里的「双击开通.flyknit」（Info.plist 的 CFBundleDocumentTypes 认领 .flyknit）：
+    /// 系统也走 application:openURLs:，交来的是 file:// 地址。登录窗口、主窗口各自接（见 MacLogin / MacMainWindow）。
+    /// 只认 .flyknit 文件，别的文件不管。
+    /// </summary>
+    public static Action<string>? OnProvisionFile { get; set; }
+
+    /// <summary>最近一次收到的开通文件路径（自检用）。</summary>
+    public static string? LastProvisionFile { get; private set; }
+
     /// <summary>主线程上、[NSApp run] 之前调一次。onShare 收到分享编号。</summary>
     public static void Install(Action<string> onShare)
     {
@@ -98,6 +108,11 @@ public static unsafe class MacUrlHandler
             for (long i = 0; i < count; i++)
             {
                 var url = ObjC.Send(urls, ObjC.Sel("objectAtIndex:"), (IntPtr)i);
+                if (ObjC.SendReturnBool(url, ObjC.Sel("isFileURL")))
+                {
+                    HandleFile(ObjC.ToManaged(ObjC.Send(url, ObjC.Sel("path"))));
+                    continue;
+                }
                 Handle(ObjC.ToManaged(ObjC.Send(url, ObjC.Sel("absoluteString"))));
             }
         }
@@ -105,6 +120,19 @@ public static unsafe class MacUrlHandler
         {
             Log.Warn("处理 flyknit:// 链接失败", ex);
         }
+    }
+
+    private static void HandleFile(string? path)
+    {
+        if (string.IsNullOrEmpty(path)
+            || !path.EndsWith(Flyknit.Core.Setup.Provisioning.MacExtension, StringComparison.OrdinalIgnoreCase))
+        {
+            Log.Info("收到不认识的文件，不处理");
+            return;
+        }
+        Log.Info("收到开通文件");
+        LastProvisionFile = path;
+        OnProvisionFile?.Invoke(path);
     }
 
     private static void Handle(string? url)

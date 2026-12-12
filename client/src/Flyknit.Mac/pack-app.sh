@@ -42,6 +42,29 @@ cat > "$app/Contents/Info.plist" <<PLIST
       <key>CFBundleURLSchemes</key><array><string>flyknit</string></array>
     </dict>
   </array>
+  <!-- Mac 开通包里的「双击开通.flyknit」：双击由本程序打开（见 Mac/MacLogin.cs、MacUrlHandler.cs），存好服务器地址和安装凭证后用指纹登录 -->
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key><string>FlyknitBuddy 开通文件</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Owner</string>
+      <key>LSItemContentTypes</key><array><string>com.flyknit.buddy.provision</string></array>
+      <key>CFBundleTypeExtensions</key><array><string>flyknit</string></array>
+    </dict>
+  </array>
+  <key>UTExportedTypeDeclarations</key>
+  <array>
+    <dict>
+      <key>UTTypeIdentifier</key><string>com.flyknit.buddy.provision</string>
+      <key>UTTypeDescription</key><string>FlyknitBuddy 开通文件</string>
+      <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key><array><string>flyknit</string></array>
+      </dict>
+    </dict>
+  </array>
   <!-- 界面从本机 127.0.0.1 上的文件服务取资料库文件、视频（见 Mac/MacLocalFiles.cs）；只放行本机 / 局域网地址，不放行外网明文 http -->
   <key>NSAppTransportSecurity</key>
   <dict>

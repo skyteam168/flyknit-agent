@@ -183,6 +183,8 @@ class TicketIn(BaseModel):
     label: str = Field(default="", max_length=200)
     #: exe：安装程序（IT 双击一次，员工端和运维代理一起装好）；zip：解压即用（只有员工端）
     format: Literal["zip", "exe"] = "zip"
+    #: windows：上面两种格式；macos-*：Mac 开通包（程序 + 「双击开通」文件的 zip），format 不看
+    platform: Literal["windows", "macos-arm64", "macos-x64"] = "windows"
 
 
 class TicketOut(BaseModel):

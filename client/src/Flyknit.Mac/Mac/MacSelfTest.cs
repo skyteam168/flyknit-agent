@@ -314,6 +314,7 @@ internal static class MacSelfTest
         // 调的时候先关掉设置里的右键菜单，免得自检真的开一个「总结」对话
         await OnMain(() => CheckServices(main, Check));
         await CheckShareLinkAsync(Check);
+        await CheckProvisionFileAsync(Check);
         await CheckUpdaterAsync(Check);
 
         // Cmd+Q：应该先问；回答「不退出」后程序还在、窗口还在
@@ -698,6 +699,74 @@ internal static class MacSelfTest
         else
         {
             Log.Warn("自检：分享链接 让系统打开 flyknit:// 链接，10 秒没收到（CI 上系统可能交给了别的副本），要在真 Mac 上点一次");
+        }
+    }
+
+    // 双击开通文件：Info.plist 认领了 .flyknit；像系统那样把 file:// 交给 delegate 的 application:openURLs:，
+    // 开通文件路由到「已经登录」的处理（不重新开通、不改数据目录里的开通信息），别的文件不管；
+    // 再让系统真的打开一次（CI 上系统不一定交给这一份，收不到只记警告）。系统的指纹 / 密码框 CI 上没人点，只查能不能用
+    private static async Task CheckProvisionFileAsync(Action<bool, string> check)
+    {
+        var types = await MacMain.Run(() =>
+        {
+            var bundle = ObjC.Send(ObjC.Class("NSBundle"), ObjC.Sel("mainBundle"));
+            var info = ObjC.Send(bundle, ObjC.Sel("infoDictionary"));
+            var docs = ObjC.Send(info, ObjC.Sel("objectForKey:"), ObjC.Str("CFBundleDocumentTypes"));
+            return ObjC.ToManaged(ObjC.Send(docs, ObjC.Sel("description"))) ?? "";
+        });
+        check(types.Contains("flyknit", StringComparison.Ordinal), "Info.plist 里没认领 .flyknit 开通文件");
+        var canConfirm = await MacMain.Run(() => (MacLocalAuth.Available(out var why), why));
+        Log.Info($"自检：开通文件 系统确认本人（指纹 / 开机密码）可用={canConfirm.Item1}{(canConfirm.why is null ? "" : "（" + canConfirm.why + "）")}");
+
+        var dir = Directory.CreateTempSubdirectory("flyknit-provision-selftest").FullName;
+        var kept = Path.Combine(AppPaths.Root, Flyknit.Core.Setup.Provisioning.FileName);
+        var keptBefore = File.Exists(kept) ? File.ReadAllText(kept) : null;
+        try
+        {
+            var file = Path.Combine(dir, "双击开通.flyknit");
+            File.WriteAllText(file, """{"server_url": "http://127.0.0.1:9", "ticket": "selftest", "label": "自检"}""");
+            var other = Path.Combine(dir, "readme.txt");
+            File.WriteAllText(other, "x");
+            await MacMain.Run(() =>
+            {
+                var del = ObjC.Send(ObjC.App, ObjC.Sel("delegate"));
+                foreach (var path in new[] { other, file })
+                {
+                    var url = ObjC.Send(ObjC.Class("NSURL"), ObjC.Sel("fileURLWithPath:"), ObjC.Str(path));
+                    var urls = ObjC.Send(ObjC.Class("NSArray"), ObjC.Sel("arrayWithObject:"), url);
+                    ObjC.Send(del, ObjC.Sel("application:openURLs:"), ObjC.App, urls);
+                }
+                return true;
+            });
+            check(MacUrlHandler.LastProvisionFile == file, $"开通文件：交给程序的 .flyknit 没收到（{MacUrlHandler.LastProvisionFile}）");
+            var keptAfter = File.Exists(kept) ? File.ReadAllText(kept) : null;
+            check(keptAfter == keptBefore, "开通文件：已经登录时双击开通文件，不该改数据目录里的开通信息");
+
+            var viaSystem = Path.Combine(dir, "系统打开.flyknit");
+            File.WriteAllText(viaSystem, """{"server_url": "http://127.0.0.1:9", "ticket": "selftest2"}""");
+            using (System.Diagnostics.Process.Start("/usr/bin/open", new[] { viaSystem }))
+            {
+            }
+            for (var i = 0; i < 40 && MacUrlHandler.LastProvisionFile != viaSystem; i++)
+            {
+                await Task.Delay(250);
+            }
+            if (MacUrlHandler.LastProvisionFile == viaSystem)
+            {
+                Log.Info("自检：开通文件 系统转来的开通文件收到了");
+            }
+            else
+            {
+                Log.Warn("自检：开通文件 让系统打开 .flyknit，10 秒没收到（CI 上系统可能交给了别的副本），要在真 Mac 上双击一次");
+            }
+        }
+        catch (Exception ex)
+        {
+            check(false, "开通文件出错：" + ex.Message);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch (Exception) { }
         }
     }
 
