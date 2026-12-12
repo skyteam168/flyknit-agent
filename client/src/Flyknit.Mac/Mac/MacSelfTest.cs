@@ -278,6 +278,7 @@ internal static class MacSelfTest
         // 访达右键「服务」：Info.plist 里登记了四项、方法名对得上；像访达那样把文件放在一块剪贴板上调登记的方法，收得到。
         // 调的时候先关掉设置里的右键菜单，免得自检真的开一个「总结」对话
         await OnMain(() => CheckServices(main, Check));
+        await CheckShareLinkAsync(Check);
 
         // Cmd+Q：应该先问；回答「不退出」后程序还在、窗口还在
         var original = main.ConfirmClose;
@@ -299,7 +300,7 @@ internal static class MacSelfTest
 
         if (failures.Count == 0)
         {
-            Log.Info("Mac 自检通过：菜单栏图标、关窗留后台、从菜单栏打开、全局快捷键、编辑菜单、悬浮球、任务面板、划词翻译、本机文件服务、拖入文件、内置终端、PATH、文件放进剪贴板、排版成图、分享长图、麦克风、开会提醒、录电脑声音、访达服务、AI 浏览器、演示录制（网页）、电脑操作提示条、AI 鼠标、Cmd+Q 先问");
+            Log.Info("Mac 自检通过：菜单栏图标、关窗留后台、从菜单栏打开、全局快捷键、编辑菜单、悬浮球、任务面板、划词翻译、本机文件服务、拖入文件、内置终端、PATH、文件放进剪贴板、排版成图、分享长图、麦克风、开会提醒、录电脑声音、访达服务、分享链接、AI 浏览器、演示录制（网页）、电脑操作提示条、AI 鼠标、Cmd+Q 先问");
         }
         else
         {
@@ -619,6 +620,48 @@ internal static class MacSelfTest
             main.Settings.ExplorerMenu = original;
             Flyknit.Client.Mac.Native.ObjC.Send(board, Flyknit.Client.Mac.Native.ObjC.Sel("releaseGlobally"));
             File.Delete(file);
+        }
+    }
+
+    // flyknit:// 分享链接：Info.plist 登记了协议；直接交一个链接能认出编号、不认识的不处理；
+    // 再像浏览器那样让系统去打开一次（CI 上系统不一定把链接交给这一份程序，收不到只记警告）
+    private static async Task CheckShareLinkAsync(Action<bool, string> check)
+    {
+        var schemes = await MacMain.Run(() =>
+        {
+            var bundle = Flyknit.Client.Mac.Native.ObjC.Send(Flyknit.Client.Mac.Native.ObjC.Class("NSBundle"), Flyknit.Client.Mac.Native.ObjC.Sel("mainBundle"));
+            var info = Flyknit.Client.Mac.Native.ObjC.Send(bundle, Flyknit.Client.Mac.Native.ObjC.Sel("infoDictionary"));
+            var types = Flyknit.Client.Mac.Native.ObjC.Send(info, Flyknit.Client.Mac.Native.ObjC.Sel("objectForKey:"), Flyknit.Client.Mac.Native.ObjC.Str("CFBundleURLTypes"));
+            return Flyknit.Client.Mac.Native.ObjC.ToManaged(Flyknit.Client.Mac.Native.ObjC.Send(types, Flyknit.Client.Mac.Native.ObjC.Sel("description"))) ?? "";
+        });
+        check(schemes.Contains("flyknit", StringComparison.Ordinal), "Info.plist 里没登记 flyknit:// 协议");
+
+        await MacMain.Run(() => { MacUrlHandler.Deliver("flyknit://open/whatever"); return true; });
+        check(MacUrlHandler.LastShare is null, "分享链接：不认识的 flyknit:// 链接也处理了");
+        var direct = "selftestdirect" + Guid.NewGuid().ToString("N")[..8];
+        await MacMain.Run(() => { MacUrlHandler.Deliver("flyknit://share/" + direct); return true; });
+        check(MacUrlHandler.LastShare == direct, $"分享链接：直接交进来的链接没认出编号（{MacUrlHandler.LastShare}）");
+
+        var viaSystem = "selftestopen" + Guid.NewGuid().ToString("N")[..8];
+        try
+        {
+            using var open = System.Diagnostics.Process.Start("/usr/bin/open", "flyknit://share/" + viaSystem);
+            for (var i = 0; i < 40 && MacUrlHandler.LastShare != viaSystem; i++)
+            {
+                await Task.Delay(250);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("自检：分享链接 让系统打开链接失败：" + ex.Message);
+        }
+        if (MacUrlHandler.LastShare == viaSystem)
+        {
+            Log.Info("自检：分享链接 系统转来的链接收到了");
+        }
+        else
+        {
+            Log.Warn("自检：分享链接 让系统打开 flyknit:// 链接，10 秒没收到（CI 上系统可能交给了别的副本），要在真 Mac 上点一次");
         }
     }
 

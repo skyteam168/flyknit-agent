@@ -112,6 +112,11 @@ Mac 端在 `claude/macos-client` 分支上单独开发。Windows 端（`main`）
   - 程序没开着时点菜单，系统会先把程序打开，界面加载好再处理（最多等 20 秒）。
   - 验证：CI 自检确认打包好的 .app 里登记了四项、方法名对得上，并像访达那样把文件放在一块剪贴板上调登记的方法，收得到「总结」请求。访达里菜单能不能出现、点了能不能开对话，要在员工的 Mac 上试（新装的程序可能要注销一次系统才刷新服务菜单）。
 
+**分享链接**（`flyknit://share/编号`，对应 Windows 的 `ShareLinkRegistration`）：`Mac/MacUrlHandler.cs` + Info.plist 的 `CFBundleURLTypes`。同事在浏览器里点「在 FlyknitBuddy 中打开」，系统拉起（或切到）程序，界面好了以后打开这份分享（刚被拉起时最多等 20 秒）。
+  - Mac 不传启动参数，而是发「打开网址」的 Apple Event：`NSAppleEventManager` 直接登记，同时给 NSApp 的 delegate 加 `application:openURLs:`，两条路都接，同一个链接 2 秒内只处理一次。被链接拉起时事件在程序开始跑之后才到，所以窗口建好时就登记。
+  - 和 Windows 一样只认 `flyknit://share/编号`（Core `ShareFeature.FromArgs`），别的 flyknit:// 链接不处理。
+  - 验证：CI 自检确认 Info.plist 登记了协议、直接交进来的链接能认出编号、不认识的不处理，再用 `open` 让系统打开一次（CI 上系统不一定交给这一份程序，收不到只记警告）。在浏览器里点链接要在员工的 Mac 上试。
+
 **AI 浏览器**（`browser_*` 工具）：`Mac/MacBrowserWindow.cs`，一个看得见的窗口，里面是系统自带的 WKWebView。和 Windows 一样要 IT 在安全中心打开「浏览器操作」（默认关），只在办事对话里有。
   - 页面里跑的脚本（读页面、点击、填写、AI 鼠标、遮罩、密码代填的网站 / 密码框核对）和 Windows 共用 Core 的 `BrowserScripts`；工具的风险判定和确认在 Core 的 `BrowserTools`，Mac 这边不碰。
   - 工具栏：后退 / 前进 / 刷新 / 地址栏（只开 http / https）/「接管」「交还给 AI」；AI 操作时网页上有遮罩，员工点「接管」后 AI 下一步等员工交还（共用 `BrowserControl`）。

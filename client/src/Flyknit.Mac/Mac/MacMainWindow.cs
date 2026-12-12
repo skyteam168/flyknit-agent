@@ -225,6 +225,8 @@ public sealed class MacMainWindow : IWindowActions
     {
         _keeper.Attach("FlyknitBuddy");
         MacDrops.Install(_keeper.Window);
+        // 分享链接：被链接拉起时事件在 run 之后才到，这里（run 之前）就要登记
+        MacUrlHandler.Install(id => DeliverShare(id, 40));
         MacServices.Install(OnShellRequest);
         // 红色关闭按钮：OnClosing 返回 true = 不关
         _closeHooked = _keeper.HookClose(() => !OnClosing());
@@ -663,6 +665,21 @@ public sealed class MacMainWindow : IWindowActions
         {
             Bridge.Post(new { type = "shell.request", action = action.ToString().ToLowerInvariant(), attachments });
         }
+    }
+
+    /// <summary>点了 flyknit://share/编号：等界面好了（刚被链接拉起时最多等 20 秒），打开窗口交给界面去看这份分享。</summary>
+    private void DeliverShare(string id, int triesLeft)
+    {
+        if (!Bridge.UiReady)
+        {
+            if (triesLeft > 0)
+            {
+                After(500, () => DeliverShare(id, triesLeft - 1));
+            }
+            return;
+        }
+        ShowNow();
+        Bridge.Post(new { type = "share.open", id });
     }
 
     /// <summary>文件拖到悬浮球上：打开主窗口，加进输入框的附件（和 Windows 一样只收文件，不收文件夹）。</summary>

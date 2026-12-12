@@ -34,6 +34,14 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>CFBundleVersion</key><string>${version}</string>
   <key>LSMinimumSystemVersion</key><string>12.0</string>
   <key>NSHighResolutionCapable</key><true/>
+  <!-- flyknit://share/编号：同事发来的分享链接点了拉起本程序（见 Mac/MacUrlHandler.cs，对应 Windows 的 ShareLinkRegistration） -->
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key><string>com.flyknit.buddy.share</string>
+      <key>CFBundleURLSchemes</key><array><string>flyknit</string></array>
+    </dict>
+  </array>
   <!-- 界面从本机 127.0.0.1 上的文件服务取资料库文件、视频（见 Mac/MacLocalFiles.cs）；只放行本机 / 局域网地址，不放行外网明文 http -->
   <key>NSAppTransportSecurity</key>
   <dict>
