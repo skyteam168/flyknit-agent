@@ -22,6 +22,8 @@ public sealed unsafe class AecMicAudioSource : IAudioSource
 {
     private const int SampleRate = MeetingAudio.SampleRate;
     private const int MaxFrames = 8192;
+    /// <summary>建、开、关最多等这么久：有的机器（虚拟机、某些声卡）上系统接口会一直不返回，卡住就当用不了。</summary>
+    private static readonly TimeSpan StepLimit = TimeSpan.FromSeconds(5);
     private static int _probe; // 0 = 没试过，1 = 能用，-1 = 不能用
 
     private readonly object _gate = new();
@@ -51,24 +53,35 @@ public sealed unsafe class AecMicAudioSource : IAudioSource
         return Volatile.Read(ref _probe) == 1 ? new AecMicAudioSource() : null;
     }
 
-    /// <summary>建一个、配好、初始化，再拆掉：看这台 Mac 的语音处理单元能不能用（不开始录音）。</summary>
+    /// <summary>
+    /// 建一个、开起来、马上关掉：看这台 Mac 的语音处理单元能不能用。在后台线程上做、限时，
+    /// 系统接口卡住（不返回）也不会拖住语音对话，直接当用不了。
+    /// </summary>
     private static bool Probe()
     {
-        var source = new AecMicAudioSource();
-        try
+        var ok = false;
+        var t = new Thread(() =>
         {
-            source.Open(start: false);
-            return true;
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or DllNotFoundException or EntryPointNotFoundException)
+            var source = new AecMicAudioSource();
+            try
+            {
+                source.Open(start: true);
+                source.Close();
+                ok = true;
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("Mac 回声消除初始化失败：" + ex.Message);
+                source.Close();
+            }
+        }) { IsBackground = true, Name = "AEC probe" };
+        t.Start();
+        if (!t.Join(StepLimit + StepLimit))
         {
-            Log.Warn("Mac 回声消除初始化失败：" + ex.Message);
+            Log.Warn("Mac 回声消除：系统的语音处理单元没有响应，用普通麦克风");
             return false;
         }
-        finally
-        {
-            source.Close();
-        }
+        return ok;
     }
 
     public void Start()
@@ -79,16 +92,27 @@ public sealed unsafe class AecMicAudioSource : IAudioSource
             {
                 return;
             }
-            try
+            Exception? error = null;
+            var t = new Thread(() =>
             {
-                Open(start: true);
+                try { Open(start: true); }
+                catch (Exception ex) { error = ex; }
+            }) { IsBackground = true, Name = "AEC start" };
+            t.Start();
+            if (!t.Join(StepLimit))
+            {
+                error = new InvalidOperationException("Mac 回声消除：麦克风开不起来（系统没有响应），请再试一次");
+                // 卡住的那次不碰了（可能还在系统里），以后都用普通麦克风
+                Volatile.Write(ref _probe, -1);
+                _running = false;
+                throw new AudioDeviceException(error.Message);
             }
-            catch (Exception ex)
+            if (error is not null)
             {
                 Close();
                 // 录到一半建不起来（设备换了之类）：下次换普通麦克风
                 Volatile.Write(ref _probe, -1);
-                throw new AudioDeviceException(ex.Message);
+                throw new AudioDeviceException(error.Message);
             }
         }
     }

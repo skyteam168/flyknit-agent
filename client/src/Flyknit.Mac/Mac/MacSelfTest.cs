@@ -651,7 +651,19 @@ internal static class MacSelfTest
     // 语音对话的回声消除麦克风：建起来、录一会儿、停下不能出错；用不了时只记一条（宿主会退回普通麦克风）
     private static async Task CheckEchoCancellationAsync(Action<bool, string> check)
     {
-        var source = Flyknit.Client.Services.Audio.AecMicAudioSource.TryCreate();
+        var started = System.Diagnostics.Stopwatch.StartNew();
+        Flyknit.Client.Services.Audio.AecMicAudioSource? source;
+        try
+        {
+            // 试探自己限时 10 秒；这里再兜一层，不能把整个自检拖住
+            source = await Task.Run(Flyknit.Client.Services.Audio.AecMicAudioSource.TryCreate).WaitAsync(TimeSpan.FromSeconds(15));
+        }
+        catch (TimeoutException)
+        {
+            check(false, "回声消除麦克风：试探 15 秒没返回（应该 10 秒内放弃）");
+            return;
+        }
+        Log.Info($"自检：回声消除麦克风 试探用了 {started.ElapsedMilliseconds} ms");
         if (source is null)
         {
             Log.Info("自检：回声消除麦克风 这台机器用不了，语音对话会用普通麦克风");
