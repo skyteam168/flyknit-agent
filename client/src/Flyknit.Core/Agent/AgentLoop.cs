@@ -987,6 +987,7 @@ public sealed class AgentLoop
             }
 
             var decisionText = "auto";
+            ReviewResult? review = null;
             if (decision.Level == RiskLevel.Confirm)
             {
                 // 1. 检查持久化规则
@@ -1002,7 +1003,7 @@ public sealed class AgentLoop
                 }
                 // 3. AI 审核员（员工打开了「自动审核」、IT 也允许）：能交给它的确认先请它判断，
                 //    放行的直接执行，明显越界的不执行，拿不准的照旧问员工。高危、每次都要问的、密码相关的不交给它（ActionReview.Eligible）
-                else if (await ReviewAsync(call, summary, decision, rationale, context, token) is { Verdict: not ReviewVerdict.Ask } review)
+                else if ((review = await ReviewAsync(call, summary, decision, rationale, context, token)) is { Verdict: not ReviewVerdict.Ask })
                 {
                     if (review.Verdict == ReviewVerdict.Deny)
                     {
@@ -1022,6 +1023,11 @@ public sealed class AgentLoop
                 }
                 else
                 {
+                    // 审核员看过但拿不准 / 没响应：照旧问员工，卡片上写明为什么没放行（员工和 IT 才知道自动审核在干活、卡在哪）
+                    if (review is { Reason.Length: > 0 })
+                    {
+                        decision = decision with { Reason = $"{decision.Reason}；{ActionReview.UnsurePrefix}{review.Reason}" };
+                    }
                     // 同一步的几个确认已经在一张合并卡上回答过（docs/approval-p0.md 第 7 节）：
                     // 判定和当时一样才用那个回答；变严了（比如上一个调用的结果触发了污染模式）就单独再问
                     var choice = preAnswers.Remove(call.Id, out var pre) && SameDecision(pre.Decision, decision)
@@ -1272,7 +1278,7 @@ public sealed class AgentLoop
             }
             catch (Exception)
             {
-                return null;
+                return new ReviewResult(ReviewVerdict.Ask, "审核员没有响应");
             }
             reviewBudget.Record(result.Verdict);
             return result;

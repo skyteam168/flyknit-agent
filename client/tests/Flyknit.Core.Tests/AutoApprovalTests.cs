@@ -38,11 +38,13 @@ public class AutoApprovalTests
     {
         private readonly ConfirmChoice _choice;
         public int Calls { get; private set; }
+        public ConfirmRequest? Last { get; private set; }
         public CountingConfirm(ConfirmChoice choice) => _choice = choice;
 
         public Task<ConfirmChoice> ConfirmAsync(ConfirmRequest request, CancellationToken ct)
         {
             Calls++;
+            Last = request;
             return Task.FromResult(_choice);
         }
     }
@@ -159,6 +161,28 @@ public class AutoApprovalTests
         var (tool, confirm, _) = await RunProbe(PolicyDecision.Confirm("可能会提交或修改数据"), new FixedReviewer(ReviewVerdict.Ask));
         Assert.Equal(1, confirm.Calls);
         Assert.Equal(1, tool.Executed);
+    }
+
+    [Fact]
+    public async Task UnsureReviewerExplainsItselfOnTheCard()
+    {
+        // 员工打开了自动审核却还在弹窗：卡片上要看得出审核员看过、为什么没放行
+        var (_, confirm, _) = await RunProbe(PolicyDecision.Confirm("可能会提交或修改数据"), new FixedReviewer(ReviewVerdict.Ask));
+        Assert.Equal("可能会提交或修改数据；" + ActionReview.UnsurePrefix + "测试", confirm.Last!.Decision.Reason);
+    }
+
+    private sealed class BrokenReviewer : IActionReviewer
+    {
+        public Task<ReviewResult> ReviewAsync(ReviewRequest request, CancellationToken ct) => throw new HttpRequestException("网关 502");
+    }
+
+    [Fact]
+    public async Task ReviewerErrorStillAsksAndSaysSo()
+    {
+        var (tool, confirm, _) = await RunProbe(PolicyDecision.Confirm("可能会提交或修改数据"), new BrokenReviewer());
+        Assert.Equal(1, confirm.Calls);
+        Assert.Equal(1, tool.Executed);
+        Assert.Contains(ActionReview.UnsurePrefix + "审核员没有响应", confirm.Last!.Decision.Reason);
     }
 
     [Fact]

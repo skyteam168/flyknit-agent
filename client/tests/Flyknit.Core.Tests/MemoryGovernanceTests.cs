@@ -260,24 +260,24 @@ public class MemoryGovernanceTests : IDisposable
         var episodes = new EpisodeStore(_dir);
         using var autoDream = new AutoDream(store, episodes);
 
-        // 在另一个任务中获取写锁
-        var lockAcquired = false;
-        var secondLockResult = false;
+        // 在另一个任务中获取写锁，一直拿着，直到这边试完才放（以前靠 Sleep(200)，CI 机器忙时锁可能先放掉了）
+        using var acquired = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
 
         var task = Task.Run(() =>
         {
             using var writeLock = autoDream.AcquireWriteLock();
-            lockAcquired = true;
-            Thread.Sleep(200); // 持有锁一段时间
+            acquired.Set();
+            release.Wait(TimeSpan.FromSeconds(10));
         });
 
-        // 等待第一个锁被获取
-        while (!lockAcquired) Thread.Sleep(10);
+        Assert.True(acquired.Wait(TimeSpan.FromSeconds(10)));
 
         // 尝试获取第二个锁应该超时
-        secondLockResult = autoDream.TryAcquireWriteLock(50, out var releaser);
+        var secondLockResult = autoDream.TryAcquireWriteLock(50, out var releaser);
         releaser?.Dispose();
 
+        release.Set();
         task.Wait();
 
         Assert.False(secondLockResult);
