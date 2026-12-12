@@ -1831,6 +1831,8 @@ const zh = {
     },
     // 要确认时给员工看的原因，做法同 blockReasons；几条原因用「；」连在一起时分开翻、用 policyReasonSeparator 连回去
     confirmReasons: {
+      cmdUnclearPaths: "命令里有看不出位置或受保护的路径：{paths}（{reason}）",
+      reviewerUnsure: "AI 审核员拿不准：{why}",
       segChanges: "{exe} {arg} 会改动或丢失已有内容",
       segUpdatesFiles: "{exe} {arg} 会生成或更新文件",
       segQueryArg: "{exe} {arg} 只是查询",
@@ -1840,6 +1842,7 @@ const zh = {
       segScript: "{exe} 执行的是脚本内容，无法事先判断会做什么",
       segUnknown: "认不出 {exe} 会做什么",
       segEnv: "只是设置这次命令用的环境变量",
+      segVar: "只是给变量赋值",
       outsidePaths: "{why}，涉及工作区外的路径：{paths}",
       mcpTaskOnce: "{why}（IT 允许本任务内同意一次）",
       mcpEffect: "{server} 的操作会在对方系统里生效",
@@ -5272,6 +5275,8 @@ const vi: Messages = {
     },
     // 要确认时给员工看的原因，做法同 blockReasons；几条原因用「；」连在一起时分开翻、用 policyReasonSeparator 连回去
     confirmReasons: {
+      cmdUnclearPaths: "Lệnh có đường dẫn không xác định được vị trí hoặc nằm trong thư mục được bảo vệ: {paths} ({reason})",
+      reviewerUnsure: "Người kiểm duyệt AI chưa chắc chắn: {why}",
       segChanges: "{exe} {arg} sẽ thay đổi hoặc làm mất nội dung hiện có",
       segUpdatesFiles: "{exe} {arg} sẽ tạo hoặc cập nhật tệp",
       segQueryArg: "{exe} {arg} chỉ là tra cứu",
@@ -5281,6 +5286,7 @@ const vi: Messages = {
       segScript: "{exe} chạy nội dung script, không biết trước sẽ làm gì",
       segUnknown: "Không nhận ra {exe} sẽ làm gì",
       segEnv: "Chỉ đặt biến môi trường cho lệnh này",
+      segVar: "Chỉ gán giá trị cho biến",
       outsidePaths: "{why}, liên quan đường dẫn ngoài thư mục làm việc: {paths}",
       mcpTaskOnce: "{why} (IT cho phép đồng ý một lần cho cả việc này)",
       mcpEffect: "Thao tác của {server} sẽ có hiệu lực trên hệ thống bên đó",
@@ -8718,6 +8724,8 @@ const en: Messages = {
     },
     // 要确认时给员工看的原因，做法同 blockReasons；几条原因用「；」连在一起时分开翻、用 policyReasonSeparator 连回去
     confirmReasons: {
+      cmdUnclearPaths: "The command uses paths whose location can't be worked out, or that are protected: {paths} ({reason})",
+      reviewerUnsure: "The AI reviewer wasn't sure: {why}",
       segChanges: "{exe} {arg} changes or loses existing content",
       segUpdatesFiles: "{exe} {arg} creates or updates files",
       segQueryArg: "{exe} {arg} only looks things up",
@@ -8727,6 +8735,7 @@ const en: Messages = {
       segScript: "{exe} runs script content, so what it does can't be known in advance",
       segUnknown: "Can't tell what {exe} does",
       segEnv: "Only sets environment variables for this command",
+      segVar: "Only assigns a variable",
       outsidePaths: "{why}, touching paths outside the workspace: {paths}",
       mcpTaskOnce: "{why} (IT allows approving once for this task)",
       mcpEffect: "{server} actions take effect in that system",
