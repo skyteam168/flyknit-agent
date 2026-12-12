@@ -108,7 +108,7 @@ async function checkUpdate() {
     if (r.outcome === 'failed') {
       toast(r.message === 'timeout' ? t('settings.updateResult.timeout') : t('settings.updateResult.failed', { msg: r.message }))
     } else {
-      toast(t(`settings.updateResult.${r.outcome}`, { v: r.outcome === 'upToDate' ? r.current : r.version }))
+      toast(t(`settings.updateResult.${r.outcome}`, { v: r.outcome === 'upToDate' || r.outcome === 'manual' ? r.current : r.version }))
     }
   } catch (e) {
     toast(t('settings.updateResult.failed', { msg: errorText(e) }))
@@ -683,7 +683,7 @@ const SOUND_CUES = ['done', 'attention', 'failed'] as const
             <div v-if="state.app?.installKind" class="row">
               <span class="label">
                 <strong>{{ t('settings.installKind') }}</strong>
-                <small v-if="state.app.installKind !== 'managed'">{{ t(state.app.installKind === 'portable' ? 'settings.portableHint' : 'settings.setupHint') }}</small>
+                <small v-if="state.app.installKind !== 'managed'">{{ t(state.app.installKind === 'portable' ? 'settings.portableHint' : state.app.installKind === 'mac' ? 'settings.macHint' : 'settings.setupHint') }}</small>
               </span>
               <span class="value">
                 {{ t(`settings.installKinds.${state.app.installKind}`) }}

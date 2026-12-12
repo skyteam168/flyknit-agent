@@ -682,6 +682,7 @@ public sealed class WebBridge : IHostEvents, IConfirmationHandler, IBatchConfirm
                         UpdateCheckOutcome.Downloading => "downloading",
                         UpdateCheckOutcome.Ready => "ready",
                         UpdateCheckOutcome.NeedsIt => "needsIt",
+                        UpdateCheckOutcome.Manual => "manual",
                         _ => "failed",
                     },
                     version = result.Version,

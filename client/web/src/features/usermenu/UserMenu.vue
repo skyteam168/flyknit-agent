@@ -70,7 +70,7 @@ async function checkUpdate() {
     if (r.outcome === 'failed') {
       toast(r.message === 'timeout' ? t('settings.updateResult.timeout') : t('settings.updateResult.failed', { msg: r.message }))
     } else {
-      toast(t(`settings.updateResult.${r.outcome}`, { v: r.outcome === 'upToDate' ? r.current : r.version }))
+      toast(t(`settings.updateResult.${r.outcome}`, { v: r.outcome === 'upToDate' || r.outcome === 'manual' ? r.current : r.version }))
     }
   } catch (e) {
     toast(t('settings.updateResult.failed', { msg: errorText(e) }))

@@ -156,6 +156,7 @@ const INSTALL_KIND: Record<string, string> = {
   managed: '安装程序（代理负责升级）',
   setup: '安装程序（没有代理，不会自动升级）',
   portable: '免安装版（不会自动升级）',
+  mac: 'Mac 版（暂不自动升级，新版本要 IT 装）',
   '': '—（员工端版本较旧，没有上报）',
 }
 

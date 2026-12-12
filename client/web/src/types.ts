@@ -670,8 +670,8 @@ export interface AppInfo {
   theme: Theme
   userName: string
   machineName: string
-  /** 怎么装的：managed（安装程序 + 运维代理）/ setup（安装程序，没代理）/ portable（免安装版） */
-  installKind?: 'managed' | 'setup' | 'portable'
+  /** 怎么装的：managed（安装程序 + 运维代理）/ setup（安装程序，没代理）/ portable（免安装版）/ mac（Mac 版，暂不自动升级） */
+  installKind?: 'managed' | 'setup' | 'portable' | 'mac'
   /** 连接的服务器地址 */
   serverUrl?: string
   department?: string
@@ -1262,7 +1262,7 @@ export interface PersonaUpdate {
 
 /** 「检查更新」的结果 */
 export interface UpdateCheckResult {
-  outcome: 'upToDate' | 'downloading' | 'ready' | 'needsIt' | 'failed'
+  outcome: 'upToDate' | 'downloading' | 'ready' | 'needsIt' | 'failed' | 'manual'
   version: string
   current: string
   message: string

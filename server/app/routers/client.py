@@ -43,7 +43,7 @@ from . import tool_rules
 log = logging.getLogger("flyknit.audit")
 
 #: 员工端上报的安装方式（见 models.Device.install_kind）
-INSTALL_KINDS = ("managed", "setup", "portable")
+INSTALL_KINDS = ("managed", "setup", "portable", "mac")
 router = APIRouter(prefix="/api/v1", tags=["client"])
 
 

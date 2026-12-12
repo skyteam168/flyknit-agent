@@ -381,10 +381,15 @@ public sealed partial class AgentHost : IDisposable
     public bool Connected { get; private set; }
     public string ServerMessage { get; private set; } = "";
     /// <summary>员工端是怎么装的（managed / setup / portable），「关于」页和心跳上报用。</summary>
+#if MACOS
+    /// <summary>Mac 版：不自动升级（见 UpdateService.Start），后台和设置里单独显示。</summary>
+    public const string CurrentInstallKind = "mac";
+#else
     public static string CurrentInstallKind => Flyknit.Core.Setup.InstallKind.Detect(
         UpdateService.InstallDirectory,
         Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
         UpdateService.Managed);
+#endif
 
     public string ModelName { get; private set; } = "";
 

@@ -34,6 +34,8 @@ public enum UpdateCheckOutcome
     NeedsIt,
     /// <summary>连不上服务器之类。Message 里是原因。</summary>
     Failed,
+    /// <summary>这个版本不自动升级（Mac 版：服务端发的是 Windows 包），新版本找 IT 装。</summary>
+    Manual,
 }
 
 public sealed record UpdateCheckResult(UpdateCheckOutcome Outcome, string Version, string Message);
@@ -99,7 +101,23 @@ public sealed class UpdateService : IDisposable
 
     public void Start()
     {
+#if MACOS
+        // 服务端的「最新版」是 Windows 包（不分系统），Mac 版去下只会白下一遍、再挂一个点了没用的「重启升级」。
+        // Mac 有自己的升级渠道之前，不查也不下；以前白下的 Windows 包顺手删掉
+        try
+        {
+            if (Directory.Exists(StagingRoot))
+            {
+                Directory.Delete(StagingRoot, recursive: true);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("删除以前下载的更新包失败", ex);
+        }
+#else
         _loop ??= Task.Run(() => LoopAsync(_cts.Token));
+#endif
     }
 
     private async Task LoopAsync(CancellationToken ct)
@@ -244,6 +262,10 @@ public sealed class UpdateService : IDisposable
     /// </summary>
     public async Task<UpdateCheckResult> CheckNowAsync(CancellationToken ct)
     {
+#if MACOS
+        await Task.CompletedTask;
+        return new UpdateCheckResult(UpdateCheckOutcome.Manual, _currentVersion, "");
+#else
         if (Managed)
         {
             // 代理管升级：已经下好就说就绪；没有就问服务端，有新版本告诉员工代理会在后台装
@@ -310,6 +332,7 @@ public sealed class UpdateService : IDisposable
                 _gate.Release();
             }
         }
+#endif
     }
 
     /// <summary>已经在下载、已就绪、装不上：不用再问服务器，直接告诉用户现在的情况。</summary>
