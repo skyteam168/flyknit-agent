@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import CodeModeButton from '../features/code/CodeModeButton.vue'
 import { ideActive } from '../features/code/store'
 import KnitMark from './KnitMark.vue'
@@ -32,6 +32,11 @@ async function startEdit() {
   await nextTick()
   input.value?.select()
 }
+
+// 快捷键 F2（conversation.rename）：在标题栏上改名
+const onRenameCurrent = () => void startEdit()
+onMounted(() => window.addEventListener('flyknit:rename-current', onRenameCurrent))
+onBeforeUnmount(() => window.removeEventListener('flyknit:rename-current', onRenameCurrent))
 
 async function commit() {
   if (!editing.value || !current.value) return

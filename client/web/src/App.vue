@@ -6,6 +6,8 @@ import Sidebar from './components/Sidebar.vue'
 import TopBar from './components/TopBar.vue'
 import Home from './components/Home.vue'
 import SearchPalette from './features/search/SearchPalette.vue'
+import FindBar from './components/FindBar.vue'
+import { closeFind, findUi, openFind } from './findInChat'
 import MeetingPage from './features/meeting/MeetingPage.vue'
 import VoiceOverlay from './features/voice/VoiceOverlay.vue'
 import { voice } from './features/voice/store'
@@ -66,6 +68,7 @@ import {
   backTrace,
   closePreview,
   current,
+  regenerate,
   draftMode,
   currentExpert,
   currentState,
@@ -192,8 +195,23 @@ function wireShortcuts() {
   registerShortcut('conversation.new', () => void newConversation())
   registerShortcut('conversation.prev', () => moveConversation(-1))
   registerShortcut('conversation.next', () => moveConversation(1))
+  // 这四个以前在命令表里有、改键界面也能改，但没接到动作上，按了没反应（Windows、Mac 都是）
+  // 重命名、删除走侧栏 / 标题栏现成的流程：删除照样先弹确认框
+  registerShortcut('conversation.rename', () => {
+    if (state.view === 'chat' && current.value) window.dispatchEvent(new CustomEvent('flyknit:rename-current'))
+  })
+  registerShortcut('conversation.delete', () => {
+    if (state.view === 'chat' && current.value) window.dispatchEvent(new CustomEvent('flyknit:delete-current', { detail: current.value.id }))
+  })
+  registerShortcut('chat.search', () => {
+    if (state.view === 'chat' && current.value) openFind()
+  })
+  registerShortcut('chat.regenerate', () => {
+    if (state.view === 'chat' && current.value) void regenerate()
+  })
   registerShortcut('chat.stop', () => {
-    if (state.imageView) state.imageView = null
+    if (findUi.open) closeFind()
+    else if (state.imageView) state.imageView = null
     else if (convFiles.viewing) closeFilesViewer()
     else if (state.settingsOpen) state.settingsOpen = false
     else if (state.trace) backTrace()
@@ -455,6 +473,7 @@ onBeforeUnmount(() => {
     <SettingsDialog v-if="state.settingsOpen" />
     <!-- 搜索面板（features/search，Ctrl+K） -->
     <SearchPalette v-if="searchUi.open" />
+    <FindBar />
     <QuickOpen v-if="quickOpen.visible" />
     <NoticePopup />
     <!-- 语音对话（features/voice，Ctrl+Alt+V） -->

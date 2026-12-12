@@ -333,6 +333,8 @@ public sealed class MacMainWindow : IWindowActions
     private void RegisterHotKey()
     {
         var resolved = Flyknit.Core.Settings.Shortcuts.Resolve(_settings.Shortcuts);
+        // 界面里的快捷键（⌘[ 切对话、⌘F 查找……）和菜单栏撞上时，菜单先吃掉按键：让给界面
+        MacMenus.ReleaseKeys(resolved.Where(p => Flyknit.Core.Settings.Shortcuts.Find(p.Key) is { Global: false }).Select(p => p.Value));
         HotKeyRegistered = MacAppHooks.SetHotKey(resolved.GetValueOrDefault("window.toggle"), ToggleNow);
         TranslateHotKeyRegistered = MacAppHooks.SetHotKey(MacAppHooks.TranslateId, "selection.translate",
             resolved.GetValueOrDefault("selection.translate"), () => _ = TranslateSelectionAsync());

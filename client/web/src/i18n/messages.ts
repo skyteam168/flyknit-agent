@@ -2888,6 +2888,13 @@ const zh = {
         chart: '把下面的数据做成一张清晰的柱状图图片：',
       },
     },
+    find: {
+      placeholder: '在对话里查找',
+      none: '没找到',
+      prev: '上一个（Shift+Enter）',
+      next: '下一个（Enter）',
+      close: '关闭（Esc）',
+    },
     voice: {
       greet: {
         morning: '早上好！',
@@ -6346,6 +6353,13 @@ const vi: Messages = {
         chart: 'vẽ số liệu dưới đây thành một ảnh biểu đồ cột rõ ràng: ',
       },
     },
+    find: {
+      placeholder: 'Tìm trong hội thoại',
+      none: 'Không tìm thấy',
+      prev: 'Trước (Shift+Enter)',
+      next: 'Tiếp (Enter)',
+      close: 'Đóng (Esc)',
+    },
     voice: {
       greet: {
         morning: 'Chào buổi sáng! ',
@@ -9801,6 +9815,13 @@ const en: Messages = {
         illustration: 'a warm, bright illustration of factory staff working together in a bright workshop, flat style',
         chart: 'turn the data below into a clear bar chart image: ',
       },
+    },
+    find: {
+      placeholder: 'Find in conversation',
+      none: 'No matches',
+      prev: 'Previous (Shift+Enter)',
+      next: 'Next (Enter)',
+      close: 'Close (Esc)',
     },
     voice: {
       greet: {

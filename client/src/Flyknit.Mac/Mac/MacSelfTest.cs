@@ -67,6 +67,15 @@ internal static class MacSelfTest
             Check(main.HotKeyRegistered, "全局快捷键没注册上");
             Check(MacMenus.HasAction("copy:") && MacMenus.HasAction("paste:"), "菜单栏没有「编辑」菜单（⌘C / ⌘V 用不了）");
             Check(MacMenus.HasAction("terminate:"), "菜单栏没有「退出」");
+            // 界面快捷键不能被菜单栏先吃掉（Photino 自带浏览器那套 ⌘[ ⌘] ⌘R ⌘F）；⌘C / ⌘V 还在菜单里
+            foreach (var key in new[] { "Meta+[", "Meta+]", "Meta+F", "Meta+R", "Meta+Backspace", "Meta+N", "Meta+K", "Meta+B", "Meta+L" })
+            {
+                if (MacMenus.WhoHasKey(key) is { } who)
+                {
+                    Check(false, $"菜单栏「{who}」占着界面快捷键 {key}");
+                }
+            }
+            Check(MacMenus.WhoHasKey("Meta+C") is not null && MacMenus.WhoHasKey("Meta+V") is not null, "菜单栏里的 ⌘C / ⌘V 被误删了");
         });
 
         // 悬浮球：建成、显示、在屏幕上；收起主窗口后点它，主窗口回来；拖文件上去不出错；右键菜单有内容
