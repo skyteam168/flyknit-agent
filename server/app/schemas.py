@@ -627,6 +627,8 @@ class ReleaseOut(BaseModel):
     created_at: datetime
     #: 记录还在、服务器上的 zip 却没了（data 目录被清过、换了部署目录之类）：这个版本发不出去，要重新上传
     file_missing: bool = False
+    #: windows / macos-arm64 / macos-x64
+    platform: str = "windows"
 
 
 class ReleasePatch(BaseModel):
@@ -644,6 +646,8 @@ class ClientUpdateOut(BaseModel):
     size: int = 0
     #: 客户端下完自己算一遍，对不上就不装
     sha256: str = ""
+    #: 这个包是哪个系统的。Mac 版只装和自己一样的（老服务端不回这个字段，Mac 版就当没有更新）
+    platform: str = "windows"
 
 
 # ---------- MCP 连接器 ----------

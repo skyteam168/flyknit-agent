@@ -279,6 +279,7 @@ internal static class MacSelfTest
         // 调的时候先关掉设置里的右键菜单，免得自检真的开一个「总结」对话
         await OnMain(() => CheckServices(main, Check));
         await CheckShareLinkAsync(Check);
+        await CheckUpdaterAsync(Check);
 
         // Cmd+Q：应该先问；回答「不退出」后程序还在、窗口还在
         var original = main.ConfirmClose;
@@ -300,7 +301,7 @@ internal static class MacSelfTest
 
         if (failures.Count == 0)
         {
-            Log.Info("Mac 自检通过：菜单栏图标、关窗留后台、从菜单栏打开、全局快捷键、编辑菜单、悬浮球、任务面板、划词翻译、本机文件服务、拖入文件、内置终端、PATH、文件放进剪贴板、排版成图、分享长图、麦克风、开会提醒、录电脑声音、访达服务、分享链接、AI 浏览器、演示录制（网页）、电脑操作提示条、AI 鼠标、Cmd+Q 先问");
+            Log.Info("Mac 自检通过：菜单栏图标、关窗留后台、从菜单栏打开、全局快捷键、编辑菜单、悬浮球、任务面板、划词翻译、本机文件服务、拖入文件、内置终端、PATH、文件放进剪贴板、排版成图、分享长图、麦克风、开会提醒、录电脑声音、访达服务、分享链接、自动更新、AI 浏览器、演示录制（网页）、电脑操作提示条、AI 鼠标、Cmd+Q 先问");
         }
         else
         {
@@ -662,6 +663,50 @@ internal static class MacSelfTest
         else
         {
             Log.Warn("自检：分享链接 让系统打开 flyknit:// 链接，10 秒没收到（CI 上系统可能交给了别的副本），要在真 Mac 上点一次");
+        }
+    }
+
+    // 自动更新：正在跑的这个 .app 能通过「核对包」（下载来的新版本也是同样打的包）；
+    // 替换脚本拿两个假的 .app 真跑一遍：等进程退出 → 换上新的 → 旧的和下载目录都删掉
+    private static async Task CheckUpdaterAsync(Action<bool, string> check)
+    {
+        var app = Flyknit.Client.Services.UpdateService.AppBundle;
+        Log.Info($"自检：自动更新 {Flyknit.Client.Services.UpdateService.Platform}，程序在 {app ?? "（不在 .app 里）"}");
+        if (app is not null)
+        {
+            var version = typeof(Flyknit.Client.Services.UpdateService).Assembly.GetName().Version?.ToString(3) ?? "0.1.0";
+            var bad = Flyknit.Client.Services.UpdateService.Verify(app, version, System.Threading.CancellationToken.None);
+            check(bad is null, "自动更新：打好的 .app 过不了核对：" + bad);
+            check(Flyknit.Client.Services.UpdateService.Verify(app, "9.9.9", System.Threading.CancellationToken.None) is not null, "自动更新：版本号对不上也放过了");
+        }
+
+        var root = Path.Combine(Path.GetTempPath(), $"flyknit-update-test-{Guid.NewGuid():N}");
+        var target = Path.Combine(root, "Applications", "FlyknitBuddy.app");
+        var stage = Path.Combine(root, "stage");
+        var source = Path.Combine(stage, "unpacked", "FlyknitBuddy.app");
+        Directory.CreateDirectory(Path.Combine(target, "Contents"));
+        Directory.CreateDirectory(Path.Combine(source, "Contents"));
+        File.WriteAllText(Path.Combine(target, "Contents", "which"), "old");
+        File.WriteAllText(Path.Combine(source, "Contents", "which"), "new");
+        var log = Path.Combine(root, "update.log");
+        try
+        {
+            using var sleeper = System.Diagnostics.Process.Start("/bin/sleep", "1");
+            check(Flyknit.Client.Services.UpdateService.StartReplace(sleeper!.Id, source, target, relaunch: false, log, stage), "自动更新：替换脚本起不来");
+            var which = Path.Combine(target, "Contents", "which");
+            for (var i = 0; i < 40 && !(File.Exists(which) && File.ReadAllText(which) == "new" && !Directory.Exists(stage)); i++)
+            {
+                await Task.Delay(250);
+            }
+            var got = File.Exists(which) ? File.ReadAllText(which) : "（没有）";
+            Log.Info($"自检：自动更新 替换脚本：{(File.Exists(log) ? File.ReadAllText(log).Trim().Replace('\n', '；') : "没有日志")}");
+            check(got == "new", $"自动更新：替换脚本没换上新版本（现在是 {got}）");
+            check(!Directory.Exists(target + ".flyknit-old"), "自动更新：替换后旧版本没删掉");
+            check(!Directory.Exists(stage), "自动更新：替换后下载目录没删掉");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch (Exception) { }
         }
     }
 

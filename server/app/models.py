@@ -750,6 +750,29 @@ class ClientRelease(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class PlatformRelease(Base):
+    """
+    Windows 以外的员工端版本（目前是 Mac：Apple 芯片 macos-arm64、Intel macos-x64 各传各的）。
+    上传的是打好的 FlyknitBuddy.app 压成的 zip。和 ClientRelease 分表：那张表的版本号全局唯一、
+    运维代理和安装包都只认它；两边用同一个版本号很常见，放一张表会撞。
+    同样分「上传」和「发布」两步。
+    """
+
+    __tablename__ = "client_platform_releases"
+    __table_args__ = (UniqueConstraint("platform", "version", name="uq_platform_release_version"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    platform: Mapped[str] = mapped_column(String(32), index=True)
+    version: Mapped[str] = mapped_column(String(50))
+    notes: Mapped[str] = mapped_column(Text, default="")
+    filename: Mapped[str] = mapped_column(String(255), default="")
+    size: Mapped[int] = mapped_column(Integer, default=0)
+    sha256: Mapped[str] = mapped_column(String(64), index=True)
+    published: Mapped[bool] = mapped_column(Boolean, default=False)
+    uploaded_by: Mapped[str] = mapped_column(String(64), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class EnrollmentTicket(Base):
     """
     安装凭证：IT 在后台下载员工端安装包时生成一张，写进包里的 flyknit.provision.json。

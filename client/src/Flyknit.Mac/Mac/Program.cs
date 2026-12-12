@@ -169,6 +169,13 @@ public static class Program
         main.SystemQuit = () => Shutdown(settings, host, notifications, noticeWatcher, instructions, channels, meetingReminder);
         main.FinalQuit = () =>
         {
+            // 下好了没装的（员工点过「稍后」）：退出时交给替换脚本，下次打开就是新版本。
+            // 要马上重开的（注销登录之类）不装：新进程会从旧的 .app 起来，脚本这时换它会出错
+            if (!relaunch)
+            {
+                try { host.Updater.ApplyOnExit(); }
+                catch (Exception ex) { Log.Warn("退出时启动更新出错", ex); }
+            }
             Shutdown(settings, host, notifications, noticeWatcher, instructions, channels, meetingReminder);
             if (relaunch)
             {

@@ -244,3 +244,98 @@ async def test_the_version_built_into_the_program_must_match(client):
     assert (await upload(client, headers, "0.2.0", body=a_published_folder("0.2.0"))).status_code == 201
     # 1.3 和 1.3.0 是同一个版本；deps.json 在根目录也认
     assert (await upload(client, headers, "1.3", body=a_published_folder("1.3.0", folder=""))).status_code == 201
+
+
+# ---------- Mac 版（按系统分开发） ----------
+
+def a_mac_zip(version: str, marker: str = "mac", top: str = "FlyknitBuddy.app") -> bytes:
+    import plistlib
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as z:
+        plist = plistlib.dumps({"CFBundleIdentifier": "com.flyknit.buddy", "CFBundleShortVersionString": version})
+        z.writestr(zipfile.ZipInfo(f"{top}/Contents/Info.plist", date_time=(2026, 1, 1, 0, 0, 0)), plist)
+        z.writestr(zipfile.ZipInfo(f"{top}/Contents/MacOS/FlyknitBuddy", date_time=(2026, 1, 1, 0, 0, 0)), marker)
+    return buffer.getvalue()
+
+
+async def upload_mac(client, headers, version="0.3.0", platform="macos-arm64", body=None):
+    return await client.post(
+        "/api/v1/admin/releases",
+        headers=headers,
+        files={"file": (f"FlyknitBuddy-{version}-{platform}.zip", body or a_mac_zip(version, platform), "application/zip")},
+        data={"version": version, "notes": "Mac 新版", "platform": platform},
+    )
+
+
+async def test_mac_and_windows_releases_do_not_mix(client, device_headers):
+    """服务端以前不分系统，Mac 版会把 Windows 包下下来。现在各发各的：老员工端（不带 platform）只看 Windows。"""
+    headers = await owner_headers(client)
+    win = (await upload(client, headers, version="0.5.0")).json()
+    await publish(client, headers, win["id"])
+    r = await upload_mac(client, headers, version="0.3.0")
+    assert r.status_code == 201, r.text
+    mac = r.json()
+    assert mac["platform"] == "macos-arm64"
+    r = await client.patch(f"/api/v1/admin/releases/{mac['id']}", headers=headers,
+                           params={"platform": "macos-arm64"}, json={"published": True})
+    assert r.status_code == 200, r.text
+
+    # Windows（不带 platform）还是只看到 Windows 的
+    body = (await client.get("/api/v1/client/update", headers=device_headers, params={"version": "0.1.0"})).json()
+    assert body["available"] is True and body["version"] == "0.5.0" and body["platform"] == "windows"
+    # Apple 芯片的 Mac 看到自己的
+    body = (await client.get("/api/v1/client/update", headers=device_headers,
+                             params={"version": "0.1.0", "platform": "macos-arm64"})).json()
+    assert body["available"] is True and body["version"] == "0.3.0" and body["platform"] == "macos-arm64"
+    assert body["sha256"] == hashlib.sha256(a_mac_zip("0.3.0", "macos-arm64")).hexdigest()
+    # Intel 的 Mac 没有包：不更新，也不会拿到 Windows 的
+    body = (await client.get("/api/v1/client/update", headers=device_headers,
+                             params={"version": "0.1.0", "platform": "macos-x64"})).json()
+    assert body["available"] is False
+
+    r = await client.get("/api/v1/client/update/download", headers=device_headers,
+                         params={"version": "0.3.0", "platform": "macos-arm64"})
+    assert r.status_code == 200 and r.content == a_mac_zip("0.3.0", "macos-arm64")
+    # Mac 的版本号拿去 Windows 那边下：没有
+    r = await client.get("/api/v1/client/update/download", headers=device_headers, params={"version": "0.3.0"})
+    assert r.status_code == 404
+
+    rows = (await client.get("/api/v1/admin/releases", headers=headers)).json()
+    assert sorted((x["platform"], x["version"]) for x in rows) == [("macos-arm64", "0.3.0"), ("windows", "0.5.0")]
+
+
+async def test_the_same_version_number_can_exist_per_platform(client):
+    """两边用同一个版本号很常见；同一系统里还是不许重复。"""
+    headers = await owner_headers(client)
+    assert (await upload(client, headers, version="0.4.0")).status_code == 201
+    assert (await upload_mac(client, headers, version="0.4.0", platform="macos-arm64")).status_code == 201
+    assert (await upload_mac(client, headers, version="0.4.0", platform="macos-x64")).status_code == 201
+    r = await upload_mac(client, headers, version="0.4.0", platform="macos-arm64", body=a_mac_zip("0.4.0", "other"))
+    assert r.status_code == 409
+
+
+async def test_mac_zip_must_hold_the_app_with_the_same_version(client):
+    headers = await owner_headers(client)
+    r = await upload_mac(client, headers, version="0.3.0", body=a_zip("0.3.0"))
+    assert r.status_code == 400 and "FlyknitBuddy.app" in r.json()["detail"]
+    r = await upload_mac(client, headers, version="0.3.0", body=a_mac_zip("0.2.9"))
+    assert r.status_code == 400 and "0.2.9" in r.json()["detail"]
+    # 套一层文件夹也认
+    r = await upload_mac(client, headers, version="0.3.0", body=a_mac_zip("0.3.0", top="out/FlyknitBuddy.app"))
+    assert r.status_code == 201, r.text
+    r = await upload_mac(client, headers, version="0.3.1", platform="linux", body=a_mac_zip("0.3.1"))
+    assert r.status_code == 400
+
+
+async def test_deleting_a_mac_release_uses_its_own_table(client, device_headers):
+    """两张表的编号会重复：删 / 改 Mac 版本要带 platform，不能误删同编号的 Windows 版本。"""
+    headers = await owner_headers(client)
+    win = (await upload(client, headers, version="0.5.0")).json()
+    mac = (await upload_mac(client, headers, version="0.3.0")).json()
+    assert win["id"] == mac["id"]  # 两张表各从 1 开始
+    r = await client.delete(f"/api/v1/admin/releases/{mac['id']}", headers=headers, params={"platform": "macos-arm64"})
+    assert r.status_code == 204
+    rows = (await client.get("/api/v1/admin/releases", headers=headers)).json()
+    assert [(x["platform"], x["version"]) for x in rows] == [("windows", "0.5.0")]
+    # Windows 的包文件还在，照样能发布
+    assert (await publish(client, headers, win["id"])).status_code == 200

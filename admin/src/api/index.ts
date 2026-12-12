@@ -7,6 +7,7 @@ import type { ObservabilityConfig, ObservabilityIn, EvalRunDetail, EvalRunSummar
   MobileWebSearchConfig,
   MobilePhone,
   MobileRelease,
+  ReleasePlatform,
   WeComConfig,
   Notice,
   NoticeIn,
@@ -181,16 +182,18 @@ export const api = {
 
   // 员工端版本（自动更新）
   releases: () => get<Release[]>('/releases'),
-  uploadRelease: (file: File, version: string, notes: string, onProgress?: (p: number) => void) => {
+  uploadRelease: (file: File, version: string, notes: string, onProgress?: (p: number) => void, platform: ReleasePlatform = 'windows') => {
     const form = new FormData()
     form.append('file', file)
     form.append('version', version)
     form.append('notes', notes)
+    form.append('platform', platform)
     return upload<Release>('/releases', form, onProgress)
   },
-  updateRelease: (id: number, body: Partial<{ published: boolean; notes: string }>) =>
-    patch<Release>(`/releases/${id}`, body),
-  deleteRelease: (id: number) => del(`/releases/${id}`),
+  // Windows 和 Mac 的版本存在两张表里，编号会重复：改 / 删要带上系统
+  updateRelease: (id: number, body: Partial<{ published: boolean; notes: string }>, platform: ReleasePlatform = 'windows') =>
+    patch<Release>(`/releases/${id}?platform=${platform}`, body),
+  deleteRelease: (id: number, platform: ReleasePlatform = 'windows') => del(`/releases/${id}?platform=${platform}`),
   /** 员工端安装包：最新发布的版本 + 服务器地址 + 一张新的安装凭证，员工装完点「登录」就行 */
   /** exe：安装程序（员工端 + 运维代理，IT 双击一次装好）；zip：解压即用（只有员工端） */
   downloadClientPackage: (server_url: string, label: string, format: 'exe' | 'zip') =>

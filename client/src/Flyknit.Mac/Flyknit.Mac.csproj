@@ -49,6 +49,7 @@
     <WindowsOnly Include="..\Flyknit.Client\Services\AgentHost.Browser.cs" />
     <WindowsOnly Include="..\Flyknit.Client\Services\AgentHost.Desktop.cs" />
     <WindowsOnly Include="..\Flyknit.Client\Services\MeetingReminderWatcher.cs" />
+    <WindowsOnly Include="..\Flyknit.Client\Services\UpdateService.cs" />
   </ItemGroup>
 
   <ItemGroup>
