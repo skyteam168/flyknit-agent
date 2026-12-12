@@ -2173,6 +2173,7 @@ function onHostEvent(e: HostEvent) {
         t.output = e.output
         t.confirm = undefined
         t.remembered = e.decision === 'remembered'
+        t.reviewed = e.decision === 'reviewed'
         t.state =
           e.decision === 'blocked' ? 'blocked' : e.decision === 'rejected' ? 'rejected' : e.ok ? 'done' : 'failed'
       }

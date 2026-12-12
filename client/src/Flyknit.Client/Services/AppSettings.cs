@@ -123,6 +123,9 @@ public sealed class AppSettings
     /// <summary>语音对话：AI 说话时开口就能打断。默认开。</summary>
     public bool VoiceBargeIn { get; set; } = true;
 
+    /// <summary>自动审核：本来要弹窗的确认先交给 AI 审核员（还要 IT 打开 auto_review）。员工自己在权限菜单里打开，默认关。</summary>
+    public bool AutoReview { get; set; }
+
     /// <summary>对话深度思考（翻译模式服务端会忽略）。默认关，避免空等很久。</summary>
     public bool DeepThinking { get; set; }
 

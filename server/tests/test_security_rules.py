@@ -142,6 +142,8 @@ def test_a_setting_only_exists_if_something_enforces_it():
         "demonstrations",
         # 客户端 AgentHost.Vault 读它：密码保管箱（账号存在员工电脑上，AI 登录时代填，见 docs/password-vault.md）
         "password_vault",
+        # 自动审核：员工端 AgentHost 读它决定给不给任务配 AI 审核员；网关按它放行 guard 场景（test_auto_review.py）
+        "auto_review",
         # 客户端 AgentHost.Desktop 读这两项：电脑操作开关、每一步都先确认（docs/computer-use.md）
         "computer_use",
         "computer_use_confirm_all",

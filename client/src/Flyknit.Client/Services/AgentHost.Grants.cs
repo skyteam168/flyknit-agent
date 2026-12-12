@@ -43,6 +43,13 @@ public sealed partial class AgentHost
     private System.Collections.Generic.IReadOnlySet<string>? RunTrustedSites(string conversationId) =>
         _runAuthorizations.TryGetValue(conversationId, out var a) && a.Sites.Count > 0 ? a.SiteSet : null;
 
+    /// <summary>定时任务预先授权的桌面程序（只在那一次定时运行里）。</summary>
+    private System.Collections.Generic.IReadOnlySet<string>? RunTrustedApps(string conversationId) =>
+        _runAuthorizations.TryGetValue(conversationId, out var a) && a.Apps.Count > 0 ? a.AppSet : null;
+
+    /// <summary>这一轮是定时任务按预先授权跑的（员工多半不在电脑前），告诉 AI 审核员要更谨慎。</summary>
+    private bool RunIsScheduled(string conversationId) => _runAuthorizations.ContainsKey(conversationId);
+
     /// <summary>
     /// 起一份授权并让这个对话接下来的一轮按它跑。权限上限：这个对话上一份授权和对话现在的权限里小的那个。
     /// 通道和指令中心的任务要等服务端核对：服务端明确拒收（4xx）返回原因，任务不该执行；

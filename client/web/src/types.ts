@@ -370,7 +370,7 @@ export interface ScheduledTask {
    * 预先授权：到点自动跑时这些操作不再等人确认（宿主 Core/Scheduling/ScheduleAuthorization）。
    * workspace = 工作区按 AI 专用文件夹算；sites = 可以操作的网站（主机名）。范围外的到点时跳过、写进结果
    */
-  authorization?: { enabled: boolean; workspace: boolean; sites: string[] }
+  authorization?: { enabled: boolean; workspace: boolean; sites: string[]; apps?: string[] }
   nextRunAt: string | null
   lastRunAt: string | null
   /** ok / rehearsed / failed / stopped / running */
@@ -404,7 +404,7 @@ export interface UsageStats {
   contactPhone: string
 }
 
-export type SecurityDecision = 'blocked' | 'approved' | 'remembered' | 'rejected' | 'allowed' | 'changed'
+export type SecurityDecision = 'blocked' | 'approved' | 'remembered' | 'rejected' | 'allowed' | 'changed' | 'reviewed'
 
 export interface SecurityEvent {
   id: number
@@ -890,6 +890,8 @@ export interface ToolActivity {
   ask?: AskPrompt
   /** 之前授权过的同样操作，本次自动通过 */
   remembered?: boolean
+  /** AI 审核员放行的（自动审核） */
+  reviewed?: boolean
   /** 专家执行时请求确认的那一步（不是主助手自己的调用）：不单独画卡片，显示在专家任务卡片里 */
   actor?: ConfirmActor
 }

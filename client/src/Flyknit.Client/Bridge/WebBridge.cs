@@ -1427,6 +1427,9 @@ public sealed class WebBridge : IHostEvents, IConfirmationHandler, IBatchConfirm
                         Sites = auth.TryGetProperty("sites", out var asites) && asites.ValueKind == JsonValueKind.Array
                             ? asites.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString() ?? "").ToList()
                             : new List<string>(),
+                        Apps = auth.TryGetProperty("apps", out var aapps) && aapps.ValueKind == JsonValueKind.Array
+                            ? aapps.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString() ?? "").ToList()
+                            : task.Authorization.Apps.ToList(), // 旧界面不传 apps：保持原样
                     }.Normalized();
                 }
                 if (p.TryGetProperty("enabled", out var en))
@@ -2816,7 +2819,7 @@ public sealed class WebBridge : IHostEvents, IConfirmationHandler, IBatchConfirm
         catchUp = t.CatchUp,
         rehearsal = t.Rehearsal,
         teamId = t.TeamId,
-        authorization = new { enabled = t.Authorization.Enabled, workspace = t.Authorization.Workspace, sites = t.Authorization.Sites },
+        authorization = new { enabled = t.Authorization.Enabled, workspace = t.Authorization.Workspace, sites = t.Authorization.Sites, apps = t.Authorization.Apps },
         nextRunAt = t.NextRunAt?.ToString("O"),
         lastRunAt = t.LastRunAt?.ToString("O"),
         lastStatus = t.LastStatus,

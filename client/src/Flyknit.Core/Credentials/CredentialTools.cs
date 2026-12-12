@@ -165,6 +165,10 @@ public sealed class BrowserFillCredentialTool : ITool
         var (result, after) = await driver.FillSecretAsync(index, value, password, entry.Sites, ct);
         value = "";
         var what = password ? "密码" : "用户名";
+        if (result == "OK" && password)
+        {
+            ctx.RecentLogin = LoginSubmit.Browser(host, entry.Name);
+        }
         return result switch
         {
             "OK" => ToolResult.Success(BrowserToolBase.Render(after ?? driver.LastPage ?? new BrowserPage(),
@@ -238,6 +242,11 @@ public sealed class DesktopFillCredentialTool : ITool
         if (!r.Ok)
         {
             return ToolResult.Fail(r.Error);
+        }
+        if (password)
+        {
+            // 紧接着点「登录」、按回车不再单独问（只认这个窗口、几分钟内、界面里还有密码框），见 LoginSubmit
+            ctx.RecentLogin = LoginSubmit.Desktop(snap!.Window, entry.Name);
         }
         var done = $"已用保管箱里的「{entry.Name}」代填{(password ? "密码" : "用户名")}（内容不显示）。";
         return r.Snapshot is null ? ToolResult.Success(done) : ToolResult.Success(DesktopToolBase.Render(r.Snapshot, done));

@@ -559,6 +559,9 @@ class Bridge {
   // ---------- 分享对话（features/share，宿主 Core/Sharing）：方法名 share.xxx，回应原样交给 features/share/store ----------
   share = <T>(method: string, params: Record<string, unknown> = {}) => this.call<T>(`share.${method}`, params, undefined, 30_000)
   // ---------- AI 专用文件夹（features/trust，宿主 Security/TrustedFolders.cs） ----------
+  /** 自动审核（权限菜单的开关，宿主 Security/AutoReviewFeature）。IT 没打开 auto_review 时 allowed=false */
+  reviewGet = () => this.call<{ ok: boolean; allowed: boolean; on: boolean }>('review.get', {})
+  reviewSet = (on: boolean) => this.call<{ ok: boolean; allowed: boolean; on: boolean }>('review.set', { on })
   trustGet = (workspace: string) => this.call<{ allowed: boolean; trusted: boolean; reason: string }>('trust.get', { workspace })
   trustSet = (workspace: string, trusted: boolean) => this.call<{ ok: boolean; message: string; trusted: boolean }>('trust.set', { workspace, trusted })
   // ---------- 项目（左侧「项目」，features/projects） ----------

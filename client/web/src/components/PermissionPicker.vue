@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Check, ChevronDown, Eye, FolderPen, Lock, ShieldAlert } from '@lucide/vue'
+import { Bot, Check, ChevronDown, Eye, FolderPen, Lock, ShieldAlert } from '@lucide/vue'
 import Popover from './Popover.vue'
 import FullAccessDialog from './FullAccessDialog.vue'
 import { selectedPermission, setPermission, state } from '../store'
 import type { Permission } from '../types'
+import { bridge } from '../bridge'
 
 const { t } = useI18n()
 const askFull = ref(false)
@@ -19,6 +20,26 @@ const options: { key: Permission; icon: unknown }[] = [
   { key: 'workspace', icon: FolderPen },
   { key: 'full', icon: ShieldAlert },
 ]
+// 自动审核（AI 审核员替你点「允许」）：IT 在安全中心打开 auto_review 才显示。和权限档是两回事：
+// 权限档决定 AI 能做什么，自动审核决定本来要问你的那些由谁来看
+const review = ref<{ allowed: boolean; on: boolean }>({ allowed: false, on: false })
+onMounted(async () => {
+  try {
+    const r = await bridge.reviewGet()
+    review.value = { allowed: r.allowed, on: r.on }
+  } catch {
+    // 旧版宿主没有这个功能：不显示
+  }
+})
+async function toggleReview() {
+  try {
+    const r = await bridge.reviewSet(!review.value.on)
+    review.value = { allowed: r.allowed, on: r.on }
+  } catch {
+    // 忽略：开关保持原样
+  }
+}
+
 const currentIcon = computed(() => options.find((o) => o.key === selectedPermission.value)!.icon)
 
 async function choose(p: Permission, close: () => void) {
@@ -50,6 +71,7 @@ async function confirmFull() {
       >
         <component :is="currentIcon" :size="14" />
         <span class="label">{{ t(`ui.permission.${selectedPermission}`) }}</span>
+        <Bot v-if="review.allowed && review.on" :size="12" class="auto" :title="t('ui.permission.autoReview')" />
         <ChevronDown :size="13" class="chev" />
       </button>
     </template>
@@ -73,6 +95,14 @@ async function confirmFull() {
           <small>{{ o.key === 'full' && fullLocked ? t('ui.permission.fullManaged') : t(`ui.permission.${o.key}Hint`) }}</small>
         </span>
         <Check v-if="selectedPermission === o.key" :size="15" class="tick" />
+      </button>
+      <button v-if="review.allowed" type="button" class="opt review" :class="{ on: review.on }" role="switch" :aria-checked="review.on" @click="toggleReview">
+        <Bot :size="16" class="ico" />
+        <span class="text">
+          <strong>{{ t('ui.permission.autoReview') }}</strong>
+          <small>{{ t('ui.permission.autoReviewHint') }}</small>
+        </span>
+        <span class="switch" :class="{ on: review.on }"><span /></span>
       </button>
       <p class="hint">{{ t('ui.permission.always') }}</p>
     </template>
@@ -166,6 +196,41 @@ async function confirmFull() {
   flex: none;
   margin-top: 2px;
   color: var(--indigo);
+}
+.opt.review {
+  margin-top: 4px;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 8px 8px;
+}
+.auto {
+  flex: none;
+  color: var(--indigo);
+}
+.switch {
+  flex: none;
+  position: relative;
+  width: 30px;
+  height: 18px;
+  margin-top: 2px;
+  border-radius: 9px;
+  background: var(--line);
+  transition: background 0.15s;
+}
+.switch span {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--panel, #fff);
+  transition: transform 0.15s;
+}
+.switch.on {
+  background: var(--indigo);
+}
+.switch.on span {
+  transform: translateX(12px);
 }
 .hint {
   margin: 6px 8px 6px;

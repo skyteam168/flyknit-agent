@@ -72,11 +72,13 @@ const sceneIcons: Record<string, unknown> = {
   tts: Volume2,
   image: ImageIcon,
   image_edit: ImagePlus,
+  guard: ShieldCheck,
 }
 const decisionIcons: Record<SecurityDecision, unknown> = {
   blocked: ShieldAlert,
   approved: ShieldCheck,
   remembered: Check,
+  reviewed: ShieldCheck,
   rejected: Ban,
   allowed: Globe,
   changed: Settings2,
