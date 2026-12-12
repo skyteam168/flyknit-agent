@@ -31,6 +31,7 @@ import {
   TriangleAlert,
 } from '@lucide/vue'
 import { state } from '../../store'
+import { displayKeys } from '../../shortcuts'
 import MeetingHistory from './MeetingHistory.vue'
 import { speakerClass, speakerKey } from './util'
 import type { MeetingSegment } from './types'
@@ -129,7 +130,7 @@ const bars = computed(() => {
 })
 
 /** 全局快捷键（设置里能改）：提示用 */
-const hotkey = computed(() => state.shortcuts.find((x) => x.id === 'meeting.toggle')?.binding ?? '')
+const hotkey = computed(() => displayKeys(state.shortcuts.find((x) => x.id === 'meeting.toggle')?.binding ?? ''))
 
 function who(s: MeetingSegment) {
   const k = speakerKey(s.speaker)

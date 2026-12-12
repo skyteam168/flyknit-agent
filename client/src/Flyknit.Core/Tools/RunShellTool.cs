@@ -12,14 +12,17 @@ public sealed class RunShellTool : ITool
 {
     public string Name => "run_shell";
 
-    public string Description =>
-        "在用户电脑上执行 PowerShell（默认）或 cmd 命令并返回输出，默认在工作区目录下执行。只读查询类命令会自动执行，" +
-        "其他命令按用户选择的权限处理；对系统有害的命令（如 rm -rf、format、修改系统注册表）会被直接阻止。优先使用专用工具处理文件。" +
-        "命令和输出会实时显示在员工界面右侧的「终端」里。";
+    public string Description => OperatingSystem.IsMacOS()
+        ? "在用户的 Mac 上执行 zsh（默认）或 bash 命令并返回输出，默认在工作区目录下执行。只读查询类命令会自动执行，" +
+          "其他命令按用户选择的权限处理；对系统有害的命令（如 rm -rf /、diskutil eraseDisk、csrutil disable）会被直接阻止，sudo 一律要员工确认。" +
+          "优先使用专用工具处理文件。命令和输出会实时显示在员工界面右侧的「终端」里。"
+        : "在用户电脑上执行 PowerShell（默认）或 cmd 命令并返回输出，默认在工作区目录下执行。只读查询类命令会自动执行，" +
+          "其他命令按用户选择的权限处理；对系统有害的命令（如 rm -rf、format、修改系统注册表）会被直接阻止。优先使用专用工具处理文件。" +
+          "命令和输出会实时显示在员工界面右侧的「终端」里。";
 
     public JsonObject Parameters => ToolArgs.Schema(
         ("command", "string", "要执行的命令", true),
-        ("shell", "string", "powershell 或 cmd，默认 powershell", false),
+        ("shell", "string", OperatingSystem.IsMacOS() ? "zsh 或 bash，默认 zsh" : "powershell 或 cmd，默认 powershell", false),
         ("working_directory", "string", "工作目录，默认为工作区", false),
         ("timeout_seconds", "integer", "超时时间（秒），默认 60，最大 600。到时间还没结束：开着「后台命令」时转到后台接着跑（返回编号），否则终止", false),
         ("background", "boolean", "true 表示在后台启动、不等它结束（开发服务器、监听编译这类一直运行的程序），返回编号；之后用 shell_output 看输出、shell_stop 停止。IT 开启「后台命令」才能用", false),
@@ -37,7 +40,7 @@ public sealed class RunShellTool : ITool
         {
             return PolicyDecision.Blocked("工作目录无效");
         }
-        var shell = args.Str("shell", "powershell").Equals("cmd", StringComparison.OrdinalIgnoreCase) ? "cmd" : "powershell";
+        var shell = ShellOf(args);
         var command = args.Str("command");
         // 系统级工具先判：改注册表、建服务和计划任务，是在工作区之外留下长期生效的东西，
         // 权限模式和工作区范围都管不着它
@@ -64,7 +67,7 @@ public sealed class RunShellTool : ITool
     public async Task<ToolResult> ExecuteAsync(JsonElement args, ToolContext ctx, CancellationToken ct)
     {
         var command = args.Required("command");
-        var shell = args.Str("shell", "powershell").ToLowerInvariant() == "cmd" ? "cmd" : "powershell";
+        var shell = ShellOf(args);
         var wd = args.Str("working_directory");
         var workingDirectory = wd.Length > 0 ? ctx.ResolvePath(wd) : ctx.WorkingDirectory;
         if (!Directory.Exists(workingDirectory))
@@ -189,8 +192,41 @@ public sealed class RunShellTool : ITool
         return new ToolResult(!exited || run.ExitCode == 0, sb.ToString());
     }
 
+    /// <summary>
+    /// 这台电脑上用哪个 Shell。Windows：powershell（默认）/ cmd，和以前一样；
+    /// Mac：zsh（系统默认）/ bash；其他系统（单测）：sh。
+    /// </summary>
+    internal static string ShellOf(JsonElement args)
+    {
+        var asked = args.Str("shell").Trim().ToLowerInvariant();
+        if (OperatingSystem.IsWindows())
+        {
+            return asked == "cmd" ? "cmd" : "powershell";
+        }
+        if (OperatingSystem.IsMacOS())
+        {
+            return asked == "bash" ? "bash" : "zsh";
+        }
+        return "sh";
+    }
+
     private static ProcessStartInfo BuildStartInfo(string shell, string command)
     {
+        if (shell is "zsh" or "bash")
+        {
+            // 登录 Shell（-l）：从访达、程序坞打开的程序拿到的 PATH 只有 /usr/bin:/bin，
+            // Homebrew（/opt/homebrew/bin）、nvm 这些写在 ~/.zprofile 里，不读就找不到 node、python3
+            var unix = new ProcessStartInfo(shell == "bash" ? "/bin/bash" : "/bin/zsh");
+            unix.ArgumentList.Add("-l");
+            unix.ArgumentList.Add("-c");
+            unix.ArgumentList.Add(command);
+            // 从访达打开的程序没有 LANG：中文文件名、输出会变成 ?? 或转义
+            if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("LANG")))
+            {
+                unix.Environment["LANG"] = "en_US.UTF-8";
+            }
+            return unix;
+        }
         if (!OperatingSystem.IsWindows())
         {
             // 仅用于在非 Windows 环境下运行单元测试

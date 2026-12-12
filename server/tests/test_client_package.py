@@ -230,3 +230,68 @@ async def test_a_failed_exe_request_issues_no_ticket(client):
     await released(client, headers, body=nested_zip("0.3.0"))
     await client.post("/api/v1/admin/client-package", headers=headers, json={"server_url": SERVER, "format": "exe"})
     assert (await client.get("/api/v1/admin/tickets", headers=headers)).json() == []
+
+
+# ---------- Mac 开通包：程序 + 旁边一个「双击开通」文件 ----------
+
+async def mac_released(client, headers, version="0.4.0", platform="macos-arm64", top="FlyknitBuddy.app"):
+    from test_releases import a_mac_zip, upload_mac
+    r = await upload_mac(client, headers, version=version, platform=platform, body=a_mac_zip(version, platform, top=top))
+    assert r.status_code == 201, r.text
+    r = await client.patch(f"/api/v1/admin/releases/{r.json()['id']}", headers=headers,
+                           params={"platform": platform}, json={"published": True})
+    assert r.status_code == 200, r.text
+
+
+async def test_the_mac_package_puts_the_provision_file_next_to_the_app(client):
+    """Mac 程序包里不能塞文件（会坏签名）：开通文件放在 .app 旁边，原来的文件一个不动。"""
+    headers = await owner_headers(client)
+    await released(client, headers, version="0.3.0")               # Windows 的不能混进来
+    await mac_released(client, headers, version="0.4.0")
+    r = await client.post("/api/v1/admin/client-package", headers=headers,
+                          json={"server_url": SERVER, "label": "财务部 Mac", "platform": "macos-arm64"})
+    assert r.status_code == 200, r.text
+    assert "FlyknitBuddy-0.4.0-macos-arm64.zip" in r.headers["content-disposition"]
+    with zipfile.ZipFile(io.BytesIO(r.content)) as z:
+        names = z.namelist()
+        p = json.loads(z.read("双击开通.flyknit"))
+    assert "FlyknitBuddy.app/Contents/MacOS/FlyknitBuddy" in names
+    assert "FlyknitBuddy.app/Contents/Info.plist" in names
+    assert not any(n.endswith("flyknit.provision.json") for n in names)
+    assert p["server_url"] == SERVER and p["version"] == "0.4.0" and p["label"] == "财务部 Mac"
+
+    # 这张凭证能用 Mac 的方式（系统确认指纹 / 开机密码）登录，后台记成 mac、不记域名
+    r = await register(client, p["ticket"], method="mac", user_name="zhangsan", domain="")
+    assert r.status_code == 200, r.text
+    d = next(d for d in (await client.get("/api/v1/admin/devices", headers=ADMIN)).json() if d["id"] == r.json()["device_id"])
+    assert (d["login_method"], d["domain"]) == ("mac", "")
+    tickets = (await client.get("/api/v1/admin/tickets", headers=headers)).json()
+    assert tickets[0]["label"] == "财务部 Mac" and tickets[0]["uses"] == 1
+
+
+async def test_the_mac_package_follows_a_nested_app_and_its_own_chip(client):
+    headers = await owner_headers(client)
+    await mac_released(client, headers, version="0.4.0", platform="macos-x64", top="out/FlyknitBuddy.app")
+    r = await client.post("/api/v1/admin/client-package", headers=headers, json={"server_url": SERVER, "platform": "macos-x64"})
+    assert r.status_code == 200, r.text
+    with zipfile.ZipFile(io.BytesIO(r.content)) as z:
+        assert "out/双击开通.flyknit" in z.namelist()
+    # Apple 芯片没发布过：不发凭证
+    before = len((await client.get("/api/v1/admin/tickets", headers=headers)).json())
+    r = await client.post("/api/v1/admin/client-package", headers=headers, json={"server_url": SERVER, "platform": "macos-arm64"})
+    assert r.status_code == 404 and "Apple 芯片" in r.json()["detail"]
+    assert len((await client.get("/api/v1/admin/tickets", headers=headers)).json()) == before
+
+
+async def test_a_revoked_mac_package_cannot_log_in_and_mac_still_needs_the_ticket(client):
+    headers = await owner_headers(client)
+    await mac_released(client, headers)
+    r = await client.post("/api/v1/admin/client-package", headers=headers, json={"server_url": SERVER, "platform": "macos-arm64"})
+    with zipfile.ZipFile(io.BytesIO(r.content)) as z:
+        ticket = json.loads(z.read("双击开通.flyknit"))["ticket"]
+    tid = (await client.get("/api/v1/admin/tickets", headers=headers)).json()[0]["id"]
+    assert (await client.post(f"/api/v1/admin/tickets/{tid}/revoke", headers=headers)).status_code == 200
+    assert (await register(client, ticket, method="mac", domain="")).status_code == 403
+    # 不带凭证、只说自己是 mac：不行（信任来自凭证，不是客户端自己说）
+    r = await client.post("/api/v1/devices/register", json={"login_method": "mac", "machine_name": "MBP", "user_name": "x"})
+    assert r.status_code == 403

@@ -54,6 +54,47 @@ public class ProvisioningTests : IDisposable
         Assert.Equal(expected, Provisioning.ServerReplaced(program, data, current));
     }
 
+    // Mac 开通包：员工双击「双击开通.flyknit」，内容存进数据目录，以后登录就用它
+    [Fact]
+    public void ADoubleClickedProvisionFileIsKeptInTheDataFolder()
+    {
+        var file = Path.Combine(_dir, "双击开通.flyknit");
+        File.WriteAllText(file, """{"server_url": "http://10.0.0.5:8000", "ticket": "mac-ticket", "label": "财务部 Mac"}""");
+        var data = Path.Combine(_dir, "data");
+
+        var imported = Provisioning.Import(file, data);
+
+        Assert.Equal(new Provision("http://10.0.0.5:8000", "mac-ticket", "财务部 Mac"), imported);
+        Assert.Equal(imported, Provisioning.Load(data));
+    }
+
+    [Theory]
+    [InlineData("not json")]
+    [InlineData("[1, 2]")]
+    [InlineData("""{"server_url": "http://10.0.0.5:8000"}""")]
+    [InlineData("""{"server_url": "file:///etc/passwd", "ticket": "abc"}""")]
+    public void ABadProvisionFileIsIgnoredAndKeepsTheOldOne(string json)
+    {
+        var data = Path.Combine(_dir, "data");
+        var good = Path.Combine(_dir, "good.flyknit");
+        File.WriteAllText(good, """{"server_url": "http://10.0.0.5:8000", "ticket": "old"}""");
+        Provisioning.Import(good, data);
+        var bad = Path.Combine(_dir, "bad.flyknit");
+        File.WriteAllText(bad, json);
+
+        Assert.Null(Provisioning.Import(bad, data));
+        Assert.Equal("old", Provisioning.Load(data)!.Ticket);
+    }
+
+    [Fact]
+    public void AMissingOrHugeProvisionFileIsIgnored()
+    {
+        Assert.Null(Provisioning.Import(Path.Combine(_dir, "nope.flyknit"), _dir));
+        var huge = Path.Combine(_dir, "huge.flyknit");
+        File.WriteAllText(huge, "{\"server_url\": \"http://x\", \"ticket\": \"" + new string('a', 70_000) + "\"}");
+        Assert.Null(Provisioning.Import(huge, Path.Combine(_dir, "data")));
+    }
+
     [Fact]
     public void WithoutBothFilesNothingIsReplaced()
     {

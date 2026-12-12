@@ -6,13 +6,18 @@ namespace Flyknit.Core.Security;
 /// <summary>
 /// 本机单值保护（DPAPI，绑在当前 Windows 账号上）：设备令牌、代理密码落盘时包一层。
 /// 员工端（WPF）和命令行（flyknit.exe）读的是同一个 settings.json，所以放在 Core 共用，两边不能各写一套。
-/// 非 Windows：保护时原样返回、还原带标记的值时返回空（没有 DPAPI，解不开就当没有）。
+/// Mac：钥匙串里存一把随机密钥（<see cref="Platform.MacKeychain"/>），值用它做 AES-GCM 加密，前缀 keychain:。
+/// 其他系统：保护时原样返回、还原带标记的值时返回空（解不开就当没有）。
 /// </summary>
 public static class LocalSecret
 {
     public const string Marker = "dpapi:";
 
-    public static bool IsProtected(string? value) => value is not null && value.StartsWith(Marker, StringComparison.Ordinal);
+    /// <summary>Mac 上加密过的值的前缀。</summary>
+    public const string KeychainMarker = "keychain:";
+
+    public static bool IsProtected(string? value) => value is not null
+        && (value.StartsWith(Marker, StringComparison.Ordinal) || value.StartsWith(KeychainMarker, StringComparison.Ordinal));
 
     /// <summary>保护。加密不可用时原样返回（功能不能因为加不了密就坏掉），<paramref name="warn"/> 收到原因。</summary>
     public static string Protect(string? plain, Action<string>? warn = null)
@@ -20,6 +25,18 @@ public static class LocalSecret
         if (string.IsNullOrEmpty(plain) || IsProtected(plain))
         {
             return plain ?? "";
+        }
+        if (OperatingSystem.IsMacOS())
+        {
+            try
+            {
+                return KeychainMarker + Platform.MacKeychain.Seal(plain);
+            }
+            catch (Exception ex)
+            {
+                warn?.Invoke($"保护敏感配置失败，将以明文保存：{ex.Message}");
+                return plain;
+            }
         }
         if (!OperatingSystem.IsWindows())
         {
@@ -46,6 +63,18 @@ public static class LocalSecret
         {
             return stored ?? "";
         }
+        if (stored.StartsWith(KeychainMarker, StringComparison.Ordinal))
+        {
+            try
+            {
+                return OperatingSystem.IsMacOS() ? Platform.MacKeychain.Open(stored[KeychainMarker.Length..]) : "";
+            }
+            catch (Exception ex)
+            {
+                warn?.Invoke($"无法还原敏感配置（可能来自其他 Mac 账号或电脑）：{ex.Message}");
+                return "";
+            }
+        }
         if (!OperatingSystem.IsWindows())
         {
             return "";
@@ -63,10 +92,14 @@ public static class LocalSecret
     }
 
     /// <summary>
-    /// 严格保护（密码保管箱用）：加不了密就抛异常，绝不退回明文。只有 Windows 能用。
+    /// 严格保护（密码保管箱用）：加不了密就抛异常，绝不退回明文。Windows（DPAPI）和 Mac（钥匙串）能用。
     /// </summary>
     public static string ProtectStrict(string plain)
     {
+        if (OperatingSystem.IsMacOS())
+        {
+            return KeychainMarker + Platform.MacKeychain.Seal(plain);
+        }
         if (!OperatingSystem.IsWindows())
         {
             throw new PlatformNotSupportedException("这台电脑不支持 Windows 数据保护，不能保存密码");
@@ -77,7 +110,11 @@ public static class LocalSecret
     /// <summary>严格还原：解不开（换了 Windows 账号、文件从别的电脑拷来）抛异常。</summary>
     public static string UnprotectStrict(string stored)
     {
-        if (!OperatingSystem.IsWindows() || !IsProtected(stored))
+        if (OperatingSystem.IsMacOS() && stored.StartsWith(KeychainMarker, StringComparison.Ordinal))
+        {
+            return Platform.MacKeychain.Open(stored[KeychainMarker.Length..]);
+        }
+        if (!OperatingSystem.IsWindows() || !stored.StartsWith(Marker, StringComparison.Ordinal))
         {
             throw new InvalidOperationException("保存的密码解不开（可能来自其他 Windows 账号或电脑）");
         }

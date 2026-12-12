@@ -251,6 +251,18 @@ public sealed class CommandPolicy
                     return $"{root} 是系统关键目录，不能整个删除";
                 }
             }
+            // Mac：服务端下发的策略是老版本（只有 Windows 目录）时也要守住，这几处写死
+            if (OperatingSystem.IsMacOS() || MacFloorForTests)
+            {
+                if (MacSystemVolume.FirstOrDefault(r => PathResolver.IsUnder(path, r)) is { } sys)
+                {
+                    return $"位于 Mac 系统目录 {sys} 之下";
+                }
+                if (MacNoDelete.FirstOrDefault(r => SamePath(path, r) || SamePath(path, ExpandHome(r))) is { } top)
+                {
+                    return $"{top} 是系统关键目录，不能整个删除";
+                }
+            }
             // 当前用户的主目录，删了等于毁掉这个人的全部数据
             var home = SafeFolder(Environment.SpecialFolder.UserProfile);
             if (home.Length > 0 && SamePath(path, home))
@@ -289,6 +301,22 @@ public sealed class CommandPolicy
             at = after;
         }
     }
+
+    /// <summary>Mac 系统卷（只读）：下面的任何东西都不许递归删。</summary>
+    private static readonly string[] MacSystemVolume = { "/System", "/bin", "/sbin", "/usr/bin", "/usr/sbin", "/usr/lib", "/usr/libexec" };
+
+    /// <summary>Mac 上不许整个删掉的目录（下面的子目录可以）：用户、程序、资料库，还有员工自己的文稿、桌面、下载。</summary>
+    private static readonly string[] MacNoDelete =
+    {
+        "/Users", "/Applications", "/Library", "/Volumes", "/private", "/var", "/etc", "/opt", "/usr", "/usr/local",
+        "~/Library", "~/Documents", "~/Desktop", "~/Downloads", "~/Pictures", "~/Movies", "~/Music", "~/Applications",
+    };
+
+    /// <summary>单测用：在 Linux 上也按 Mac 的写死目录判。</summary>
+    internal static bool MacFloorForTests { get; set; }
+
+    private static string ExpandHome(string path) =>
+        path.StartsWith("~/", StringComparison.Ordinal) ? Path.Combine(SafeFolder(Environment.SpecialFolder.UserProfile), path[2..]) : path;
 
     private static bool SamePath(string a, string b) =>
         a.TrimEnd('\\', '/').Equals(b.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);

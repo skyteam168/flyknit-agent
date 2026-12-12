@@ -6,7 +6,8 @@ namespace Flyknit.Core.Meetings;
 /// Windows 把每个程序用麦克风的情况记在
 /// HKCU\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone 下：
 /// 普通程序在 NonPackaged\{路径，反斜杠换成 #}，商店程序直接是包名；LastUsedTimeStop 为 0 表示此刻正在用。
-/// 读注册表在 WPF 外壳里，这里只放认名字和「要不要提醒」的逻辑，方便单测。
+/// Mac（14 起）问系统音频「哪些进程在录音」，交过来的是可执行文件的完整路径（Flyknit.Mac 的 MeetingReminderWatcher）。
+/// 读注册表 / 系统音频在外壳里，这里只放认名字和「要不要提醒」的逻辑，方便单测。
 /// 只看「哪个程序在用麦克风」，不录音、不读会议内容。
 /// </summary>
 public static class MeetingAppDetector
@@ -25,6 +26,29 @@ public static class MeetingAppDetector
         ["wxwork.exe"] = "企业微信",
     };
 
+    /// <summary>
+    /// Mac：程序包（.app 文件夹）名 → 显示名。看的是最外层的 .app，会议软件里用麦克风的常是包里的辅助进程
+    /// （「Feishu.app/…/Feishu Helper.app/…」），算在外面那个程序头上。中英文包名都收。
+    /// </summary>
+    private static readonly Dictionary<string, string> MacApps = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["TencentMeeting"] = "腾讯会议",
+        ["腾讯会议"] = "腾讯会议",
+        ["VooV Meeting"] = "VooV Meeting",
+        ["DingTalk"] = "钉钉",
+        ["钉钉"] = "钉钉",
+        ["Microsoft Teams"] = "Microsoft Teams",
+        ["Microsoft Teams (work or school)"] = "Microsoft Teams",
+        ["Microsoft Teams classic"] = "Microsoft Teams",
+        ["zoom.us"] = "Zoom",
+        ["Feishu"] = "飞书",
+        ["飞书"] = "飞书",
+        ["Lark"] = "Lark",
+        ["企业微信"] = "企业微信",
+        ["WeCom"] = "企业微信",
+        ["WeWork"] = "企业微信",
+    };
+
     /// <summary>商店程序的包名前缀 → 显示名</summary>
     private static readonly (string Prefix, string Name)[] Packages =
     {
@@ -41,6 +65,11 @@ public static class MeetingAppDetector
         {
             return null;
         }
+        // Mac 传的是可执行文件的完整路径：/Applications/zoom.us.app/Contents/MacOS/zoom.us
+        if (key.StartsWith('/'))
+        {
+            return MacApp(key) is { } app && MacApps.TryGetValue(app, out var mac) ? mac : null;
+        }
         // NonPackaged 的键名是完整路径，反斜杠换成了 #：C:#Program Files#Tencent#WeMeet#wemeetapp.exe
         var file = key.Replace('#', '\\');
         var slash = file.LastIndexOf('\\');
@@ -54,6 +83,19 @@ public static class MeetingAppDetector
             if (key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
             {
                 return pkg;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>路径里最外层 .app 的名字（不带 .app）；不在程序包里返回 null。</summary>
+    private static string? MacApp(string path)
+    {
+        foreach (var part in path.Split('/', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (part.Length > 4 && part.EndsWith(".app", StringComparison.OrdinalIgnoreCase))
+            {
+                return part[..^4];
             }
         }
         return null;

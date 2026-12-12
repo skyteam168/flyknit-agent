@@ -10,7 +10,7 @@ import ConversationFiles from './ConversationFiles.vue'
 import { current, fail, newConversation, renameConversation, state, toggleMaximize, toggleSideChat, usedSkills } from '../store'
 import { backgroundCount } from '../background'
 import { openPanel, panels, togglePanel } from '../panels'
-import { keysFor } from '../shortcuts'
+import { displayKeys, keysFor } from '../shortcuts'
 import type { Mode } from '../types'
 
 defineProps<{ narrow: boolean; sidebarHidden: boolean }>()
@@ -57,7 +57,7 @@ function openBackground() {
 }
 /** 显示 / 隐藏侧面板（Ctrl+.） */
 const panelTitle = computed(() => {
-  const keys = keysFor('panel.toggle')
+  const keys = displayKeys(keysFor('panel.toggle'))
   const label = t(panels.shown ? 'ui.right.hidePanel' : 'ui.right.showPanel')
   return keys ? `${label} (${keys})` : label
 })

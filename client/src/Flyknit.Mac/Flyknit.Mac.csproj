@@ -1,0 +1,66 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Mac 外壳（FlyknitBuddy.app）。窗口用 Photino（WKWebView）承载和 Windows 同一份聊天界面（client/web 的构建产物）。
+    业务逻辑（AgentHost、WebBridge、各类服务）直接编译 Flyknit.Client 里的同一份源文件，不复制：
+    只有窗口、托盘、通知、录音这些和系统绑定的部分，在 Mac/ 下另写，Windows 专用的源文件不编进来。
+    共用源文件里少数用到 WPF 的地方用 #if MACOS 分开，Windows 那边编译出来的代码不变。
+  -->
+  <PropertyGroup>
+    <!-- 菜单栏图标用 ObjC 回调函数指针（Mac/MacStatusItem.cs） -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>Flyknit.Client</RootNamespace>
+    <AssemblyName>FlyknitBuddy</AssemblyName>
+    <DefineConstants>$(DefineConstants);MACOS</DefineConstants>
+    <Version>0.1.0</Version>
+    <Product>FlyknitBuddy</Product>
+    <Company>Flyknit</Company>
+    <!-- 共用的源文件里有 Windows 专用 API 的调用都在运行时按系统判断了 -->
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Photino.NET" Version="4.0.16" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Flyknit.Core\Flyknit.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 只在 Windows 上有的：UI 自动化、划词、Windows 登录、资源管理器右键菜单、Toast 通知、录音（WASAPI）… Mac 版在 Mac/ 下另写或暂不提供 -->
+    <WindowsOnly Include="..\Flyknit.Client\Services\UiaDesktopDriver.cs" />
+    <WindowsOnly Include="..\Flyknit.Client\Services\UiaDemoCapture.cs" />
+    <WindowsOnly Include="..\Flyknit.Client\Services\SelectionCapture.cs" />
+    <WindowsOnly Include="..\Flyknit.Client\Services\WindowsLogon.cs" />
+    <WindowsOnly Include="..\Flyknit.Client\Services\ExplorerMenuRegistration.cs" />
+    <WindowsOnly Include="..\Flyknit.Client\Services\ShareLinkRegistration.cs" />
+    <WindowsOnly Include="..\Flyknit.Client\Services\HtmlImageRenderer.cs" />
+    <WindowsOnly Include="..\Flyknit.Client\Services\NotificationService.cs" />
+    <WindowsOnly Include="..\Flyknit.Client\Services\UserPresence.cs" />
+    <WindowsOnly Include="..\Flyknit.Client\Services\KeepAwakeService.cs" />
+    <WindowsOnly Include="..\Flyknit.Client\Services\SoundService.cs" />
+    <WindowsOnly Include="..\Flyknit.Client\Services\Audio\**\*.cs" />
+    <WindowsOnly Include="..\Flyknit.Client\Services\AgentHost.Browser.cs" />
+    <WindowsOnly Include="..\Flyknit.Client\Services\AgentHost.Desktop.cs" />
+    <WindowsOnly Include="..\Flyknit.Client\Services\MeetingReminderWatcher.cs" />
+    <WindowsOnly Include="..\Flyknit.Client\Services\UpdateService.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Flyknit.Client\Bridge\**\*.cs" Link="Shared\Bridge\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="..\Flyknit.Client\Services\**\*.cs" Link="Shared\Services\%(RecursiveDir)%(Filename)%(Extension)"
+             Exclude="@(WindowsOnly)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 聊天界面：client/web 构建到 Flyknit.Client/wwwroot，Mac 版用同一份 -->
+    <Content Include="..\Flyknit.Client\wwwroot\**\*" Link="wwwroot\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\Flyknit.Client\Assets\flyknitbuddy.png" Link="Assets\flyknitbuddy.png" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

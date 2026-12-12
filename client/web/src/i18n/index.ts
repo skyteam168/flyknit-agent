@@ -13,6 +13,12 @@ export const i18n = createI18n<[MessageSchema], UiLanguage, false>({
   locale: initialLanguage(),
   fallbackLocale: 'zh-CN',
   messages,
+  // Mac 外壳里，文案中写的 Ctrl（「Ctrl+S 保存」「Ctrl + 加号」）显示成 ⌘：Mac 上这些键按的是 Command。
+  // 文案原文三种语言都不用改，Windows 照旧
+  postTranslation: (translated) =>
+    typeof translated === 'string' && document.documentElement.dataset.host === 'mac'
+      ? translated.replace(/\bCtrl\b\s*\+\s*/g, '⌘').replace(/\bCtrl\b/g, '⌘')
+      : translated,
 })
 
 export const uiLanguages: { code: UiLanguage; label: string }[] = [

@@ -124,6 +124,7 @@ public sealed class PreviewRegistry
         .Register(new PdfPreviewProvider())
         .Register(new MediaPreviewProvider())
         .Register(new OfficePreviewProvider())
+        .Register(new IWorkPreviewProvider())
         .Register(new ArchivePreviewProvider())
         .Register(new TablePreviewProvider())
         .Register(new TextPreviewProvider())

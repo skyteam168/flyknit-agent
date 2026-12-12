@@ -203,14 +203,14 @@ public sealed class InteractiveShellTests : IDisposable
     [Fact]
     public async Task WritesAreConfirmedInTheTerminal()
     {
-        var gateway = new Scripted(Call("run_shell", new { command = "touch made.txt" }), new ChatTurn { Content = "没做" });
+        var gateway = new Scripted(Call("run_shell", new { command = "install -m 644 /dev/null made.txt" }), new ChatTurn { Content = "没做" });
         var (output, _) = await Run(gateway, "建个文件\nn\n/exit\n");
         Assert.Contains("需要确认", output);
         Assert.Contains("[a] 以后自动", output);   // 普通写入：员工端也能设成自动执行
         Assert.Contains("已拒绝", output);
         Assert.False(File.Exists(Path.Combine(_dir, "made.txt")));
 
-        var allowed = new Scripted(Call("run_shell", new { command = "touch made.txt" }), new ChatTurn { Content = "好了" });
+        var allowed = new Scripted(Call("run_shell", new { command = "install -m 644 /dev/null made.txt" }), new ChatTurn { Content = "好了" });
         (output, _) = await Run(allowed, "建个文件\ny\n/exit\n");
         Assert.Contains("已允许这一次", output);
     }
@@ -231,7 +231,7 @@ public sealed class InteractiveShellTests : IDisposable
     [Fact]
     public async Task EndOfInputDuringAConfirmationRejects()
     {
-        var gateway = new Scripted(Call("run_shell", new { command = "touch made.txt" }), new ChatTurn { Content = "没做" });
+        var gateway = new Scripted(Call("run_shell", new { command = "install -m 644 /dev/null made.txt" }), new ChatTurn { Content = "没做" });
         await Run(gateway, "建个文件\n");
         Assert.False(File.Exists(Path.Combine(_dir, "made.txt")));
     }

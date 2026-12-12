@@ -13,6 +13,7 @@ namespace Flyknit.Client.Services;
 /// 写在当前用户的 Run 项里（HKCU），不碰 HKLM——工厂电脑上普通员工没有管理员权限，
 /// 写 HKLM 会直接失败；而且自启本来就该是每个用户自己的选择。
 /// </summary>
+#if !MACOS
 public static class AutoStart
 {
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -68,6 +69,8 @@ public static class AutoStart
         }
     }
 }
+
+#endif
 
 /// <summary>
 /// 网络代理。
@@ -206,7 +209,13 @@ public static class StorageUsage
         try
         {
             Directory.CreateDirectory(path);
+#if MACOS
+            var psi = new ProcessStartInfo("/usr/bin/open") { UseShellExecute = false };
+            psi.ArgumentList.Add(path);
+            Process.Start(psi)?.Dispose();
+#else
             Process.Start(new ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = true });
+#endif
         }
         catch (Exception ex)
         {

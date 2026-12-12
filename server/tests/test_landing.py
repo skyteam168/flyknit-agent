@@ -14,7 +14,7 @@ pytestmark = pytest.mark.asyncio
 
 async def test_closed_by_default(client):
     assert (await client.get("/api/v1/public/release")).json() == {
-        "download_enabled": False, "version": "", "notes": "", "size": 0, "published_at": "", "formats": []}
+        "download_enabled": False, "version": "", "notes": "", "size": 0, "published_at": "", "formats": [], "mac": []}
     r = await client.get("/api/v1/public/download")
     assert r.status_code == 404 and "暂未开放" in r.json()["detail"]
 
@@ -144,3 +144,50 @@ async def test_installer_only_keeps_zip_when_package_has_no_installer(client):
     await client.put("/api/v1/admin/landing", headers=headers, json={"enabled": True, "server_url": SERVER, "installer_only": True})
     assert (await client.get("/api/v1/public/release")).json()["formats"] == ["zip"]
     assert (await client.get("/api/v1/public/download", params={"format": "zip"})).status_code == 200
+
+
+async def test_mac_downloads_come_with_the_landing_ticket(client):
+    """产品页也能下 Mac 版：开通包里「双击开通」放在 .app 旁边，带的是产品页专用凭证；Windows 和 Mac 的缓存互不清掉。"""
+    from test_client_package import mac_released
+    headers = await owner_headers(client)
+    await released(client, headers, version="0.3.0", body=with_setup("0.3.0"))
+    await mac_released(client, headers, version="0.4.0", platform="macos-arm64")
+    r = await client.put("/api/v1/admin/landing", headers=headers, json={"enabled": True, "server_url": SERVER})
+    assert r.status_code == 200, r.text
+
+    info = (await client.get("/api/v1/public/release")).json()
+    assert info["version"] == "0.3.0" and [m["platform"] for m in info["mac"]] == ["macos-arm64"]
+    assert info["mac"][0]["version"] == "0.4.0"
+
+    r = await client.get("/api/v1/public/download", params={"platform": "macos-arm64"})
+    assert r.status_code == 200 and "FlyknitBuddy-0.4.0-macos-arm64.zip" in r.headers["content-disposition"]
+    with zipfile.ZipFile(io.BytesIO(r.content)) as z:
+        provision = json.loads(z.read("双击开通.flyknit"))
+        assert z.read("FlyknitBuddy.app/Contents/MacOS/FlyknitBuddy") == b"macos-arm64"
+    assert provision["server_url"] == SERVER and provision["label"] == "产品页下载"
+
+    # 先下 Windows 再下 Mac，Mac 的缓存还在、内容一样
+    win = await client.get("/api/v1/public/download")
+    assert win.status_code == 200
+    assert (await client.get("/api/v1/public/download", params={"platform": "macos-arm64"})).content == r.content
+    _, inner = split_setup(win.content)
+    with zipfile.ZipFile(io.BytesIO(inner)) as z:
+        assert json.loads(z.read("FlyknitBuddy/flyknit.provision.json"))["ticket"] == provision["ticket"]
+
+    # 没发布的芯片下不了；Mac 装上用开通文件登录
+    assert (await client.get("/api/v1/public/download", params={"platform": "macos-x64"})).status_code == 404
+    r = await register(client, provision["ticket"], method="mac", machine_name="MAC-QC-01", user_name="zhangsan", domain="")
+    assert r.status_code == 200, r.text
+
+
+async def test_only_a_mac_version_still_opens_the_landing_download(client):
+    """只发布了 Mac 版也能开放下载：Windows 部分空着，Mac 按钮照常。"""
+    from test_client_package import mac_released
+    headers = await owner_headers(client)
+    await mac_released(client, headers, version="0.4.0", platform="macos-x64")
+    await client.put("/api/v1/admin/landing", headers=headers, json={"enabled": True, "server_url": SERVER})
+    info = (await client.get("/api/v1/public/release")).json()
+    assert info["download_enabled"] and info["version"] == "" and info["formats"] == []
+    assert [m["platform"] for m in info["mac"]] == ["macos-x64"]
+    assert (await client.get("/api/v1/public/download")).status_code == 404
+    assert (await client.get("/api/v1/public/download", params={"platform": "macos-x64"})).status_code == 200

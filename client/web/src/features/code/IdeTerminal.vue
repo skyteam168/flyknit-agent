@@ -14,6 +14,7 @@ import type { TerminalRun } from '../../types'
 import XTermView from './XTermView.vue'
 import { autoOpened, closePty, openPty, pty } from './pty'
 import { clampTermList, ide } from './store'
+import { isMacHost } from '../../shortcuts'
 
 const { t } = useI18n()
 
@@ -37,6 +38,10 @@ watch(
 )
 
 const opening = ref(false)
+// Mac 上开的是员工的登录 shell（zsh），按钮不写 PowerShell
+const newShellKey = isMacHost() ? 'ui.code.term.newShellMac' : 'ui.code.term.newShell'
+const emptyHintKey = isMacHost() ? 'ui.code.term.emptyHintMac' : 'ui.code.term.emptyHint'
+
 async function newShell() {
   if (!current.value || opening.value) return
   opening.value = true
@@ -106,8 +111,8 @@ function runStatus(r: TerminalRun) {
       </div>
       <div v-else class="empty">
         <SquareTerminal :size="26" />
-        <p>{{ t('ui.code.term.emptyHint') }}</p>
-        <button type="button" class="primary" :disabled="opening" @click="newShell"><Plus :size="13" /> {{ t('ui.code.term.newShell') }}</button>
+        <p>{{ t(emptyHintKey) }}</p>
+        <button type="button" class="primary" :disabled="opening" @click="newShell"><Plus :size="13" /> {{ t(newShellKey) }}</button>
       </div>
     </div>
     <div
@@ -124,7 +129,7 @@ function runStatus(r: TerminalRun) {
     <aside class="list" :style="{ width: ide.termListWidth + 'px' }">
       <header>
         <span>{{ t('ui.code.term.list') }}</span>
-        <button type="button" class="icon" :title="t('ui.code.term.newShell')" :disabled="opening" @click="newShell"><Plus :size="14" /></button>
+        <button type="button" class="icon" :title="t(newShellKey)" :disabled="opening" @click="newShell"><Plus :size="14" /></button>
       </header>
       <button v-for="s in mine" :key="s.id" type="button" class="item" :class="{ on: selected === 'pty:' + s.id, ended: s.exited }" @click="selected = 'pty:' + s.id">
         <SquareTerminal :size="13" class="lead" />

@@ -7,6 +7,7 @@ import type { ObservabilityConfig, ObservabilityIn, EvalRunDetail, EvalRunSummar
   MobileWebSearchConfig,
   MobilePhone,
   MobileRelease,
+  ReleasePlatform,
   WeComConfig,
   Notice,
   NoticeIn,
@@ -181,20 +182,24 @@ export const api = {
 
   // 员工端版本（自动更新）
   releases: () => get<Release[]>('/releases'),
-  uploadRelease: (file: File, version: string, notes: string, onProgress?: (p: number) => void) => {
+  uploadRelease: (file: File, version: string, notes: string, onProgress?: (p: number) => void, platform: ReleasePlatform = 'windows') => {
     const form = new FormData()
     form.append('file', file)
     form.append('version', version)
     form.append('notes', notes)
+    form.append('platform', platform)
     return upload<Release>('/releases', form, onProgress)
   },
-  updateRelease: (id: number, body: Partial<{ published: boolean; notes: string }>) =>
-    patch<Release>(`/releases/${id}`, body),
-  deleteRelease: (id: number) => del(`/releases/${id}`),
+  // Windows 和 Mac 的版本存在两张表里，编号会重复：改 / 删要带上系统
+  updateRelease: (id: number, body: Partial<{ published: boolean; notes: string }>, platform: ReleasePlatform = 'windows') =>
+    patch<Release>(`/releases/${id}?platform=${platform}`, body),
+  deleteRelease: (id: number, platform: ReleasePlatform = 'windows') => del(`/releases/${id}?platform=${platform}`),
   /** 员工端安装包：最新发布的版本 + 服务器地址 + 一张新的安装凭证，员工装完点「登录」就行 */
   /** exe：安装程序（员工端 + 运维代理，IT 双击一次装好）；zip：解压即用（只有员工端） */
-  downloadClientPackage: (server_url: string, label: string, format: 'exe' | 'zip') =>
-    downloadPost('/client-package', { server_url, label, format }, format === 'exe' ? 'FlyknitBuddy-Setup.exe' : 'FlyknitBuddy.zip'),
+  /** Mac（platform 是 macos-*）：Mac 开通包，程序 + 旁边一个「双击开通」文件，format 不看 */
+  downloadClientPackage: (server_url: string, label: string, format: 'exe' | 'zip', platform: ReleasePlatform = 'windows') =>
+    downloadPost('/client-package', { server_url, label, format, platform },
+      platform !== 'windows' ? `FlyknitBuddy-${platform}.zip` : format === 'exe' ? 'FlyknitBuddy-Setup.exe' : 'FlyknitBuddy.zip'),
   tickets: () => get<EnrollmentTicket[]>('/tickets'),
 
   // 工具规则：AI 调用工具前后的拦截 / 必须确认 / 提醒 / 结果打码

@@ -30,10 +30,15 @@ public static class DesktopKeys
         ["control"] = "Ctrl", ["ctl"] = "Ctrl",
     };
 
-    /// <summary>解析 "Ctrl+S"、"shift+tab"、"Enter"。不认识或不允许的返回 null，并给出原因。</summary>
-    public static Combo? Parse(string? text, out string error)
+    /// <summary>
+    /// 解析 "Ctrl+S"、"shift+tab"、"Enter"。不认识或不允许的返回 null，并给出原因。
+    /// Mac 上（<paramref name="mac"/>，默认看当前系统）Ctrl 按 ⌘ 发（Ctrl+S 就是 ⌘S 保存），也认 Cmd / Command 的写法；
+    /// 另外拦下 Mac 的系统级组合：⌘Tab（切换程序）、⌘空格（聚焦搜索）、⌘⇧Q（退出登录）。
+    /// </summary>
+    public static Combo? Parse(string? text, out string error, bool? mac = null)
     {
         error = "";
+        var onMac = mac ?? OperatingSystem.IsMacOS();
         var parts = (text ?? "").Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(p => Aliases.TryGetValue(p, out var a) ? a : p).ToList();
         if (parts.Count == 0)
@@ -49,6 +54,8 @@ public static class DesktopKeys
                 case "ctrl": ctrl = true; break;
                 case "shift": shift = true; break;
                 case "alt": alt = true; break;
+                case "option" or "opt" when onMac: alt = true; break;
+                case "cmd" or "command" when onMac: ctrl = true; break;
                 case "win" or "windows" or "meta" or "cmd" or "super":
                     error = "不允许按 Win 键组合（会打开开始菜单、运行框等系统界面）";
                     return null;
@@ -85,6 +92,16 @@ public static class DesktopKeys
             error = "不允许 Ctrl+Esc、Ctrl+Shift+Esc（开始菜单、任务管理器）";
             return null;
         }
+        if (onMac && ctrl && (named is "Tab" or "Space"))
+        {
+            error = "不允许 ⌘Tab、⌘空格（切换程序、聚焦搜索）";
+            return null;
+        }
+        if (onMac && ctrl && shift && letter is "Q")
+        {
+            error = "不允许 ⌘⇧Q（退出登录）";
+            return null;
+        }
         if (letter is not null && !ctrl && !alt)
         {
             error = "单个字母、数字请用 desktop_type 填写";
@@ -117,6 +134,12 @@ public static partial class DesktopRisk
         "useraccountcontrolsettings", "msiexec", "consent", "credentialuibroker", "lockapp", "logonui", "winlogon",
         // 资源管理器、桌面、开始菜单：能删改文件、打开运行框
         "explorer", "startmenuexperiencehost", "searchhost", "searchapp", "shellexperiencehost",
+        // Mac：终端、系统设置、活动监视器、钥匙串、脚本、安装、访达（会绕过命令和删除规则）
+        "terminal", "iterm2", "iterm", "warp", "alacritty", "kitty", "wezterm-gui", "ghostty", "hyper", "script editor", "automator", "shortcuts",
+        "osascript", "system settings", "system preferences", "activity monitor", "keychain access", "disk utility", "console", "installer",
+        "migration assistant", "directory utility", "securityagent", "loginwindow", "coreautha", "usernotificationcenter", "finder", "dock",
+        "spotlight", "systemuiserver", "controlcenter", "screen sharing", "remote desktop", "microsoft remote desktop", "windows app",
+        "safari", "google chrome", "microsoft edge", "arc", "chromium",
         // 浏览器：用 browser_* 工具（有外网和提交规则）
         "msedge", "chrome", "firefox", "iexplore", "opera", "brave", "vivaldi", "360se", "360chrome", "qqbrowser", "sogouexplorer",
         // 远程控制
@@ -141,8 +164,9 @@ public static partial class DesktopRisk
     public static string Normalize(string process)
     {
         // 后台可能填了完整路径：按 \ 和 / 都切（不依赖运行平台的路径规则）
-        var p = (process ?? "").Trim().Split('\\', '/')[^1].Trim();
-        return p.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? p[..^4] : p;
+        var p = (process ?? "").Trim().TrimEnd('/', '\\').Split('\\', '/')[^1].Trim();
+        // Windows 的 .exe、Mac 的 .app（IT 可能填「Microsoft Excel.app」）
+        return p.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || p.EndsWith(".app", StringComparison.OrdinalIgnoreCase) ? p[..^4] : p;
     }
 
     /// <summary>这个程序能不能让 AI 操作；不能时给出原因。</summary>
@@ -154,8 +178,9 @@ public static partial class DesktopRisk
             reason = name.ToLowerInvariant() switch
             {
                 "msedge" or "chrome" or "firefox" or "iexplore" or "opera" or "brave" or "vivaldi" or "360se" or "360chrome" or "qqbrowser" or "sogouexplorer"
+                    or "safari" or "google chrome" or "microsoft edge" or "arc" or "chromium"
                     => $"「{name}」是浏览器，请改用 browser_* 浏览器工具操作网页",
-                "explorer" => "资源管理器 / 桌面不能用桌面操作控制，文件请用 read_file / write_file 等工具处理",
+                "explorer" or "finder" => "资源管理器 / 访达 / 桌面不能用桌面操作控制，文件请用 read_file / write_file 等工具处理",
                 _ when name.StartsWith("flyknit", StringComparison.OrdinalIgnoreCase) || name.Equals("msedgewebview2", StringComparison.OrdinalIgnoreCase)
                     => "不能操作 FlyknitBuddy 自己的窗口",
                 _ => $"「{name}」是系统 / 命令行类程序，出于安全不能用桌面操作控制",
@@ -285,9 +310,10 @@ public static partial class DesktopRisk
         {
             return PolicyDecision.Auto(Credentials.LoginSubmit.Reason(login!));
         }
-        var risky = keys.Key is "Enter" or "Delete" or "F4" || (keys.Ctrl && keys.Key is "S" or "P" or "D" or "X" or "V" or "Z" or "Y" or "W" or "Enter");
-        // 预先授权的程序：回车、保存、粘贴、撤销这些日常操作不再问；Delete、关闭窗口（F4、Ctrl+W）、剪切、Ctrl+D 照样问
-        var stillRisky = keys.Key is "Delete" or "F4" || (keys.Ctrl && keys.Key is "D" or "X" or "W");
+        // Q / Backspace：Mac 上是 ⌘Q（退出程序）、⌘Delete（删除所选）
+        var risky = keys.Key is "Enter" or "Delete" or "F4" || (keys.Ctrl && keys.Key is "S" or "P" or "D" or "X" or "V" or "Z" or "Y" or "W" or "Q" or "Backspace" or "Enter");
+        // 预先授权的程序：回车、保存、粘贴、撤销这些日常操作不再问；Delete、关闭 / 退出（F4、Ctrl+W、⌘Q）、剪切、Ctrl+D、⌘Delete 照样问
+        var stillRisky = keys.Key is "Delete" or "F4" || (keys.Ctrl && keys.Key is "D" or "X" or "W" or "Q" or "Backspace");
         var trusted = Trusted(snap, trustedApps);
         if (risky && !(trusted && !stillRisky))
         {

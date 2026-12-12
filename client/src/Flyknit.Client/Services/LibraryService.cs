@@ -5,7 +5,9 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
+#if !MACOS
 using System.Windows.Media.Imaging;
+#endif
 using Flyknit.Core.Chat;
 using Flyknit.Core.Library;
 using Flyknit.Core.Storage;
@@ -176,6 +178,44 @@ public sealed class LibraryService
         {
             return thumb;
         }
+#if MACOS
+        // Mac 用系统自带的 sips 缩放（不另加依赖）。小图直接给原图，省一次转换；sips 只往缩略图目录写
+        if (source.Length < 300 * 1024)
+        {
+            return null;
+        }
+        try
+        {
+            Directory.CreateDirectory(dir);
+            var psi = new System.Diagnostics.ProcessStartInfo("/usr/bin/sips")
+            {
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            };
+            foreach (var arg in new[] { "-Z", ThumbSize.ToString(), "-s", "format", "jpeg", "-s", "formatOptions", "85", source.FullName, "--out", thumb })
+            {
+                psi.ArgumentList.Add(arg);
+            }
+            using var p = System.Diagnostics.Process.Start(psi);
+            if (p is null)
+            {
+                return null;
+            }
+            if (!p.WaitForExit(15000))
+            {
+                p.Kill();
+                Log.Warn($"生成缩略图超时：{item.Path}");
+                return null;
+            }
+            return p.ExitCode == 0 && File.Exists(thumb) ? thumb : null;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"生成缩略图失败：{item.Path}", ex);
+            return null;
+        }
+#else
         try
         {
             Directory.CreateDirectory(dir);
@@ -195,6 +235,7 @@ public sealed class LibraryService
             Log.Warn($"生成缩略图失败：{item.Path}", ex);
             return null;
         }
+#endif
     }
 
     /// <summary>
@@ -211,8 +252,13 @@ public sealed class LibraryService
         {
             return 0;
         }
+#if MACOS
+        // Mac：放文件地址到系统剪贴板（NSPasteboard），和访达里按 ⌘C 一样
+        return Flyknit.Client.Mac.MacClipboard.SetFiles(files.Cast<string>());
+#else
         Application.Current.Dispatcher.Invoke(() => Clipboard.SetFileDropList(files));
         return files.Count;
+#endif
     }
 
     /// <summary>另存为：一个文件弹保存对话框，多个文件选一个文件夹。返回保存了几个。</summary>

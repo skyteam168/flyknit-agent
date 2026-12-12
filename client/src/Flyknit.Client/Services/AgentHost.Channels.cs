@@ -459,6 +459,7 @@ public sealed partial class AgentHost
             "edit_file" => "修改文件",
             "create_document" => "生成文件",
             "edit_document" => "修改文件",
+            "convert_document" => "转换文件",
             "read_document" => "读取文件",
             "list_dir" => "查看文件夹",
             "search_files" => "搜索文件",

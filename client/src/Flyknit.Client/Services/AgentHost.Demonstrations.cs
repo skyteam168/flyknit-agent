@@ -14,7 +14,11 @@ namespace Flyknit.Client.Services;
 /// </summary>
 public sealed partial class AgentHost
 {
+#if MACOS
+    private MacDesktopDriver.DemoCapture? _desktopDemo;
+#else
     private UiaDemoCapture? _desktopDemo;
+#endif
 
     /// <summary>
     /// 录制时 FlyknitBuddy 主窗口让开（false，桌面程序开始录前）/ 回来（true，录完到审阅步骤）。App 接到主窗口上。
@@ -27,6 +31,12 @@ public sealed partial class AgentHost
         evt => Events?.Post(evt),
         Server,
         DemoSaves())
+#if MACOS
+    {
+        // 屏幕下方的浮动控制条（Mac/MacDemoHud.cs）：录制中 / 暂停、用时、步数、暂停 / 撤销 / 完成 / 放弃
+        Indicator = new Flyknit.Client.Mac.MacDemoHud(() => Demonstrations, show => DemoMainWindowRequested?.Invoke(show)),
+    };
+#else
     {
         // 屏幕上的录制提示：框住正在录的窗口、浮动控制条、记下一步时闪一下（Windows/DemoOverlay.cs）
         Indicator = new Flyknit.Client.Windows.DemoOverlay(
@@ -34,6 +44,7 @@ public sealed partial class AgentHost
             () => _browserWindow is { } w ? new System.Windows.Interop.WindowInteropHelper(w).Handle : IntPtr.Zero,
             show => DemoMainWindowRequested?.Invoke(show)),
     };
+#endif
 
     private DemoSaveTargets DemoSaves() => new()
         {
@@ -50,6 +61,29 @@ public sealed partial class AgentHost
             },
         };
 
+#if MACOS
+    // Mac：网页在 AI 浏览器窗口里录（Mac/MacBrowserWindow.cs，和 Windows 共用录制脚本）；
+    // 桌面程序用辅助功能接口看员工点了什么、填了什么（Mac/Services/MacDesktopDriver.Demo.cs）
+    private IDemoCaptureSource? DemoSource(string name) => name switch
+    {
+        "browser" when Events is not null => new MacBrowserDemoSource(this),
+        "desktop" => _desktopDemo ??= new MacDesktopDriver.DemoCapture(),
+        _ => null,
+    };
+
+    private sealed class MacBrowserDemoSource : IDemoCaptureSource
+    {
+        private readonly AgentHost _host;
+
+        public MacBrowserDemoSource(AgentHost host) => _host = host;
+
+        public Task StartAsync(Action<DemoEvent> sink, CancellationToken ct) => _host.EnsureBrowserWindow().StartDemoAsync(sink);
+
+        public Task StopAsync() => _host._browserWindow?.StopDemoAsync() ?? Task.CompletedTask;
+
+        public Task SetPausedAsync(bool paused) => _host._browserWindow?.SetDemoPausedAsync(paused) ?? Task.CompletedTask;
+    }
+#else
     private IDemoCaptureSource? DemoSource(string name) => name switch
     {
         // 浏览器：界面起来以后才有（窗口要能显示）；和 AI 浏览器共用窗口，录制时由员工接管
@@ -57,6 +91,7 @@ public sealed partial class AgentHost
         "desktop" => _desktopDemo ??= new UiaDemoCapture(),
         _ => null,
     };
+#endif
 
     /// <summary>存成 AI 学会的技能（待验证状态，用得好才转正，和复盘学到的一样）。返回错误码给界面翻译。</summary>
     private (string? Name, string? Error) SaveDemoSkill(string name, string description, string body)
@@ -74,6 +109,7 @@ public sealed partial class AgentHost
         return (saved, null);
     }
 
+#if !MACOS
     private sealed class BrowserDemoSource : IDemoCaptureSource
     {
         private readonly AgentHost _host;
@@ -87,4 +123,5 @@ public sealed partial class AgentHost
 
         public Task SetPausedAsync(bool paused) => _host._browserWindow?.SetDemoPausedAsync(paused) ?? Task.CompletedTask;
     }
+#endif
 }

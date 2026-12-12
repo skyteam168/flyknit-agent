@@ -422,6 +422,17 @@ public class AutoApprovalTests
         Assert.Equal(RiskLevel.Confirm, voidIt.Level);
         Assert.Equal(CommandEffect.Destructive, voidIt.Effect);
         Assert.Equal(RiskLevel.Confirm, DesktopRisk.Key(snap, DesktopKeys.Parse("Delete", out _), "", Allowed, PermissionMode.Workspace, true, null, TrustedErp).Level);
+        // Mac：⌘Q 退出程序、⌘Delete 删除所选（按键里的 Ctrl 在 Mac 上按 ⌘ 发），预先授权也照样问
+        var quit = DesktopKeys.Parse("Ctrl+Q", out _);
+        if (quit is not null)
+        {
+            Assert.Equal(RiskLevel.Confirm, DesktopRisk.Key(snap, quit, "", Allowed, PermissionMode.Workspace, true, null, TrustedErp).Level);
+        }
+        var cmdDelete = DesktopKeys.Parse("Ctrl+Backspace", out _);
+        if (cmdDelete is not null)
+        {
+            Assert.Equal(RiskLevel.Confirm, DesktopRisk.Key(snap, cmdDelete, "", Allowed, PermissionMode.Workspace, true, null, TrustedErp).Level);
+        }
         Assert.Equal(RiskLevel.Confirm, DesktopRisk.Type(snap, snap.Element(5), "1101", false, Allowed, PermissionMode.Workspace, true, null, TrustedErp).Level);
         // 不在 IT 名单里的程序：预先授权也打不开
         Assert.Equal(RiskLevel.Blocked, DesktopRisk.Click(snap, snap.Element(4), new[] { "kingdee" }, PermissionMode.Workspace, true, null, TrustedErp).Level);

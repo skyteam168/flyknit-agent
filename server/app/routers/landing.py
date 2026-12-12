@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -69,6 +70,18 @@ class PublicRelease(BaseModel):
     size: int = 0
     published_at: str = ""
     formats: list[str] = []
+    #: 发布了的 Mac 版（每个芯片一个）。产品页有了才显示 Mac 下载按钮
+    mac: list["PublicMacRelease"] = []
+
+
+class PublicMacRelease(BaseModel):
+    platform: str
+    version: str
+    size: int = 0
+    published_at: str = ""
+
+
+PublicRelease.model_rebuild()
 
 
 def _cache_dir() -> Path:
@@ -160,15 +173,18 @@ async def rotate_landing_ticket(
 
 # ---------- 公开（产品页用，不需要登录） ----------
 
-async def _ready(session: AsyncSession) -> tuple[dict, ClientRelease, EnrollmentTicket] | None:
+async def _open(session: AsyncSession) -> tuple[dict, EnrollmentTicket] | None:
+    """产品页下载打开了、专用凭证还有效：返回（配置, 凭证）。"""
     conf = await settings_store.get_value(session, KEY, DEFAULT)
     if not conf.get("enabled"):
         return None
     ticket = await _valid_ticket(session, conf)
-    latest = await releases._latest(session)
-    if ticket is None or latest is None or not releases._release_path(latest).exists():
-        return None
-    return conf, latest, ticket
+    return None if ticket is None else (conf, ticket)
+
+
+async def _published(session: AsyncSession, platform: str) -> ClientRelease | None:
+    latest = await releases._latest(session, platform)
+    return latest if latest is not None and releases._release_path(latest).exists() else None
 
 
 _formats_cache: dict[str, list[str]] = {}
@@ -197,10 +213,18 @@ def _offered(conf: dict, latest: ClientRelease) -> list[str]:
 @router.get("/public/release", response_model=PublicRelease)
 async def public_release(session: AsyncSession = Depends(get_session)):
     """产品页显示的版本信息。没开放下载时只告诉页面「暂未开放」，不透露别的。"""
-    ready = await _ready(session)
-    if ready is None:
+    opened = await _open(session)
+    if opened is None:
         return PublicRelease(download_enabled=False)
-    conf, latest, _ = ready
+    conf, _ = opened
+    latest = await _published(session, releases.WINDOWS)
+    mac = [PublicMacRelease(platform=p, version=r.version, size=r.size,
+                            published_at=r.created_at.isoformat() if r.created_at else "")
+           for p in releases.MAC_PLATFORMS if (r := await _published(session, p)) is not None]
+    if latest is None and not mac:
+        return PublicRelease(download_enabled=False)
+    if latest is None:
+        return PublicRelease(download_enabled=True, mac=mac)
     return PublicRelease(
         download_enabled=True,
         version=latest.version,
@@ -208,24 +232,39 @@ async def public_release(session: AsyncSession = Depends(get_session)):
         size=latest.size,
         published_at=latest.created_at.isoformat() if latest.created_at else "",
         formats=_offered(conf, latest),
+        mac=mac,
     )
+
+
+def _clean_cache(platform: str, keep: str) -> None:
+    """同一种包（Windows / 某个芯片的 Mac）旧版本、旧凭证的缓存清掉（文件名不以 keep 开头的），别的种类不动。
+    文件名没带系统的是老版本留下的，一起清掉。"""
+    for f in _cache_dir().iterdir():
+        if f.name.startswith(".") or f.name.startswith(keep):
+            continue
+        if f.name.startswith(platform + "-") or not f.name.startswith(tuple(p + "-" for p in releases.PLATFORMS)):
+            f.unlink(missing_ok=True)
 
 
 @router.get("/public/download")
 async def public_download(
     request: Request,
     format: Literal["exe", "zip"] = "exe",
+    platform: Literal["windows", "macos-arm64", "macos-x64"] = "windows",
     session: AsyncSession = Depends(get_session),
 ):
-    """下载最新的员工端（带产品页专用凭证）。exe 是安装程序，zip 是免安装版。"""
-    ready = await _ready(session)
-    if ready is None:
+    """下载最新的员工端（带产品页专用凭证）。Windows：exe 是安装程序，zip 是免安装版；Mac：开通包（zip，.app 旁边一个「双击开通」）。"""
+    opened = await _open(session)
+    latest = await _published(session, platform) if opened else None
+    if opened is None or latest is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "下载暂未开放，请联系 IT 信息科技部")
-    conf, latest, ticket = ready
+    conf, ticket = opened
+    if platform != releases.WINDOWS:
+        return await _mac_download(request, conf, ticket, latest, platform)
     if format == "zip" and "zip" not in _offered(conf, latest):
         # 后台设了「只提供安装程序」：免安装版没有运维代理，装上以后不能自动升级
         raise HTTPException(status.HTTP_404_NOT_FOUND, "产品页只提供安装程序，请下载安装程序（.exe）")
-    cached = _cache_dir() / f"{latest.sha256[:16]}-{ticket.id}.{format}"
+    cached = _cache_dir() / f"{platform}-{latest.sha256[:16]}-{ticket.id}.{format}"
     if not cached.exists():
         folder, stub = releases._package_stub(latest, format)
         token = decrypt(conf["token"])
@@ -236,12 +275,25 @@ async def public_download(
             os.replace(tmp, cached)
         finally:
             tmp.unlink(missing_ok=True)
-        # 旧版本、旧凭证的缓存清掉
-        for f in _cache_dir().iterdir():
-            if f.name != cached.name and not f.name.startswith("."):
-                f.unlink(missing_ok=True)
+        _clean_cache(platform, f"{platform}-{latest.sha256[:16]}-{ticket.id}.")
     log.info("产品页下载 %s %s（%s）", latest.version, format, request.client.host if request.client else "-")
     return releases._package_response(cached, latest.version, format, delete_after=False)
+
+
+async def _mac_download(request: Request, conf: dict, ticket: EnrollmentTicket, latest: ClientRelease, platform: str) -> FileResponse:
+    cached = _cache_dir() / f"{platform}-{latest.sha256[:16]}-{ticket.id}.zip"
+    if not cached.exists():
+        folder = releases.mac_app_folder(latest)
+        tmp = cached.with_name(f".{new_token()[:12]}-{cached.name}")
+        try:
+            provision = releases._provision(conf["server_url"], decrypt(conf["token"]), LABEL, latest.version)
+            await releases.build_mac_package(latest, folder, provision, tmp)
+            os.replace(tmp, cached)
+        finally:
+            tmp.unlink(missing_ok=True)
+        _clean_cache(platform, cached.name)
+    log.info("产品页下载 %s %s（%s）", latest.version, platform, request.client.host if request.client else "-")
+    return FileResponse(cached, media_type="application/zip", filename=f"FlyknitBuddy-{latest.version}-{platform}.zip")
 
 
 @router.get("/public/mobile-app", response_model=PublicMobileApp)

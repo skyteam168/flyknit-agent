@@ -79,6 +79,14 @@
       'dl.s1': 'Tải và chạy bộ cài', 'dl.s2': 'Đăng nhập một chạm bằng tài khoản domain', 'dl.s3': 'Nhấp quả bóng nổi góc phải dưới và nói việc cần làm',
       'dl.req': 'Yêu cầu: Windows 10 / 11 (64-bit) · cần kết nối mạng nội bộ công ty · bộ cài cần quyền quản trị; nếu không có quyền, dùng bản không cần cài',
       'dl.version': 'Phiên bản mới nhất {v} · {size} · phát hành {date}',
+      'hero.downloadMac': 'Tải bản Mac', 'hero.b1mac': 'Windows 10 / 11 · macOS 12+',
+      'dl.subMac': 'Trên Mac: nhấp đúp tệp kích hoạt, chạm vân tay là đăng nhập xong, không cần nhập địa chỉ máy chủ.',
+      'dl.macTitle': 'Bản Mac', 'dl.macArm': 'Tải bản Mac (chip Apple)', 'dl.macIntel': 'Tải bản Mac (Intel)',
+      'dl.macChip': 'Không biết máy dùng chip gì? Bấm menu Apple ở góc trên bên trái → «Giới thiệu về máy Mac này»: thấy M1, M2, M3, M4… là chip Apple, thấy Intel thì chọn Intel.',
+      'dl.macVersion': 'Bản Mac {v}',
+      'dl.m1': 'Giải nén, kéo FlyknitBuddy vào «Ứng dụng»', 'dl.m2': 'Nhấp đúp tệp «双击开通» bên cạnh', 'dl.m3': 'Chạm vân tay (hoặc nhập mật khẩu máy) là đăng nhập xong',
+      'dl.reqMac': 'Mac: macOS 12 trở lên · cần kết nối mạng nội bộ công ty · không cần quyền quản trị; lần đầu mở cần vào «Cài đặt hệ thống → Quyền riêng tư & Bảo mật» bấm «Vẫn mở»',
+      'faq.q9': 'Mac báo «không thể mở» hoặc «không thể xác minh nhà phát triển» thì làm sao?', 'faq.a9': 'Lần đầu mở, macOS sẽ chặn một lần. Mở «Cài đặt hệ thống → Quyền riêng tư & Bảo mật», kéo xuống tới FlyknitBuddy, bấm «Vẫn mở» và nhập mật khẩu máy, sau đó sẽ không hỏi nữa. Nếu nhấp đúp «双击开通» mà máy hỏi chọn ứng dụng để mở, hãy kéo FlyknitBuddy vào «Ứng dụng» và mở nó một lần rồi thử lại.',
       'faq.kicker': 'Hỏi đáp', 'faq.title': 'Có thể bạn muốn biết',
       'faq.q1': 'Có mất phí không? Có phải tự đăng ký tài khoản không?', 'faq.a1': 'Không. FlyknitBuddy là công cụ nội bộ, cài xong đăng nhập bằng tài khoản domain công ty. Mỗi ngày có hạn mức sử dụng, dùng hết có thể liên hệ IT để điều chỉnh.',
       'faq.q2': 'Hội thoại và tệp của tôi có bị người khác xem không?', 'faq.a2': 'Hội thoại và tệp lưu trên máy của bạn và máy chủ nội bộ, không gửi ra ngoài công ty. Theo quy định công ty, IT có thể tra cứu nhật ký kiểm tra khi cần.',
@@ -229,6 +237,14 @@
       'dl.s1': 'Download and run the installer', 'dl.s2': 'Sign in with your domain account', 'dl.s3': 'Click the floating ball and say what you need',
       'dl.req': 'Requirements: Windows 10 / 11 (64-bit) · company network access · the installer needs administrator rights; use the portable version otherwise',
       'dl.version': 'Latest version {v} · {size} · released {date}',
+      'hero.downloadMac': 'Download for Mac', 'hero.b1mac': 'Windows 10 / 11 · macOS 12+',
+      'dl.subMac': 'On a Mac: double-click the setup file and touch the fingerprint sensor to sign in — no server address to type.',
+      'dl.macTitle': 'Mac version', 'dl.macArm': 'Download for Mac (Apple chip)', 'dl.macIntel': 'Download for Mac (Intel)',
+      'dl.macChip': 'Not sure which chip? Click the Apple menu at the top left → "About This Mac": M1, M2, M3, M4… means Apple chip; Intel means Intel.',
+      'dl.macVersion': 'Mac version {v}',
+      'dl.m1': 'Unzip and drag FlyknitBuddy into Applications', 'dl.m2': 'Double-click "双击开通" next to it', 'dl.m3': 'Touch the fingerprint sensor (or type your login password) and you’re in',
+      'dl.reqMac': 'Mac: macOS 12 or later · company network access · no administrator rights needed; the first time, click "Open Anyway" in System Settings → Privacy & Security',
+      'faq.q9': 'My Mac says the app "can’t be opened" or the developer "can’t be verified" — what now?', 'faq.a9': 'macOS stops the app once the first time. Open System Settings → Privacy & Security, scroll down to FlyknitBuddy, click "Open Anyway" and enter your login password; it won’t ask again. If double-clicking "双击开通" asks which app to open it with, drag FlyknitBuddy into Applications, open it once and try again.',
       'faq.kicker': 'FAQ', 'faq.title': 'Questions you may have',
       'faq.q1': 'Does it cost anything? Do I need to sign up?', 'faq.a1': 'No. FlyknitBuddy is an internal tool: install it and sign in with your company domain account. There is a daily usage quota; contact IT if you need more.',
       'faq.q2': 'Can others see my chats and files?', 'faq.a2': 'Chats and files are stored on your PC and the company\u2019s internal server and never leave the company. Under company policy, IT may review audit records when necessary.',
@@ -309,7 +325,9 @@
       'cl.more': 'See the full changelog →',
     },
   }
-  DICT.zh = { 'dl.version': '最新版本 {v} · {size} · {date} 发布', 'mob.version': '版本 {v} · {size}', 'mob.closed': '手机 App 暂未开放下载，请联系 IT 信息科技部。' }
+  DICT.zh = { 'dl.version': '最新版本 {v} · {size} · {date} 发布', 'hero.downloadMac': '下载 Mac 版', 'hero.b1mac': 'Windows 10 / 11 · macOS 12+',
+    'dl.subMac': 'Mac 上双击开通文件、按一下指纹就登录，不用填服务器地址。', 'dl.macVersion': 'Mac 版 {v}',
+    'mob.version': '版本 {v} · {size}', 'mob.closed': '手机 App 暂未开放下载，请联系 IT 信息科技部。' }
 
   var TYPING = {
     zh: ['把 D:\\日报 里 9 月的日报按车间汇总成一张 Excel 表', '把这份通知翻译成越南语，排版成可以打印的 Word', '每周五下午生成质检周报，保存到 D:\\报表', '给供应商写一封英文邮件，询问 10 月面料交期'],
@@ -467,6 +485,47 @@
     return bytes >= 1048576 ? (bytes / 1048576).toFixed(0) + ' MB' : Math.max(1, Math.round(bytes / 1024)) + ' KB'
   }
 
+  // Mac 的浏览器：主按钮换成 Mac 版、步骤换成 Mac 的三步（iPad 的 Safari 也自称 Macintosh，靠触屏排除）
+  var isMac = /Macintosh|Mac OS X/.test(navigator.userAgent) && !(navigator.maxTouchPoints > 1)
+  var macBox = document.getElementById('dl-mac')
+  var macMeta = document.getElementById('dl-mac-meta')
+  var macBtns = { 'macos-arm64': document.getElementById('dl-mac-arm64'), 'macos-x64': document.getElementById('dl-mac-x64') }
+  Object.keys(macBtns).forEach(function (p) { macBtns[p].href = API + '/api/v1/public/download?platform=' + p })
+
+  function setKey(el, key) {
+    el.setAttribute('data-i18n', key)
+    var text = t(key)
+    if (text != null) el.textContent = text
+  }
+
+  function renderMac(ok) {
+    var mac = (ok && release.mac) || []
+    var has = {}
+    mac.forEach(function (m) { has[m.platform] = m })
+    macBox.hidden = !mac.length
+    Object.keys(macBtns).forEach(function (p) {
+      macBtns[p].hidden = !has[p]
+      // Mac 上打开时 Mac 按钮是主按钮
+      macBtns[p].classList.toggle('primary', isMac)
+      macBtns[p].classList.toggle('ghost', !isMac)
+    })
+    var versions = mac.map(function (m) { return m.version }).filter(function (v, i, a) { return a.indexOf(v) === i })
+    macMeta.textContent = versions.length ? t('dl.macVersion').replace('{v}', versions.join(' / ')) : ''
+    var macFirst = isMac && mac.length > 0
+    document.getElementById('dl-steps-win').hidden = macFirst
+    document.getElementById('dl-steps-mac').hidden = !macFirst
+    document.getElementById('dl-req-mac').hidden = !mac.length
+    setKey(document.getElementById('hero-b1'), mac.length ? 'hero.b1mac' : 'hero.b1')
+    var hero = document.getElementById('hero-dl')
+    hero.querySelector('use').setAttribute('href', macFirst ? '#i-apple' : '#i-windows')
+    setKey(hero.querySelector('span'), macFirst ? 'hero.downloadMac' : 'hero.download')
+    setKey(document.querySelector('.dl-sub'), macFirst ? 'dl.subMac' : 'dl.sub')
+    // Mac 上把 Mac 那一块放到 Windows 按钮前面
+    var actions = document.getElementById('dl-actions')
+    if (macFirst && macBox.nextElementSibling !== actions) actions.parentNode.insertBefore(macBox, actions)
+    if (macFirst) { exeBtn.classList.remove('primary'); exeBtn.classList.add('ghost') }
+  }
+
   function renderRelease() {
     if (release === null) return
     var ok = release && release.download_enabled
@@ -483,8 +542,9 @@
     zipBtn.hidden = ok && formats.indexOf('zip') < 0
     if (ok) {
       var date = release.published_at ? new Date(release.published_at).toLocaleDateString(HTML_LANG[lang]) : ''
-      meta.textContent = t('dl.version').replace('{v}', release.version).replace('{size}', size(release.size)).replace('{date}', date)
+      meta.textContent = release.version ? t('dl.version').replace('{v}', release.version).replace('{size}', size(release.size)).replace('{date}', date) : ''
     }
+    renderMac(ok)
   }
 
   fetch(API + '/api/v1/public/release', { cache: 'no-store' })

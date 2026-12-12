@@ -198,6 +198,11 @@ async def test_heartbeat_reports_install_kind_and_webview(client, device_headers
     row = await beat(install_kind="portable", webview_version="109.0.1518.140")
     assert row["install_kind"] == "portable" and row["webview_version"] == "109.0.1518.140"
 
+    # Mac 版报 mac：后台显示「暂不自动升级」
+    row = await beat(install_kind="mac")
+    assert row["install_kind"] == "mac"
+    row = await beat(install_kind="portable", webview_version="109.0.1518.140")
+
     # 认不出的值不存，也不把上次的好数据冲掉
     row = await beat(install_kind="<script>", webview_version="1; drop table")
     assert row["install_kind"] == "portable" and row["webview_version"] == "109.0.1518.140"

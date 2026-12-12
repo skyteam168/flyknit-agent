@@ -56,6 +56,27 @@ public sealed record CommandAnalysis(
 /// </summary>
 public static class CommandAnalyzer
 {
+    private static readonly AsyncLocal<bool?> DialectOverride = new();
+
+    /// <summary>
+    /// 命令按 Unix 写法（zsh / bash，Mac 上 run_shell 用的）判，而不是 PowerShell / cmd。
+    /// 跟着系统走：Windows 上永远是 false，Windows 的判定和以前完全一样。
+    /// </summary>
+    public static bool UnixDialect => DialectOverride.Value ?? !OperatingSystem.IsWindows();
+
+    /// <summary>单测用：在当前异步流程里固定按哪种写法判，用完 Dispose 还原。</summary>
+    internal static IDisposable UseDialect(bool unix)
+    {
+        var before = DialectOverride.Value;
+        DialectOverride.Value = unix;
+        return new Restore(() => DialectOverride.Value = before);
+    }
+
+    private sealed class Restore(Action undo) : IDisposable
+    {
+        public void Dispose() => undo();
+    }
+
     // ---------- 只读：查询、列目录、看内容 ----------
     private static readonly HashSet<string> ReadVerbs = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -195,8 +216,9 @@ public static class CommandAnalyzer
             return new CommandAnalysis(Array.Empty<CommandSegment>(), CommandEffect.Unknown, "命令为空", false, null, Array.Empty<string>());
         }
 
+        var unix = UnixDialect;
         string? indirection = null;
-        foreach (var (pattern, reason) in Indirections)
+        foreach (var (pattern, reason) in unix ? Indirections.Concat(UnixCommandRules.Indirections) : Indirections)
         {
             if (pattern.IsMatch(command))
             {
@@ -209,6 +231,10 @@ public static class CommandAnalyzer
         foreach (Match m in RedirectTarget.Matches(command))
         {
             var target = m.Groups[1].Value.Trim('"');
+            if (unix && (target.StartsWith('&') || target is "/dev/stdout" or "/dev/stderr" or "/dev/tty"))
+            {
+                continue; // >&2、2>&1：只是换个输出口
+            }
             if (target.Length > 0 && !NullSinks.Contains(target) && !written.Contains(target, StringComparer.OrdinalIgnoreCase))
             {
                 written.Add(target);
@@ -216,18 +242,18 @@ public static class CommandAnalyzer
         }
 
         var segments = new List<CommandSegment>();
-        foreach (var raw in SplitSegments(command))
+        foreach (var raw in SplitSegments(command, unix))
         {
             var text = raw.Trim();
             if (text.Length == 0)
             {
                 continue;
             }
-            segments.Add(Classify(text, written));
+            segments.Add(Classify(text, written, unix));
         }
         if (segments.Count == 0)
         {
-            segments.Add(Classify(command, written));
+            segments.Add(Classify(command, written, unix));
         }
 
         var worst = segments.OrderByDescending(s => CommandAnalysis.Rank(s.Effect)).First();
@@ -247,7 +273,7 @@ public static class CommandAnalyzer
         }
         var seg = analysis.Segments[0];
         var exe = seg.Executable;
-        if (exe.Length == 0 || Interpreters.Contains(exe))
+        if (exe.Length == 0 || Interpreters.Contains(exe) || UnixDialect && UnixCommandRules.Interpreters.Contains(exe))
         {
             return null;
         }
@@ -260,7 +286,10 @@ public static class CommandAnalyzer
         return exe.ToLowerInvariant();
     }
 
-    public static IEnumerable<string> SplitSegments(string command)
+    public static IEnumerable<string> SplitSegments(string command) => SplitSegments(command, false);
+
+    /// <param name="unix">Unix 写法：2&gt;&amp;1、&amp;&gt; 里的 &amp; 不是「后台执行」分隔符。</param>
+    internal static IEnumerable<string> SplitSegments(string command, bool unix)
     {
         // 引号内的分隔符不算分隔符
         var parts = new List<string>();
@@ -285,6 +314,11 @@ public static class CommandAnalyzer
                 continue;
             }
             var rest = command.AsSpan(i);
+            if (unix && c == '&' && (i > 0 && command[i - 1] is '>' or '<' || i + 1 < command.Length && command[i + 1] == '>'))
+            {
+                current.Append(c);
+                continue;
+            }
             var sep = rest.StartsWith("&&") || rest.StartsWith("||") ? 2
                 : c is ';' or '|' or '&' or '\n' ? 1
                 : 0;
@@ -301,9 +335,23 @@ public static class CommandAnalyzer
         return parts;
     }
 
-    private static CommandSegment Classify(string segment, List<string> written)
+    private static CommandSegment Classify(string segment, List<string> written, bool unix = false)
     {
         var text = Regex.Replace(segment, @"\s+", " ").Trim();
+        if (unix)
+        {
+            var tokens = DevCommandRules.Tokens(text.TrimStart('(', '{', ' ').TrimEnd(')', '}', ' '));
+            // 重定向（> a.txt、2>&1）不是参数
+            tokens = tokens.Where(t => !Regex.IsMatch(t, @"^\d*[<>]")).ToList();
+            var unixRedirects = written.Count > 0 && RedirectTarget.Matches(segment).Any(m => written.Contains(m.Groups[1].Value.Trim('"')));
+            var (uexe, effect, reason, start) = UnixCommandRules.Classify(tokens, unixRedirects);
+            if (effect != CommandEffect.Unknown || reason.Length > 0)
+            {
+                return new CommandSegment(segment, uexe, string.Join(' ', tokens.Skip(start + 1)), effect, reason);
+            }
+            // 这里不认识的（npm、pip、dotnet、docker…）按两边通用的规则判，去掉前面的 FOO=1、nohup 这些
+            text = string.Join(' ', tokens.Skip(start));
+        }
         // 去掉 PowerShell 的调用操作符和前置的环境变量赋值
         text = Regex.Replace(text, @"^&\s*", "");
         var exeRaw = FirstToken(text);

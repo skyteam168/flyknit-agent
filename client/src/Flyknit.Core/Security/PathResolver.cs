@@ -134,7 +134,10 @@ public static class PathResolver
             // 是中间的 shortcut 指向外面，payroll.txt 自己并不是链接。
             var realParent = RealPath(parent, depth + 1);
             var combined = Path.Combine(realParent, Path.GetFileName(path));
-            return LinkTargetOf(combined);
+            var target = LinkTargetOf(combined);
+            // 链接指向的地方本身的路径里还可能经过链接（ws-link → /var/folders/…/workspace，Mac 的 /var 又是 /private/var）：
+            // 跟过去以后整条再解析一遍，不然同一个文件夹会有两种写法，「在不在工作区里」就判错了
+            return target == combined ? combined : RealPath(target, depth + 1);
         }
         catch (Exception)
         {

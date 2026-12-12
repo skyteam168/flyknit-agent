@@ -145,6 +145,10 @@ public sealed class MachineInfo
 
     private static string ReadMachineGuid()
     {
+        if (OperatingSystem.IsMacOS())
+        {
+            return ReadMacPlatformUuid();
+        }
         if (!OperatingSystem.IsWindows())
         {
             return "";
@@ -164,5 +168,40 @@ public sealed class MachineInfo
             // 读不到就空着，不影响其它信息上报
         }
         return "";
+    }
+
+    /// <summary>
+    /// Mac 的系统标识：IOPlatformUUID（主板上的硬件 UUID，重装系统也不变）。
+    /// 和 Windows 的 MachineGuid 用途一样：同一台电脑重新登录时服务端沿用原来的设备记录。
+    /// </summary>
+    private static string ReadMacPlatformUuid()
+    {
+        try
+        {
+            var psi = new System.Diagnostics.ProcessStartInfo("/usr/sbin/ioreg", "-rd1 -c IOPlatformExpertDevice")
+            {
+                RedirectStandardOutput = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+            using var p = System.Diagnostics.Process.Start(psi);
+            if (p is null)
+            {
+                return "";
+            }
+            var text = p.StandardOutput.ReadToEnd();
+            p.WaitForExit(3000);
+            return ParsePlatformUuid(text);
+        }
+        catch (Exception)
+        {
+            return "";
+        }
+    }
+
+    internal static string ParsePlatformUuid(string ioreg)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(ioreg, "\"IOPlatformUUID\"\\s*=\\s*\"([0-9A-Fa-f-]{8,})\"");
+        return m.Success ? m.Groups[1].Value.ToLowerInvariant() : "";
     }
 }

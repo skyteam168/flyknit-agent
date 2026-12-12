@@ -183,6 +183,8 @@ class TicketIn(BaseModel):
     label: str = Field(default="", max_length=200)
     #: exe：安装程序（IT 双击一次，员工端和运维代理一起装好）；zip：解压即用（只有员工端）
     format: Literal["zip", "exe"] = "zip"
+    #: windows：上面两种格式；macos-*：Mac 开通包（程序 + 「双击开通」文件的 zip），format 不看
+    platform: Literal["windows", "macos-arm64", "macos-x64"] = "windows"
 
 
 class TicketOut(BaseModel):
@@ -627,6 +629,8 @@ class ReleaseOut(BaseModel):
     created_at: datetime
     #: 记录还在、服务器上的 zip 却没了（data 目录被清过、换了部署目录之类）：这个版本发不出去，要重新上传
     file_missing: bool = False
+    #: windows / macos-arm64 / macos-x64
+    platform: str = "windows"
 
 
 class ReleasePatch(BaseModel):
@@ -644,6 +648,8 @@ class ClientUpdateOut(BaseModel):
     size: int = 0
     #: 客户端下完自己算一遍，对不上就不装
     sha256: str = ""
+    #: 这个包是哪个系统的。Mac 版只装和自己一样的（老服务端不回这个字段，Mac 版就当没有更新）
+    platform: str = "windows"
 
 
 # ---------- MCP 连接器 ----------

@@ -29,6 +29,8 @@ server/data/
 
 # 员工端打包产物（client/scripts/publish-client.ps1）
 client/publish/
+# Mac 版发版包（client/src/Flyknit.Mac/publish-mac.sh）
+client/dist-mac/
 
 # WebView2 离线安装包（publish-client.ps1 -WithWebView2Runtime），从微软官网下载，不进仓库
 client/redist/

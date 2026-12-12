@@ -1,7 +1,8 @@
 // 登录窗口和宿主（LoginWindow.cs）之间的消息。没登录时还没有主界面那套 bridge，这里单独一份，越简单越好：
 // 页面发 { id, type, ... }，宿主回 { id, ok, data | error }。
 
-export type LoginKind = 'domain' | 'local'
+/** mac：Mac 上由系统确认（指纹或开机密码），没有「账号密码」那一页 */
+export type LoginKind = 'domain' | 'local' | 'mac'
 
 export interface Account {
   /** DOMAIN\user */
@@ -18,6 +19,8 @@ export interface InitInfo {
   server: string
   lang: string
   version: string
+  /** Mac：员工双击的开通文件无效 */
+  provisionError?: boolean
 }
 
 export interface LegalDoc {
@@ -89,20 +92,23 @@ export const host = {
 }
 
 // ---------- 浏览器里开发预览用的假宿主 ----------
-// ?kind=local 看本机账号，?provisioned=0 看手动连接，?fail=1 看出错
+// ?kind=local 看本机账号，?kind=mac 看 Mac，?provisioned=0 看手动连接，?fail=1 看出错
 
 const params = new URLSearchParams(location.search)
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 async function mock<T>(type: string, payload: Record<string, unknown>): Promise<T> {
   await sleep(type === 'init' ? 50 : 700)
-  const kind: LoginKind = params.get('kind') === 'local' ? 'local' : 'domain'
+  const k = params.get('kind')
+  const kind: LoginKind = k === 'local' || k === 'mac' ? k : 'domain'
   switch (type) {
     case 'init':
       return {
         account: kind === 'domain'
           ? { display: 'SHENZHOU\\nguyen.van.a', user: 'nguyen.van.a', domain: 'SHENZHOU', kind }
-          : { display: 'PC-QC-017\\worker', user: 'worker', domain: 'PC-QC-017', kind },
+          : kind === 'mac'
+            ? { display: '张三', user: 'zhangsan', domain: '', kind }
+            : { display: 'PC-QC-017\\worker', user: 'worker', domain: 'PC-QC-017', kind },
         provisioned: params.get('provisioned') !== '0',
         server: 'http://10.0.0.5:8000',
         lang: params.get('lang') ?? 'zh-CN',

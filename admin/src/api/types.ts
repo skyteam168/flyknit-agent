@@ -526,7 +526,11 @@ export interface Release {
   created_at: string
   /** 服务器上的 zip 没了：发不出去，要重新上传 */
   file_missing?: boolean
+  /** windows / macos-arm64 / macos-x64（老服务端不回，当 windows） */
+  platform?: ReleasePlatform
 }
+
+export type ReleasePlatform = 'windows' | 'macos-arm64' | 'macos-x64'
 
 /** 安装凭证：每下载一次员工端安装包生成一张，吊销后用那个包新装的电脑注册不上 */
 export interface EnrollmentTicket {

@@ -109,6 +109,9 @@ public sealed class ClientUpdate
 
     /// <summary>下完自己算一遍。对不上就不装。</summary>
     [JsonPropertyName("sha256")] public string Sha256 { get; set; } = "";
+
+    /// <summary>这个包是哪个系统的（windows / macos-arm64 / macos-x64）。老服务端不回，空着。</summary>
+    [JsonPropertyName("platform")] public string Platform { get; set; } = "";
 }
 
 /// <summary>公司技能库里的一个技能。</summary>
@@ -386,13 +389,14 @@ public sealed class FlyknitServerClient : IChatGateway, IEmbeddingGateway, Flykn
     /// 用安装包里的安装凭证注册（员工点了「登录」）。员工身份由本机确认过：域账号是 Windows 已验证的，本机账号刚校验过密码。
     /// </summary>
     /// <param name="agreedLegal">登录界面上同意的用户协议和隐私政策版本（<see cref="GetLegalAsync"/> 给的 versions）。</param>
-    public Task<DeviceRegistration> RegisterWithTicketAsync(string ticket, Setup.WindowsAccount account, string agreedLegal, string uiLanguage, string clientVersion, CancellationToken ct) =>
+    /// <param name="loginMethod">不填按账号算 domain / local；Mac 由系统确认（指纹 / 开机密码）后传 "mac"。</param>
+    public Task<DeviceRegistration> RegisterWithTicketAsync(string ticket, Setup.WindowsAccount account, string agreedLegal, string uiLanguage, string clientVersion, CancellationToken ct, string? loginMethod = null) =>
         PostRegistrationAsync(new
         {
             ticket,
             agreed_legal = agreedLegal,
-            login_method = account.Kind == Setup.LoginKind.Domain ? "domain" : "local",
-            domain = account.Kind == Setup.LoginKind.Domain ? account.Domain : "",
+            login_method = loginMethod ?? (account.Kind == Setup.LoginKind.Domain ? "domain" : "local"),
+            domain = loginMethod is null && account.Kind == Setup.LoginKind.Domain ? account.Domain : "",
             machine_name = account.MachineName,
             user_name = account.Display,
             os_version = Environment.OSVersion.VersionString,
@@ -1489,11 +1493,11 @@ public sealed class FlyknitServerClient : IChatGateway, IEmbeddingGateway, Flykn
         return string.IsNullOrEmpty(sha) ? null : sha;
     }
 
-    /// <summary>有没有比 currentVersion 更新的版本。</summary>
-    public async Task<ClientUpdate> CheckUpdateAsync(string currentVersion, CancellationToken ct)
+    /// <summary>有没有比 currentVersion 更新的版本。platform 不填 = Windows（老服务端也只认这个）。</summary>
+    public async Task<ClientUpdate> CheckUpdateAsync(string currentVersion, CancellationToken ct, string? platform = null)
     {
         using var req = Authorized(HttpMethod.Get,
-            $"api/v1/client/update?version={Uri.EscapeDataString(currentVersion)}");
+            $"api/v1/client/update?version={Uri.EscapeDataString(currentVersion)}{PlatformQuery(platform)}");
         using var resp = await SendAsync(req, ct);
         await EnsureOk(resp, ct);
         return await resp.Content.ReadFromJsonAsync<ClientUpdate>(cancellationToken: ct) ?? new();
@@ -1503,10 +1507,10 @@ public sealed class FlyknitServerClient : IChatGateway, IEmbeddingGateway, Flykn
     /// 下载安装包。一两百 MB，所以边下边写，并通过 progress 回报进度（0~1）。
     /// </summary>
     public async Task DownloadUpdateAsync(string version, string destination,
-                                          Action<double>? progress, CancellationToken ct)
+                                          Action<double>? progress, CancellationToken ct, string? platform = null)
     {
         using var req = Authorized(HttpMethod.Get,
-            $"api/v1/client/update/download?version={Uri.EscapeDataString(version)}");
+            $"api/v1/client/update/download?version={Uri.EscapeDataString(version)}{PlatformQuery(platform)}");
         using var resp = await SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ResponseTimeout, ct);
         await EnsureOk(resp, ct);
 
@@ -1527,6 +1531,9 @@ public sealed class FlyknitServerClient : IChatGateway, IEmbeddingGateway, Flykn
             }
         }
     }
+
+    private static string PlatformQuery(string? platform) =>
+        string.IsNullOrEmpty(platform) ? "" : "&platform=" + Uri.EscapeDataString(platform);
 
     public async Task<ChatTurn> CompleteAsync(ChatRequest request, IStreamSink? sink, CancellationToken ct)
     {

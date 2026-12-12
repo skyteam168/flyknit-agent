@@ -30,6 +30,41 @@ public static class Provisioning
         }
     }
 
+    /// <summary>Mac 开通包里和程序放在一起的开通文件的扩展名（员工双击它，见 docs/macos.md「登录」）。</summary>
+    public const string MacExtension = ".flyknit";
+
+    /// <summary>
+    /// 员工双击的开通文件（Mac 开通包里的「双击开通.flyknit」）：内容有效就存成数据目录里的 flyknit.provision.json，
+    /// 返回读到的开通信息；无效（不是开通文件、地址不是 http(s)、没有凭证、太大）返回 null，不动原来的。
+    /// </summary>
+    public static Provision? Import(string file, string dataDirectory)
+    {
+        try
+        {
+            var info = new FileInfo(file);
+            if (!info.Exists || info.Length > 64 * 1024)
+            {
+                return null;
+            }
+            var text = File.ReadAllText(file);
+            var provision = Parse(text);
+            if (provision is null)
+            {
+                return null;
+            }
+            Directory.CreateDirectory(dataDirectory);
+            var target = Path.Combine(dataDirectory, FileName);
+            var temp = target + ".tmp";
+            File.WriteAllText(temp, text);
+            File.Move(temp, target, overwrite: true);
+            return provision;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>
     /// IT 用新的安装程序重装过（比如第一次下载时服务器地址填错了）：程序目录里的开通文件换了服务器，
     /// 而员工还登录在旧开通文件的那台服务器上。这时该让员工按新的重新登录，不然员工端永远连着旧地址。
@@ -54,8 +89,24 @@ public static class Provisioning
         }
         try
         {
-            using var doc = JsonDocument.Parse(File.ReadAllText(path));
+            return Parse(File.ReadAllText(path));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private static Provision? Parse(string text)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(text);
             var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                return null;
+            }
             string Str(string name) => root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()!.Trim() : "";
             var url = Str("server_url").TrimEnd('/');
             var ticket = Str("ticket");
@@ -65,7 +116,7 @@ public static class Provisioning
             }
             return new Provision(url, ticket, Str("label"));
         }
-        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        catch (JsonException)
         {
             return null;
         }

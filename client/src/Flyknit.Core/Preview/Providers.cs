@@ -544,3 +544,62 @@ public sealed class FileInfoPreviewProvider : IPreviewProvider
         _ => null,
     };
 }
+
+/// <summary>
+/// Keynote / Pages / Numbers：格式是苹果私有的，正文解析不了；文件里自带一张封面预览图（第一页 / 第一张表），拿出来显示。
+/// 不用打开 App，Windows 上也能看。新版是单个压缩包，老版可能是文件夹形式的包，两种都认。
+/// </summary>
+public sealed class IWorkPreviewProvider : ExtensionPreviewProvider
+{
+    /// <summary>预览图在包里的位置，按新旧版本依次找。</summary>
+    internal static readonly string[] PreviewEntries = { "preview.jpg", "preview-web.jpg", "QuickLook/Preview.jpg", "QuickLook/Thumbnail.jpg", "preview-micro.jpg" };
+
+    public override string Name => "iWork";
+
+    protected override IReadOnlySet<string> Extensions { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "key", "pages", "numbers" };
+
+    public override bool CanHandle(string path) => base.CanHandle(path.TrimEnd('/', '\\'));
+
+    public override async Task<PreviewDocument> LoadAsync(string path, CancellationToken ct)
+    {
+        path = path.TrimEnd('/', '\\');
+        var app = Ext(path) switch { "key" => "Keynote", "pages" => "Pages", _ => "Numbers" };
+        byte[]? image = null;
+        if (Directory.Exists(path))
+        {
+            var hit = PreviewEntries.Select(e => Path.Combine(path, e)).FirstOrDefault(File.Exists);
+            if (hit is not null && new FileInfo(hit).Length <= ImagePreviewProvider.MaxBytes)
+            {
+                image = await File.ReadAllBytesAsync(hit, ct);
+            }
+        }
+        else
+        {
+            try
+            {
+                using var zip = ZipFile.OpenRead(path);
+                var entry = PreviewEntries.Select(zip.GetEntry).FirstOrDefault(e => e is not null);
+                if (entry is not null && entry.Length <= ImagePreviewProvider.MaxBytes)
+                {
+                    await using var stream = entry.Open();
+                    using var buffer = new MemoryStream();
+                    await stream.CopyToAsync(buffer, ct);
+                    image = buffer.ToArray();
+                }
+            }
+            catch (InvalidDataException)
+            {
+                // 不是压缩包：当作没有预览图
+            }
+        }
+        if (image is null)
+        {
+            return PreviewDocument.Unavailable($"这个 {app} 文件里没有预览图，请用 {app} 打开");
+        }
+        return new PreviewDocument(PreviewKind.Image)
+        {
+            DataUrl = $"data:image/jpeg;base64,{Convert.ToBase64String(image)}",
+            Notice = $"{app} 文件的封面预览（第一页），完整内容请用 {app} 打开",
+        };
+    }
+}

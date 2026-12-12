@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { openSearch as openSearchUi } from '../features/search/store'
+import { displayKeys, isMacHost } from '../shortcuts'
 import { meeting, openMeeting } from '../features/meeting/store'
 import UserMenu from '../features/usermenu/UserMenu.vue'
 import { openProjects } from '../features/projects/store'
@@ -511,7 +512,7 @@ onBeforeUnmount(() => {
   clearTimeout(moreTimer)
 })
 const userMenuOpen = ref(false)
-const searchKeys = computed(() => state.shortcuts.find((s) => s.id === 'search.open')?.binding || 'Ctrl+K')
+const searchKeys = computed(() => displayKeys(state.shortcuts.find((s) => s.id === 'search.open')?.binding || (isMacHost() ? 'Meta+K' : 'Ctrl+K')))
 function openSearchPalette() {
   openSearchUi()
   emit('navigate')

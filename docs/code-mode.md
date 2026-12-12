@@ -47,7 +47,7 @@
   - 快速修改：在编辑器里直接写怎么改，回车交给 AI（只改选中的这几行）；AI 正在做别的事时先放进输入框。
   - 焦点在编辑器里时 Ctrl+L / Ctrl+K / Ctrl+S 归编辑器（`shortcuts.ts` 让出这三个键），其他全局快捷键照常。
 - **终端（参照 VS Code）**：底部「终端」左边是画面、右边是列表。
-  - 员工自己的 PowerShell：Windows 伪控制台（`Core/Terminal/PseudoConsole`，ConPTY）+ xterm.js，能开多个（最多 6 个），起在对话的工作区；
+  - 员工自己的 PowerShell：Windows 伪控制台（`Core/Terminal/PseudoConsole`，ConPTY）+ xterm.js（Mac 上是伪终端里的登录 shell，`Core/Terminal/UnixPty`，见 docs/macos.md），能开多个（最多 6 个），起在对话的工作区；
     只在开发者工具开着时能开；内容不经过 AI、不进日志（日志只记开 / 关）；程序退出时一并关掉。
   - AI 跑的命令（`run_shell`，包括一直跑着的后台命令）：看输出，还在跑的可以停。AI 的命令照样走命令确认。
 - **对话里**：

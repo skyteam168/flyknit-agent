@@ -14,10 +14,14 @@ public class ShellAutomationTests : IDisposable
     private readonly string _temp = Directory.CreateTempSubdirectory("flyknit-temp").FullName;
     private readonly string? _oldTemp = Environment.GetEnvironmentVariable("FLYKNIT_TEST_TEMP");
 
+    // 这些都是 PowerShell 写法：在 Mac / Linux 上跑测试时也按 Windows 的命令规则判
+    private readonly IDisposable _dialect = CommandAnalyzer.UseDialect(unix: false);
+
     public ShellAutomationTests() => Environment.SetEnvironmentVariable("FLYKNIT_TEST_TEMP", _temp);
 
     public void Dispose()
     {
+        _dialect.Dispose();
         Environment.SetEnvironmentVariable("FLYKNIT_TEST_TEMP", _oldTemp);
         Directory.Delete(_ws, true);
         Directory.Delete(_temp, true);

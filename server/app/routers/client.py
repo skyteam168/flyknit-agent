@@ -43,7 +43,7 @@ from . import tool_rules
 log = logging.getLogger("flyknit.audit")
 
 #: 员工端上报的安装方式（见 models.Device.install_kind）
-INSTALL_KINDS = ("managed", "setup", "portable")
+INSTALL_KINDS = ("managed", "setup", "portable", "mac")
 router = APIRouter(prefix="/api/v1", tags=["client"])
 
 
@@ -66,7 +66,8 @@ async def register_device(data: DeviceRegisterIn, session: AsyncSession = Depend
     elif not data.enrollment_key or not hmac.compare_digest(data.enrollment_key, get_settings().enrollment_key):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "注册密钥错误")
 
-    method = data.login_method if data.login_method in ("domain", "local") else ""
+    # mac：Mac 上由系统确认（指纹或开机密码），和 local 一样信任来自安装凭证
+    method = data.login_method if data.login_method in ("domain", "local", "mac") else ""
     if ticket is not None and not method:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "缺少登录方式")
     if ticket is not None:

@@ -3,7 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox, type UploadFile, type UploadRawFile } from 'element-plus'
 import { Download, Link, QuestionFilled, Refresh, Upload } from '@element-plus/icons-vue'
 import { api } from '@/api'
-import type { EnrollmentTicket, LandingDownload, Release } from '@/api/types'
+import type { EnrollmentTicket, LandingDownload, Release, ReleasePlatform } from '@/api/types'
 import { auth } from '@/store/auth'
 import { bytes, dateTime, relative } from '@/utils/format'
 
@@ -14,7 +14,11 @@ const loading = ref(false)
 
 // 换掉的是员工电脑上正在跑的程序本身，比下发一条运维指令重得多
 const canPublish = computed(() => !!auth.user?.is_owner && !auth.user?.must_change_password)
-const current = computed(() => releases.value.find((r) => r.published))
+// 员工端分系统发：Windows 一条线（安装包、运维代理都跟它走），Mac 两种芯片各一条
+const PLATFORM_NAME: Record<ReleasePlatform, string> = { windows: 'Windows', 'macos-arm64': 'Mac（Apple 芯片）', 'macos-x64': 'Mac（Intel）' }
+const platformOf = (r: Release): ReleasePlatform => r.platform ?? 'windows'
+const current = computed(() => releases.value.find((r) => r.published && platformOf(r) === 'windows'))
+const currentMac = computed(() => releases.value.filter((r) => r.published && platformOf(r) !== 'windows'))
 const missing = computed(() => releases.value.filter((r) => r.published && r.file_missing).map((r) => r.version))
 
 async function load() {
@@ -33,7 +37,9 @@ async function load() {
 // 员工解压运行后直接点「登录」：域账号一键，本机账号输入 Windows 密码。不用再告诉他们服务器地址和注册密钥
 const tickets = ref<EnrollmentTicket[]>([])
 const packageDialog = ref(false)
-const packageForm = reactive({ server_url: '', label: '', format: 'exe' as 'exe' | 'zip' })
+// target：Windows 的两种格式，或者某个芯片的 Mac 开通包
+const packageForm = reactive({ server_url: '', label: '', target: 'exe' as 'exe' | 'zip' | 'macos-arm64' | 'macos-x64' })
+const macPublished = (p: ReleasePlatform) => currentMac.value.some((r) => platformOf(r) === p)
 const downloading = ref(false)
 
 /**
@@ -118,6 +124,8 @@ function openPackage() {
     packageForm.server_url = last?.server_url ?? (unreachableReason(origin) ? '' : origin)
   }
   packageForm.label = ''
+  // 只发布了 Mac 版时默认选 Mac
+  if (!current.value && currentMac.value.length) packageForm.target = platformOf(currentMac.value[0]) as 'macos-arm64' | 'macos-x64'
   packageDialog.value = true
 }
 async function downloadPackage() {
@@ -139,15 +147,23 @@ async function downloadPackage() {
   }
   downloading.value = true
   try {
-    const saved = await api.downloadClientPackage(packageForm.server_url.trim(), packageForm.label.trim(), packageForm.format)
+    const mac = packageForm.target === 'macos-arm64' || packageForm.target === 'macos-x64'
+    const saved = await api.downloadClientPackage(
+      packageForm.server_url.trim(), packageForm.label.trim(),
+      packageForm.target === 'exe' ? 'exe' : 'zip', mac ? (packageForm.target as ReleasePlatform) : 'windows')
     packageDialog.value = false
-    if (packageForm.format === 'exe' && !saved.toLowerCase().endsWith('.exe')) {
+    if (mac) {
+      ElMessage.success('已开始下载。拷到员工的 Mac 上解压：把 FlyknitBuddy 拖进「应用程序」，再双击「双击开通」文件，员工按一下指纹就登录了')
+      tickets.value = await api.tickets()
+      return
+    }
+    if (packageForm.target === 'exe' && !saved.toLowerCase().endsWith('.exe')) {
       // 后台网页是新的、服务端代码还是旧的（更新后没重启）：旧接口不认 format，照旧给了 zip
       ElMessageBox.alert('选的是安装程序 .exe，服务端却返回了 zip：服务端更新代码后还没重启。请重启服务端后重新下载。', '服务端需要重启', { type: 'warning' })
       tickets.value = await api.tickets()
       return
     }
-    ElMessage.success(packageForm.format === 'exe'
+    ElMessage.success(packageForm.target === 'exe'
       ? '已开始下载。在员工电脑上双击它（会要求管理员密码），员工端和运维代理一起装好'
       : '已开始下载。解压后把文件夹发给员工，运行 FlyknitBuddy.exe 点「登录」即可')
     tickets.value = await api.tickets()
@@ -170,6 +186,7 @@ const dialog = ref(false)
 const file = ref<UploadRawFile | null>(null)
 const version = ref('')
 const notes = ref('')
+const platform = ref<ReleasePlatform>('windows')
 const progress = ref(-1)
 
 // 不自动上传时 el-upload 不会调 before-upload，选中的文件要从 on-change 里拿
@@ -184,12 +201,17 @@ function pick(picked: UploadFile) {
   // 文件名里一般就带着版本号，省得再手敲一遍
   const guess = /(\d+\.\d+(\.\d+)?([-+][\w.]+)?)/.exec(f.name)
   if (guess && !version.value) version.value = guess[1]
+  // publish-mac.sh 打出来的叫 FlyknitBuddy-版本号-macos-arm64.zip
+  const name = f.name.toLowerCase()
+  if (/(macos|osx)-arm64/.test(name)) platform.value = 'macos-arm64'
+  else if (/(macos|osx)-x64/.test(name)) platform.value = 'macos-x64'
 }
 
 function openUpload() {
   file.value = null
   version.value = ''
   notes.value = ''
+  platform.value = 'windows'
   progress.value = -1
   dialog.value = true
 }
@@ -200,7 +222,7 @@ async function send() {
   progress.value = 0
   try {
     await api.uploadRelease(file.value as unknown as File, version.value.trim(), notes.value,
-                            (p) => (progress.value = p))
+                            (p) => (progress.value = p), platform.value)
     dialog.value = false
     ElMessage.success('已上传。确认无误后点「发布」才会下发到员工电脑')
     await load()
@@ -212,12 +234,12 @@ async function send() {
 // ---------- 发布 ----------
 async function publish(r: Release) {
   await ElMessageBox.confirm(
-    `发布 ${r.version} 之后，所有员工电脑会在几小时内自己装上（员工也可以点「立即重启升级」）。` +
+    `发布 ${PLATFORM_NAME[platformOf(r)]} ${r.version} 之后，所有${platformOf(r) === 'windows' ? ' Windows ' : '这种 Mac '}员工电脑会在几小时内自己下好，提示「重启升级」，不点的话退出时装上。` +
     '确认这个包是好的吗？',
     '发布新版本',
     { type: 'warning', confirmButtonText: '发布' },
   )
-  await api.updateRelease(r.id, { published: true })
+  await api.updateRelease(r.id, { published: true }, platformOf(r))
   ElMessage.success(`${r.version} 已发布`)
   await load()
 }
@@ -227,14 +249,14 @@ async function unpublish(r: Release) {
     `停止下发 ${r.version}。已经装上的电脑不会退回去，只是还没装的不再收到。`,
     '停止下发', { type: 'warning', confirmButtonText: '停止下发' },
   )
-  await api.updateRelease(r.id, { published: false })
+  await api.updateRelease(r.id, { published: false }, platformOf(r))
   await load()
 }
 
 async function remove(r: Release) {
-  await ElMessageBox.confirm(`删除 ${r.version}？安装包文件会一起删掉。`, '删除版本',
+  await ElMessageBox.confirm(`删除 ${PLATFORM_NAME[platformOf(r)]} ${r.version}？安装包文件会一起删掉。`, '删除版本',
                              { type: 'warning', confirmButtonText: '删除' })
-  await api.deleteRelease(r.id)
+  await api.deleteRelease(r.id, platformOf(r))
   await load()
 }
 
@@ -259,14 +281,17 @@ async function remove(r: Release) {
       </div>
       <div class="toolbar">
         <el-button :icon="Refresh" :loading="loading" @click="load" />
-        <el-button :icon="Download" :disabled="!canPublish || !current" @click="openPackage">下载员工端安装包</el-button>
+        <el-button :icon="Download" :disabled="!canPublish || (!current && !currentMac.length)" @click="openPackage">下载员工端安装包</el-button>
         <el-button type="primary" :icon="Upload" :disabled="!canPublish" @click="openUpload">上传新版本</el-button>
       </div>
     </div>
 
     <el-alert v-if="current" type="success" :closable="false" show-icon class="notice"
-              :title="`当前下发中：${current.version}`"
+              :title="`当前下发中：Windows ${current.version}`"
               :description="`${bytes(current.size)} · ${dateTime(current.created_at)} 由 ${current.uploaded_by} 上传`" />
+    <el-alert v-for="m in currentMac" :key="`${m.platform}-${m.id}`" type="success" :closable="false" show-icon class="notice"
+              :title="`当前下发中：${PLATFORM_NAME[platformOf(m)]} ${m.version}`"
+              :description="`${bytes(m.size)} · ${dateTime(m.created_at)} 由 ${m.uploaded_by} 上传`" />
 
     <el-alert v-if="missing.length" type="error" :closable="false" show-icon class="notice"
               :title="`版本 ${missing.join('、')} 的安装包在服务器上找不到了，员工电脑检查更新会显示「已是最新版本」`"
@@ -278,6 +303,9 @@ async function remove(r: Release) {
           <template #default="{ row }">
             <strong>{{ row.version }}</strong>
           </template>
+        </el-table-column>
+        <el-table-column label="系统" width="140">
+          <template #default="{ row }">{{ PLATFORM_NAME[platformOf(row as Release)] }}</template>
         </el-table-column>
         <el-table-column label="状态" width="110">
           <template #default="{ row }">
@@ -386,18 +414,23 @@ async function remove(r: Release) {
 
     <el-dialog v-model="packageDialog" title="下载员工端安装包" width="560px">
       <el-alert type="info" :closable="false" show-icon class="notice"
-                :title="`打包当前下发中的版本 ${current?.version ?? ''}，带上服务器地址和一张安装凭证`"
-                description="员工打开后直接点「登录」：加了域的电脑一键登录，没加域的输入这台电脑的 Windows 密码。不用再告诉员工服务器地址和注册密钥。" />
+                title="打包当前下发中的版本，带上服务器地址和一张安装凭证"
+                description="员工打开后直接点「登录」：加了域的 Windows 电脑一键登录，没加域的输入这台电脑的 Windows 密码；Mac 按一下指纹或输开机密码。不用再告诉员工服务器地址和注册密钥，也不用联网。" />
       <el-form label-position="top">
         <el-form-item label="格式">
-          <el-radio-group v-model="packageForm.format" class="formats">
-            <el-radio value="exe" border>
+          <el-radio-group v-model="packageForm.target" class="formats">
+            <el-radio value="exe" border :disabled="!current">
               <strong>安装程序 .exe（推荐）</strong>
               <small>IT 在员工电脑上双击，输一次管理员密码，员工端和运维代理一起装好；以后员工端由运维代理自动升级</small>
             </el-radio>
-            <el-radio value="zip" border>
+            <el-radio value="zip" border :disabled="!current">
               <strong>压缩包 .zip</strong>
               <small>解压即用，只有员工端，装在员工自己的目录里；运维代理要另外装</small>
+            </el-radio>
+            <el-radio v-for="p in (['macos-arm64', 'macos-x64'] as const)" :key="p" :value="p" border :disabled="!macPublished(p)">
+              <strong>{{ PLATFORM_NAME[p] }} 开通包</strong>
+              <small v-if="macPublished(p)">解压后是程序和一个「双击开通」文件：程序拖进「应用程序」，双击开通文件，员工按一下指纹（或输开机密码）就登录了</small>
+              <small v-else>还没有发布 {{ PLATFORM_NAME[p] }} 版本</small>
             </el-radio>
           </el-radio-group>
         </el-form-item>
@@ -418,9 +451,12 @@ async function remove(r: Release) {
     </el-dialog>
 
     <el-dialog v-model="dialog" title="上传新版本" width="560px" :close-on-click-modal="false">
-      <el-alert type="info" :closable="false" show-icon class="notice"
+      <el-alert v-if="platform === 'windows'" type="info" :closable="false" show-icon class="notice"
                 title="把 dotnet publish 出来的整个文件夹打成一个 zip 上传"
                 description="推荐用 client\scripts\publish-client.ps1 -Version 版本号 打包（版本号会编进程序，要和下面填的一致）。里面要有 FlyknitBuddy.exe 和 FlyknitUpdater.exe。上传完不会立刻下发，确认无误后再点发布。" />
+      <el-alert v-else type="info" :closable="false" show-icon class="notice"
+                title="上传 FlyknitBuddy.app 压成的 zip"
+                description="在 Mac 上用 client/src/Flyknit.Mac/publish-mac.sh 版本号 打包，Apple 芯片和 Intel 各出一个 zip，分别上传。zip 里 FlyknitBuddy.app 的版本号要和下面填的一致。上传完不会立刻下发，确认无误后再点发布。" />
       <el-upload drag :auto-upload="false" :show-file-list="false" accept=".zip" :on-change="pick">
         <div class="drop">
           <el-icon :size="26"><Upload /></el-icon>
@@ -429,6 +465,13 @@ async function remove(r: Release) {
         </div>
       </el-upload>
       <el-form label-position="top" class="form">
+        <el-form-item label="系统">
+          <el-radio-group v-model="platform">
+            <el-radio-button value="windows">Windows</el-radio-button>
+            <el-radio-button value="macos-arm64">Mac（Apple 芯片）</el-radio-button>
+            <el-radio-button value="macos-x64">Mac（Intel）</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
         <el-form-item label="版本号">
           <el-input v-model="version" placeholder="0.3.0" />
         </el-form-item>

@@ -5,7 +5,7 @@ using Flyknit.Core.Hosting;
 namespace Flyknit.Core.Terminal;
 
 /// <summary>
-/// 编码模式底部的「终端」里，员工自己的 PowerShell（像 VS Code 的终端）。界面用 xterm.js 显示。
+/// 编码模式底部的「终端」里，员工自己的 PowerShell（Mac 上是员工的登录 shell，一般是 zsh；像 VS Code 的终端）。界面用 xterm.js 显示。
 ///
 /// - 只在开发者工具开着时能开（IT 在安全中心打开，默认关）；
 /// - 这是员工自己敲命令，和自己打开 PowerShell 一样：不经过 AI，内容不进 AI 的上下文、不进日志；
@@ -34,7 +34,8 @@ public sealed class UserTerminalFeature : IBridgeModule, IDisposable
     /// <param name="workspaceOf">对话 id → 工作区目录。</param>
     /// <param name="allowed">现在能不能开（开发者工具开着、在 Windows 上）。</param>
     /// <param name="post">把事件发给界面。</param>
-    /// <param name="start">启动一个终端（测试里换成假的；默认是 Windows 伪控制台里的 PowerShell）。</param>
+    /// <param name="start">启动一个终端（测试里换成假的；默认是 Windows 伪控制台里的 PowerShell，Mac 上伪终端里的登录 shell）。
+    /// 参数依次是：程序（Windows 是整条命令行）、目录、列、行。</param>
     public UserTerminalFeature(Func<string, string?> workspaceOf, Func<bool> allowed, Action<object> post, Action<string> log,
         Func<string, string, short, short, ITerminalSession>? start = null)
     {
@@ -42,7 +43,7 @@ public sealed class UserTerminalFeature : IBridgeModule, IDisposable
         _allowed = allowed;
         _post = post;
         _log = log;
-        _start = start ?? StartPowerShell;
+        _start = start ?? StartDefault;
     }
 
     public IReadOnlyCollection<string> Methods { get; } = new[] { "pty.open", "pty.write", "pty.resize", "pty.close", "pty.runWrite", "pty.runResize" };
@@ -68,7 +69,7 @@ public sealed class UserTerminalFeature : IBridgeModule, IDisposable
     {
         if (!_allowed())
         {
-            return new { ok = false, id = "", title = "", message = "终端只在开发者工具打开时可用（IT 在安全中心设置），而且只支持 Windows" };
+            return new { ok = false, id = "", title = "", message = "终端只在开发者工具打开时可用（IT 在安全中心设置），支持 Windows 和 Mac" };
         }
         if (_sessions.Count >= MaxSessions)
         {
@@ -78,7 +79,7 @@ public sealed class UserTerminalFeature : IBridgeModule, IDisposable
         ITerminalSession session;
         try
         {
-            session = _start("powershell.exe -NoLogo", cwd, cols, rows);
+            session = _start(ShellCommand, cwd, cols, rows);
         }
         catch (Exception ex)
         {
@@ -89,7 +90,7 @@ public sealed class UserTerminalFeature : IBridgeModule, IDisposable
         _sessions[id] = session;
         _log($"员工打开了终端 {id}（{cwd}）");
         _ = PumpAsync(id, session);
-        return new { ok = true, id, title = $"PowerShell {n}", cwd, message = "" };
+        return new { ok = true, id, title = $"{ShellName} {n}", cwd, message = "" };
     }
 
     public object Write(string id, string data)
@@ -172,10 +173,25 @@ public sealed class UserTerminalFeature : IBridgeModule, IDisposable
         _post(new { type = "pty.exit", id, exitCode = code });
     }
 
-    private static ITerminalSession StartPowerShell(string commandLine, string cwd, short cols, short rows) =>
-        OperatingSystem.IsWindows()
-            ? new PseudoConsoleSession(PseudoConsole.Start(commandLine, cwd, cols, rows))
-            : throw new PlatformNotSupportedException("终端只支持 Windows");
+    /// <summary>Windows 上是 PowerShell 的命令行；Mac / Linux 上是员工的登录 shell 的路径（/bin/zsh）。</summary>
+    private static string ShellCommand => OperatingSystem.IsMacOS() || OperatingSystem.IsLinux() ? UnixPty.DefaultShell() : "powershell.exe -NoLogo";
+
+    /// <summary>终端标签上的名字：PowerShell / zsh / bash。</summary>
+    private static string ShellName => OperatingSystem.IsMacOS() || OperatingSystem.IsLinux() ? Path.GetFileName(UnixPty.DefaultShell()) : "PowerShell";
+
+    private static ITerminalSession StartDefault(string command, string cwd, short cols, short rows)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return new PseudoConsoleSession(PseudoConsole.Start(command, cwd, cols, rows));
+        }
+        if (OperatingSystem.IsMacOS() || OperatingSystem.IsLinux())
+        {
+            // 登录 shell（-l）：和打开「终端」App 一样读 ~/.zprofile，Homebrew、nvm 的路径都在
+            return UnixPty.Start(command, new[] { "-l" }, cwd, cols, rows);
+        }
+        throw new PlatformNotSupportedException("终端只支持 Windows 和 Mac");
+    }
 
     public void Dispose()
     {

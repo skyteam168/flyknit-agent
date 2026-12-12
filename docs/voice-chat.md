@@ -65,6 +65,8 @@ AI 自己的声音怎么不被当成员工的话，见「回声与打断」。
 - 宿主 `Services/Audio/WindowsWakeWordSpotter`：Windows 自带的离线语音识别（`Windows.Media.SpeechRecognition`，列表约束），
   只认 `WakePhrases` 里的几个词（中文「你好小飞 / 小飞小飞 / 嘿小飞」，英文「Hey / Hi / Hello Flyknit」；越南语没有离线识别，用英文），
   只要中、高把握的结果。**声音不离开电脑、不经过服务端、不花转写时长**。
+- Mac 版同名类在 `Flyknit.Mac/Mac/Services/Audio/MacWakeWordSpotter.cs`：系统语音识别（Speech 框架）强制本机识别，
+  自由文字交给 `WakePhrases.Match` 比对；这台 Mac 没有中文 / 英文离线识别就报用不了（见 docs/macos.md）。
 - 什么时候听由 `VoiceFeature.ReconcileWakeAsync` 决定（宿主每 3 秒、改开关、浮层开关、一句听完时都对一下）：
   IT 允许 + 员工打开 + 浮层没开（`voice.session active` 即使还没有对话）+ 没在听 / 打断监听 + 没在录音纪要。
 - 认到了：推 `voice.wake {phrase}`，宿主把主窗口叫出来，界面打开浮层；3 秒内重复的不算。
@@ -104,6 +106,7 @@ AI 自己的声音怎么不被当成员工的话，见「回声与打断」。
    Voice Capture DSP 的 source mode：DSP 自己采麦克风和默认扬声器，减掉扬声器里的声音），16kHz 单声道。
    第一次用时试一下，打不开（驱动不支持、属性不认）就记下来，以后直接用普通麦克风（`MicAudioSource`），不影响别的功能。
    扬声器以外的设备（蓝牙耳机等）放出来的声音这一层减不掉，靠下面几层。
+   Mac 上用系统自带的语音处理单元（`Mac/Services/Audio/MacVoiceProcessing.cs`，AudioUnit VoiceProcessingIO），用法和退回规则一样，见 docs/macos.md。
 2. **AI 念的时候不收声**：界面每交给播放器一句就调 `voice.speech {state:'say', text}`，全部念完 / 被停掉调 `voice.speech {state:'quiet'}`。
    宿主记下 AI 念过的字（最多 1200 字）。AI 在念、以及念完后 400ms（`TailMuteMs`，声卡延迟和房间余音）里，
    普通的一句（`voice.listen`）的麦克风声音**直接丢掉**，不送去识别。只有说话打断那条路会在 AI 念的时候送声音。

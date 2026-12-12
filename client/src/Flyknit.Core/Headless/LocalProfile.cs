@@ -43,7 +43,7 @@ public sealed class LocalProfile
         var overridden = Environment.GetEnvironmentVariable("FLYKNIT_HOME");
         return !string.IsNullOrWhiteSpace(overridden)
             ? overridden
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Flyknit");
+            : Platform.AppPaths.UserData;
     }
 
     /// <summary>员工端正好在保存设置时可能读到写了一半的文件：隔一下再读一次，不然会误报「没登录」。</summary>

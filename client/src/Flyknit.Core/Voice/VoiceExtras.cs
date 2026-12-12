@@ -31,6 +31,51 @@ public static class WakePhrases
     /// <summary>界面上提示员工说哪一句。</summary>
     public static string Hint(string language) =>
         language.StartsWith("zh", StringComparison.OrdinalIgnoreCase) ? "你好小飞" : "Hey Flyknit";
+
+    /// <summary>
+    /// 一段识别出来的文字里有没有唤醒词，有就返回是哪一句（Mac 的系统识别给的是自由文字，不像 Windows 只认列表里的短语）。
+    /// 比较前去掉空格、标点、大小写（「Fly knit」「hey, Flyknit!」都算），中文把常见的同音字认成「小飞」（晓菲、小菲……）。
+    /// 只认整句唤醒词，光说「小飞」不算，免得聊天里提到名字就被叫醒。
+    /// </summary>
+    public static string? Match(string? transcript, IEnumerable<string> phrases)
+    {
+        var text = Normalize(transcript);
+        if (text.Length == 0)
+        {
+            return null;
+        }
+        foreach (var phrase in phrases)
+        {
+            var p = Normalize(phrase);
+            if (p.Length > 0 && text.Contains(p, StringComparison.Ordinal))
+            {
+                return phrase;
+            }
+        }
+        return null;
+    }
+
+    private static string Normalize(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return "";
+        }
+        var sb = new System.Text.StringBuilder(value.Length);
+        foreach (var ch in value.ToLowerInvariant())
+        {
+            if (char.IsLetterOrDigit(ch))
+            {
+                sb.Append(ch switch
+                {
+                    '晓' or '筱' => '小',
+                    '菲' or '非' or '妃' or '霏' or '飛' => '飞',
+                    _ => ch,
+                });
+            }
+        }
+        return sb.ToString();
+    }
 }
 
 /// <summary>员工自己的语音对话偏好（存在宿主设置里）。</summary>

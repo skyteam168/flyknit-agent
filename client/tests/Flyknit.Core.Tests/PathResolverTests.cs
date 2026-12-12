@@ -8,7 +8,8 @@ namespace Flyknit.Core.Tests;
 
 public class PathResolverTests : IDisposable
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "flyknit-paths-" + Guid.NewGuid().ToString("N")[..8]);
+    // 临时目录先解析成真实路径：Mac 的 /var 是指向 /private/var 的链接，解析器给出的都是真实路径
+    private readonly string _root = Path.Combine(PathResolver.RealPath(Path.GetTempPath().TrimEnd('/', '\\')), "flyknit-paths-" + Guid.NewGuid().ToString("N")[..8]);
     private readonly string _workspace;
     private readonly string _outside;
 
@@ -110,6 +111,29 @@ public class PathResolverTests : IDisposable
         File.WriteAllText(file, "x");
 
         Assert.True(PathResolver.IsUnder(file, linkedWorkspace));
+    }
+
+    [Fact]
+    public void ALinkWhoseTargetGoesThroughAnotherLinkIsFollowedAllTheWay()
+    {
+        // ws-link → alias/workspace，alias 又是指向 _root 的链接（Mac 上 /var → /private/var 就是这种）
+        var alias = Path.Combine(_root, "alias");
+        var linkedWorkspace = Path.Combine(_root, "ws-link2");
+        try
+        {
+            Directory.CreateSymbolicLink(alias, _root);
+            Directory.CreateSymbolicLink(linkedWorkspace, Path.Combine(alias, "workspace"));
+        }
+        catch (Exception)
+        {
+            return;
+        }
+        var file = Path.Combine(_workspace, "note2.txt");
+        File.WriteAllText(file, "x");
+
+        Assert.Equal(file, PathResolver.RealPath(Path.Combine(linkedWorkspace, "note2.txt")));
+        Assert.True(PathResolver.IsUnder(file, linkedWorkspace));
+        Assert.False(PathResolver.IsUnder(_outside, linkedWorkspace));
     }
 
     // ---------- 解析不出来的，一律当作不确定 ----------

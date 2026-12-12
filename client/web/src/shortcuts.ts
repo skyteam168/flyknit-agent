@@ -52,6 +52,39 @@ export function describeEvent(e: KeyboardEvent): string {
   return parts.join('+')
 }
 
+/** Mac 外壳（macHost.ts 在 <html> 上标了 data-host="mac"） */
+export function isMacHost(): boolean {
+  return document.documentElement.dataset.host === 'mac'
+}
+
+/** Mac 上按键用系统的符号显示，和菜单栏、访达里的写法一样 */
+const MacSymbols: Record<string, string> = {
+  Meta: '⌘',
+  Ctrl: '⌃',
+  Alt: '⌥',
+  Shift: '⇧',
+  Backspace: '⌫',
+  Delete: '⌦',
+  Enter: '↩',
+  Escape: 'esc',
+  Up: '↑',
+  Down: '↓',
+  Left: '←',
+  Right: '→',
+}
+
+/** 显示用：把 "Shift+Meta+B" 拆成一个个按键（Mac 上换成符号）。存、比较一律用原来的写法 */
+export function keyParts(binding: string): string[] {
+  if (!binding) return []
+  const parts = binding.split('+')
+  return isMacHost() ? parts.map((p) => MacSymbols[p] ?? p) : parts
+}
+
+/** 显示用：一整串。Windows 照原样 "Ctrl+K"，Mac 是 "⌘K" */
+export function displayKeys(binding: string): string {
+  return isMacHost() ? keyParts(binding).join('') : binding
+}
+
 /** 正在输入框里打字时，除了带修饰键的快捷键都让给输入 */
 function isTyping(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null
@@ -79,7 +112,7 @@ export function setCapturing(on: boolean) {
 }
 
 /** 编码模式的代码编辑器（Monaco）里自己用的键：添加到对话、快速修改、保存。焦点在编辑器里时让给编辑器 */
-const EditorKeys = new Set(['ctrl+l', 'ctrl+k', 'ctrl+s'])
+const EditorKeys = new Set(['ctrl+l', 'ctrl+k', 'ctrl+s', 'meta+l', 'meta+k', 'meta+s'])
 
 function onKeyDown(e: KeyboardEvent) {
   if (capturing) return

@@ -176,7 +176,7 @@ public static class CliHost
     {
         try
         {
-            var machine = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "FlyknitBuddy", "skills");
+            var machine = Path.Combine(Platform.AppPaths.MachineData, "skills");
             var skills = Path.Combine(profile.Root, "skills");
             var catalog = new SkillCatalog()
                 .AddRoot(machine, SkillSource.Organization)

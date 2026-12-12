@@ -381,10 +381,15 @@ public sealed partial class AgentHost : IDisposable
     public bool Connected { get; private set; }
     public string ServerMessage { get; private set; } = "";
     /// <summary>员工端是怎么装的（managed / setup / portable），「关于」页和心跳上报用。</summary>
+#if MACOS
+    /// <summary>Mac 版：不自动升级（见 UpdateService.Start），后台和设置里单独显示。</summary>
+    public const string CurrentInstallKind = "mac";
+#else
     public static string CurrentInstallKind => Flyknit.Core.Setup.InstallKind.Detect(
         UpdateService.InstallDirectory,
         Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
         UpdateService.Managed);
+#endif
 
     public string ModelName { get; private set; } = "";
 
@@ -467,7 +472,12 @@ public sealed partial class AgentHost : IDisposable
             .AddRoot(AppPaths.LearnedSkills, SkillSource.Learned)
             .AddRoot(AppPaths.Skills);
         SkillManager = new SkillService(Skills, settings, Server, () => _policy);
+#if MACOS
+        // Mac 版 open_app：.command / .pkg / 终端这类打开就会执行代码或改系统，规则单独分级（Core MacLaunchRisk）
+        Tools = ToolRegistry.CreateDefault().Add(new MacOpenAppTool(() => _settings.AppAliases));
+#else
         Tools = ToolRegistry.CreateDefault().Add(new OpenAppTool(() => _settings.AppAliases));
+#endif
         Audit = new AuditQueue(Server);
         _auditSink = new RecordingAuditSink(Audit, Store);
         Approvals = new ApprovalStore(AppPaths.ApprovalRules);
@@ -567,7 +577,12 @@ public sealed partial class AgentHost : IDisposable
                 // 出图：generate_image（服务端生图模型）+ render_image（本机 HTML 排版成 PNG）（Core/Images）
                 new Flyknit.Core.Images.ImageRunExtension(() => _imageStatus, Server.SendShareAsync, _imageRenderer, Brand.DataUri),
                 // 生成 Word / Excel / PPT：create_document（Core/Documents，自带写入器，不靠 Office / Python）
+#if MACOS
+                // Mac 上装了 Keynote / Pages / Numbers：能读 iWork 文件，多一个 convert_document（交给 App 转格式）
+                new Flyknit.Core.Documents.OfficeDocumentsRunExtension(MacIWorkConverter.CreateIfAvailable()),
+#else
                 new Flyknit.Core.Documents.OfficeDocumentsRunExtension(),
+#endif
                 // 品牌素材库：IT 打开并配了素材时，把颜色、字体、规范、Logo 放进提示词（Core/Brand）
                 new Flyknit.Core.Brand.BrandRunExtension(Brand),
                 new Flyknit.Core.Experts.Delegation.DelegationRunExtension(DelegationEnabled, () => Experts.All, () => Dispatcher),
@@ -634,7 +649,7 @@ public sealed partial class AgentHost : IDisposable
             message => Log.Info(message));
         UserTerminals = new Flyknit.Core.Terminal.UserTerminalFeature(
             WorkspaceOf,
-            () => OperatingSystem.IsWindows() && Security.On(Flyknit.Core.Security.SecuritySettings.DeveloperTools, fallback: false),
+            () => (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()) && Security.On(Flyknit.Core.Security.SecuritySettings.DeveloperTools, fallback: false),
             evt => Events?.Post(evt),
             message => Log.Info(message))
         {

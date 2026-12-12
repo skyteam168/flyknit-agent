@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { RotateCcw, Search } from '@lucide/vue'
 import { bridge } from '../bridge'
 import { state, toast } from '../store'
-import { describeEvent, setBindings, setCapturing } from '../shortcuts'
+import { describeEvent, displayKeys, keyParts, setBindings, setCapturing } from '../shortcuts'
 import type { ShortcutInfo } from '../types'
 
 // 快捷键设置：命令表来自宿主，这里只负责显示、录制新按键、以及把结果写回去。
@@ -28,9 +28,9 @@ function label(c: ShortcutInfo) {
   return te(key) ? t(key) : c.id
 }
 
-/** 把 "Ctrl+Shift+B" 拆成一个个按键，界面上一键一个小方块 */
+/** 把 "Ctrl+Shift+B" 拆成一个个按键，界面上一键一个小方块（Mac 上用 ⌘ ⇧ 这些符号） */
 function keys(binding: string): string[] {
-  return binding ? binding.split('+') : []
+  return keyParts(binding)
 }
 
 function start(c: ShortcutInfo) {
@@ -133,7 +133,7 @@ onBeforeUnmount(stop)
           @click="recording === c.id ? stop() : start(c)"
         >
           <template v-if="recording === c.id">
-            <span class="hint">{{ pending || t('ui.shortcuts.pressKeys') }}</span>
+            <span class="hint">{{ pending ? displayKeys(pending) : t('ui.shortcuts.pressKeys') }}</span>
           </template>
           <template v-else-if="c.binding">
             <kbd v-for="k in keys(c.binding)" :key="k">{{ k }}</kbd>

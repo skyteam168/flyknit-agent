@@ -880,12 +880,13 @@ public class McpRedirectTests
     /// <summary>典型的 Starlette / FastMCP 部署：/mcp 307 到 /mcp/，而 /mcp/ 要带令牌。</summary>
     private sealed class SlashRedirectServer : HttpMessageHandler
     {
-        public List<(string Url, string? Auth, string Body)> Seen { get; } = new();
+        // 连接建好后还会在后台发请求（通知等），测试读的时候可能正在写：用线程安全的队列，枚举时是快照
+        public System.Collections.Concurrent.ConcurrentQueue<(string Url, string? Auth, string Body)> Seen { get; } = new();
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(ct);
-            Seen.Add((request.RequestUri!.ToString(), request.Headers.Authorization?.ToString(), body));
+            Seen.Enqueue((request.RequestUri!.ToString(), request.Headers.Authorization?.ToString(), body));
             var url = request.RequestUri!.ToString();
             if (url == "https://mcp.example.com/mcp")
             {

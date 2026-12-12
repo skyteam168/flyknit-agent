@@ -11,15 +11,26 @@ namespace Flyknit.Core.Tools;
 /// </summary>
 public sealed class ReadDocumentTool : ITool
 {
+    private readonly IWorkConverter? _iwork;
+
+    /// <param name="iwork">Mac 上装了 Keynote / Pages / Numbers 时给：.key / .pages / .numbers 先交给 App 导出成 Office 再读。</param>
+    public ReadDocumentTool(IWorkConverter? iwork = null)
+    {
+        _iwork = iwork;
+    }
+
     public string Name => "read_document";
 
-    public string Description =>
+    private const string BaseDescription =
         "读取 Word（.docx）、Excel（.xlsx）、PPT（.pptx）的内容，电脑上不需要装 Office 或 Python。" +
         "Word 按段落（P1、P2…）和表格（T1…）编号列出；Excel 列出有哪些表，并按行列出格子（B3=值，公式写成 [=公式] 结果），用 sheet 选表、range（如 A1:H50）或 start_row 翻页；" +
         "PPT 按页列出每个文本框和表格。要改已有文件时先用它看清楚编号和原文，再用 edit_document。";
 
+    // Mac 上能读 iWork 文件时，描述里也写上，AI 才知道可以读
+    public string Description => _iwork is null ? BaseDescription : BaseDescription + "Mac 上也能读 Keynote（.key）、Pages（.pages）、Numbers（.numbers）文件（只读，要改请先 convert_document 转成 Office）。";
+
     public JsonObject Parameters => ToolArgs.Schema(
-        ("path", "string", "文件路径（.docx / .xlsx / .pptx，也认 .docm / .xlsm / .pptm）", true),
+        ("path", "string", "文件路径（.docx / .xlsx / .pptx，也认 .docm / .xlsm / .pptm；Mac 上还认 .key / .pages / .numbers）", true),
         ("sheet", "string", "Excel：表名，不填读第一张", false),
         ("range", "string", "Excel：只读这个范围，如 A1:H50", false),
         ("start_row", "integer", $"Excel：从第几行开始，默认 1", false),
@@ -33,6 +44,10 @@ public sealed class ReadDocumentTool : ITool
     public async Task<ToolResult> ExecuteAsync(JsonElement args, ToolContext ctx, CancellationToken ct)
     {
         var path = ctx.ResolvePath(args.Required("path"));
+        if (IWorkFormats.NativeApp(path) is { } app)
+        {
+            return await ReadIWorkAsync(app, path, args, ctx, ct);
+        }
         var (bytes, error) = await OfficeFiles.LoadAsync(path, ct);
         if (bytes is null)
         {
@@ -50,6 +65,50 @@ public sealed class ReadDocumentTool : ITool
             return ToolResult.Fail("文件打不开：不是有效的 Office 文件（可能已损坏）");
         }
         return ToolResult.Success($"文件：{path}\n{text}");
+    }
+
+    /// <summary>
+    /// iWork 文件：交给 App 导出成 Office 放到临时目录，按 Office 读，读完删掉临时文件。原文件不动。
+    /// </summary>
+    private async Task<ToolResult> ReadIWorkAsync(IWorkApp app, string path, JsonElement args, ToolContext ctx, CancellationToken ct)
+    {
+        var name = IWorkFormats.AppName(app);
+        if (_iwork is null || !_iwork.IsInstalled(app))
+        {
+            return ToolResult.Fail($"这台电脑读不了 {name} 文件（要在装了 {name} 的 Mac 上才行）。请员工在 {name} 里「导出为」{IWorkFormats.OfficeExtension(app)} 后再给你");
+        }
+        if (!File.Exists(path) && !Directory.Exists(path))
+        {
+            return ToolResult.Fail($"文件不存在：{path}");
+        }
+        var dir = Path.Combine(Path.GetTempPath(), "flyknit-iwork", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var temp = Path.Combine(dir, Path.GetFileNameWithoutExtension(path) + IWorkFormats.OfficeExtension(app));
+        try
+        {
+            await _iwork.ConvertAsync(app, path, temp, IWorkFormats.OfficeExtension(app).TrimStart('.'), ct);
+            var (bytes, error) = await OfficeFiles.LoadAsync(temp, ct);
+            if (bytes is null)
+            {
+                return ToolResult.Fail(error!);
+            }
+            var text = OfficeReader.Read(bytes, Path.GetExtension(temp), new OfficeReader.Options(
+                Sheet: args.Str("sheet"), Range: args.Str("range"), StartRow: args.Int("start_row", 1),
+                MaxRows: args.Int("max_rows", OfficeReader.DefaultRows), Start: args.Int("start", 1)));
+            return ToolResult.Success($"文件：{path}\n（{name} 文件，交给 {name} 导出成 {IWorkFormats.OfficeExtension(app)} 后读取；版式、动画以原文件为准）\n{text}");
+        }
+        catch (IWorkException e)
+        {
+            return ToolResult.Fail(e.Message);
+        }
+        catch (InvalidDataException)
+        {
+            return ToolResult.Fail($"{name} 导出的文件打不开");
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
     }
 }
 
