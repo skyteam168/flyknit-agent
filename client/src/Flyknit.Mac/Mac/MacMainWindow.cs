@@ -361,6 +361,7 @@ public sealed class MacMainWindow : IWindowActions
     // —— 截图提问 ——
 
     private bool _capturingScreen;
+    private bool _screenAccessRequested;
 
     /// <summary>截图提问这会儿能不能用（IT 在安全中心关了就不显示入口）。</summary>
     private bool ScreenshotAllowed => _host.Security.On(Flyknit.Core.Security.SecuritySettings.ScreenshotAsk);
@@ -382,8 +383,18 @@ public sealed class MacMainWindow : IWindowActions
         }
         if (!MacScreenCapture.HasAccess())
         {
-            // 没权限时系统只给桌面背景，截了也没用：请求一次，告诉员工去哪里打开
-            MacScreenCapture.RequestAccess();
+            // 没权限时系统只给桌面背景，截了也没用。第一次按：系统自己弹授权框；以后再按系统不弹了，
+            // 直接把「屏幕录制」设置页打开 —— 只发通知的话通知也可能不弹，员工看到的就是「按了没反应」
+            Log.Info("截图提问：没有屏幕录制权限，请员工去系统设置打开");
+            if (!_screenAccessRequested)
+            {
+                _screenAccessRequested = true;
+                MacScreenCapture.RequestAccess();
+            }
+            else
+            {
+                MacScreenCapture.OpenPermissionSettings();
+            }
             BackgroundNotice?.Invoke(NativeStrings.T("screenshot.permission.mac"));
             return;
         }

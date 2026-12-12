@@ -56,6 +56,21 @@ internal static class MacScreenCapture
         }
     }
 
+    /// <summary>打开「系统设置 → 隐私与安全性 → 屏幕录制」（第二次以后系统不再自己弹授权框）。</summary>
+    public static void OpenPermissionSettings()
+    {
+        try
+        {
+            var psi = new System.Diagnostics.ProcessStartInfo("/usr/bin/open") { UseShellExecute = false };
+            psi.ArgumentList.Add("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture");
+            System.Diagnostics.Process.Start(psi)?.Dispose();
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("打开屏幕录制设置失败", ex);
+        }
+    }
+
     /// <summary>
     /// 让员工框选一块屏幕，返回 PNG 路径；员工按 Esc 取消（或截出来是空的）返回 null。
     /// 路径只由我们生成，参数逐个传给 screencapture，不经过 shell。

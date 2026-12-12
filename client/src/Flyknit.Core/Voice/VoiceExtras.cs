@@ -113,4 +113,7 @@ public sealed class VoiceExtras
 
     /// <summary>认到唤醒词：宿主把窗口叫出来。</summary>
     public Action? OnWake { get; init; }
+
+    /// <summary>唤醒词开始听 / 用不了的原因写进日志（员工说「喊了没反应」时看得出卡在哪）。</summary>
+    public Action<string>? Log { get; init; }
 }

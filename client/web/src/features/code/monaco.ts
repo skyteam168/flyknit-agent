@@ -5,14 +5,15 @@
  * 不带 TypeScript / JSON / CSS / HTML 的语言服务（智能提示、报错）——写代码靠 AI，这里主要是看和小改。
  */
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api'
+import { prepareWorker } from '../../workers'
 
 let loading: Promise<typeof Monaco> | null = null
 
 export function loadMonaco(): Promise<typeof Monaco> {
   loading ??= (async () => {
-    const [monaco, { default: EditorWorker }] = await Promise.all([
+    const [monaco, { default: workerUrl }] = await Promise.all([
       import('monaco-editor/esm/vs/editor/editor.api'),
-      import('monaco-editor/esm/vs/editor/editor.worker?worker'),
+      import('monaco-editor/esm/vs/editor/editor.worker?worker&url'),
       // 编辑器的常用功能（查找替换、折叠、多光标、括号匹配……）
       import('monaco-editor/esm/vs/editor/edcore.main'),
       // 语法高亮：工厂 IT 常见的语言
@@ -40,7 +41,9 @@ export function loadMonaco(): Promise<typeof Monaco> {
       import('monaco-editor/esm/vs/basic-languages/kotlin/kotlin.contribution'),
       import('monaco-editor/esm/vs/basic-languages/dockerfile/dockerfile.contribution'),
     ])
-    ;(self as unknown as { MonacoEnvironment: unknown }).MonacoEnvironment = { getWorker: () => new EditorWorker() }
+    // Mac 上不能直接按 app:// 地址起 worker（见 workers.ts）
+    const makeWorker = await prepareWorker(workerUrl)
+    ;(self as unknown as { MonacoEnvironment: unknown }).MonacoEnvironment = { getWorker: () => makeWorker() }
     return monaco
   })()
   return loading

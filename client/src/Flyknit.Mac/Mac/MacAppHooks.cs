@@ -48,7 +48,7 @@ public static unsafe class MacAppHooks
 
     private static bool _handlerInstalled;
     /// <summary>已注册的全局快捷键：编号 → （系统句柄，按下时做什么）。</summary>
-    private static readonly System.Collections.Generic.Dictionary<uint, (IntPtr Ref, Action OnPressed)> HotKeys = new();
+    private static readonly System.Collections.Generic.Dictionary<uint, (IntPtr Ref, Action OnPressed, string Name)> HotKeys = new();
 
     /// <summary>快捷键编号：1 = 切换主窗口，2 = 划词翻译，3 = 截图提问，4 = 录音纪要，5 = 语音对话。</summary>
     public const uint WindowToggleId = 1;
@@ -56,6 +56,8 @@ public static unsafe class MacAppHooks
     public const uint ScreenshotId = 3;
     public const uint MeetingId = 4;
     public const uint VoiceId = 5;
+    /// <summary>自检用的临时快捷键（模拟按一下，确认系统真的会把按键交给我们）。</summary>
+    public const uint SelfTestId = 9;
     private static Action? _onQuitRequested;
     private static Action? _onSystemQuit;
 
@@ -100,7 +102,7 @@ public static unsafe class MacAppHooks
             Log.Warn($"注册全局快捷键 {name} = {binding} 失败（{result}，可能被别的程序占用）");
             return false;
         }
-        HotKeys[id] = (hotKey, onPressed);
+        HotKeys[id] = (hotKey, onPressed, name);
         Log.Info($"全局快捷键已注册：{name} = {binding}");
         return true;
     }
@@ -154,6 +156,8 @@ public static unsafe class MacAppHooks
             {
                 if (HotKeys.TryGetValue(id.Id, out var hotKey))
                 {
+                    // 员工说「按了没反应」时，日志里能分清是系统没把按键交过来，还是交过来了但后面卡住（比如没权限）
+                    Log.Info($"全局快捷键按下：{hotKey.Name}");
                     hotKey.OnPressed();
                 }
             }

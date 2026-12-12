@@ -429,6 +429,7 @@ public sealed class VoiceFeature : IBridgeModule, IRunExtension<RunScope>, IAsyn
             if (spotter is null)
             {
                 _wakeProblem = "这台电脑用不了唤醒词";
+                _extras.Log?.Invoke("唤醒词用不了：" + _wakeProblem);
                 return;
             }
             spotter.Heard += OnWakeHeard;
@@ -447,9 +448,11 @@ public sealed class VoiceFeature : IBridgeModule, IRunExtension<RunScope>, IAsyn
                 await spotter.DisposeAsync();
                 // 记下原因，不再反复试（员工重新打开开关时再试）
                 _wakeProblem = problem;
+                _extras.Log?.Invoke("唤醒词用不了：" + problem);
                 return;
             }
             _spotter = spotter;
+            _extras.Log?.Invoke($"唤醒词开始听（{_extras.Language()}，说「{WakePhrases.Hint(_extras.Language())}」）");
         }
         finally
         {
@@ -497,6 +500,7 @@ public sealed class VoiceFeature : IBridgeModule, IRunExtension<RunScope>, IAsyn
         {
             return;
         }
+        _extras.Log?.Invoke("唤醒词：听到了");
         _ = StopWakeAsync();
         _extras.OnWake?.Invoke();
         _post(new { type = "voice.wake", phrase });

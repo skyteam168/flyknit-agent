@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { prepareWorker } from '../workers'
 
 /**
  * 自己画 PDF（pdf.js），不用 WebView2 自带的阅读器：
@@ -25,8 +26,9 @@ const drawn = new Map<number, number>() // 页号 → 画的时候的宽度
 let pdfjsReady: Promise<typeof import('pdfjs-dist')> | null = null
 function loadPdfjs() {
   // worker 让 Vite 打成普通的 .js（.mjs 在 WebView2 本地映射里不一定按脚本类型返回）
-  pdfjsReady ??= Promise.all([import('pdfjs-dist'), import('pdfjs-dist/build/pdf.worker.min.mjs?worker')]).then(([lib, worker]) => {
-    lib.GlobalWorkerOptions.workerPort = new worker.default()
+  // worker 先取回脚本再起：Mac 上不能直接按 app:// 地址起 worker（见 workers.ts）
+  pdfjsReady ??= Promise.all([import('pdfjs-dist'), import('pdfjs-dist/build/pdf.worker.min.mjs?worker&url').then((m) => prepareWorker(m.default))]).then(([lib, makeWorker]) => {
+    lib.GlobalWorkerOptions.workerPort = makeWorker()
     return lib
   })
   return pdfjsReady

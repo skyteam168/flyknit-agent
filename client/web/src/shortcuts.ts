@@ -39,6 +39,10 @@ export function describeEvent(e: KeyboardEvent): string {
 
   // 标点按 e.code 认：按住 Shift 时 e.key 是上档字符（\\ 变 |、` 变 ~），表里写的是下档那个
   let key = PunctuationCodes[e.code] ?? e.key
+  // Mac 上按住 Option 时 e.key 是特殊字符（⌥S 是 ß、⌥T 是 †，⌥E 是 Dead），改快捷键会记成「Ctrl+Alt+ß」，
+  // 宿主认不出就不注册 —— 看起来就是「按了没反应」。按住 Option 时字母、数字按物理键认
+  if (e.altKey && /^Key[A-Z]$/.test(e.code)) key = e.code.slice(3)
+  else if (e.altKey && /^Digit[0-9]$/.test(e.code)) key = e.code.slice(5)
   if (key === ' ') key = 'Space'
   else if (key === 'Escape') key = 'Escape'
   else if (key.startsWith('Arrow')) key = key.slice(5)
