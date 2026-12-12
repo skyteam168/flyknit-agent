@@ -1831,6 +1831,9 @@ const zh = {
     },
     // 要确认时给员工看的原因，做法同 blockReasons；几条原因用「；」连在一起时分开翻、用 policyReasonSeparator 连回去
     confirmReasons: {
+      macInstall: "打开 {name} 会安装软件或改系统设置，需要确认",
+      macSensitiveApp: "「{name}」能执行命令或改系统设置，打开需要确认",
+      macOutsideApps: "{path} 不在「应用程序」文件夹里（可能是刚下载的程序），打开需要确认",
       segChanges: "{exe} {arg} 会改动或丢失已有内容",
       segUpdatesFiles: "{exe} {arg} 会生成或更新文件",
       segQueryArg: "{exe} {arg} 只是查询",
@@ -5264,6 +5267,9 @@ const vi: Messages = {
     },
     // 要确认时给员工看的原因，做法同 blockReasons；几条原因用「；」连在一起时分开翻、用 policyReasonSeparator 连回去
     confirmReasons: {
+      macInstall: "Mở {name} sẽ cài phần mềm hoặc đổi cài đặt hệ thống, cần xác nhận",
+      macSensitiveApp: "«{name}» có thể chạy lệnh hoặc đổi cài đặt hệ thống, mở cần xác nhận",
+      macOutsideApps: "{path} không nằm trong thư mục «Ứng dụng» (có thể là chương trình vừa tải về), mở cần xác nhận",
       segChanges: "{exe} {arg} sẽ thay đổi hoặc làm mất nội dung hiện có",
       segUpdatesFiles: "{exe} {arg} sẽ tạo hoặc cập nhật tệp",
       segQueryArg: "{exe} {arg} chỉ là tra cứu",
@@ -8702,6 +8708,9 @@ const en: Messages = {
     },
     // 要确认时给员工看的原因，做法同 blockReasons；几条原因用「；」连在一起时分开翻、用 policyReasonSeparator 连回去
     confirmReasons: {
+      macInstall: "Opening {name} installs software or changes system settings and needs confirmation",
+      macSensitiveApp: "\"{name}\" can run commands or change system settings, so opening it needs confirmation",
+      macOutsideApps: "{path} isn't in the Applications folder (it may be a freshly downloaded app), so opening it needs confirmation",
       segChanges: "{exe} {arg} changes or loses existing content",
       segUpdatesFiles: "{exe} {arg} creates or updates files",
       segQueryArg: "{exe} {arg} only looks things up",
