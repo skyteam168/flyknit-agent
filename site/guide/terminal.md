@@ -14,6 +14,16 @@
 
 `flyknit.exe` 和 FlyknitBuddy 装在一起（默认 `C:\Program Files\FlyknitBuddy`），安装时已经加进 PATH，**新开**一个命令行窗口就能用。
 
+**Mac**：`flyknit` 装在 FlyknitBuddy 里面（`/Applications/FlyknitBuddy.app/Contents/MacOS/flyknit`）。第一次用时点屏幕顶部菜单栏的 FlyknitBuddy 图标 →「**安装 flyknit 命令…**」，输入一次开机密码（这个菜单项只在 IT 打开了「命令行 / IDE 接入」时出现），然后**新开**一个「终端」窗口就能用。程序升级后不用重装。
+
+第一次在终端里用时，macOS 可能问「flyknit 想要使用钥匙串中的机密信息」：这是读 FlyknitBuddy 的登录，点「**始终允许**」。
+
+IT 批量装可以在终端里执行（需要管理员密码）：
+
+```bash
+sudo mkdir -p /usr/local/bin && sudo ln -sf /Applications/FlyknitBuddy.app/Contents/MacOS/flyknit /usr/local/bin/flyknit
+```
+
 ::: tip 推荐用 Windows Terminal
 Win11 自带，开始菜单搜「终端」。颜色、中文、表格显示效果最好。cmd 和 PowerShell 也都能用。
 :::

@@ -160,6 +160,8 @@ jobs:
           echo "Mac 版本号：$version"
           for rid in osx-arm64 osx-x64; do
             dotnet publish client/src/Flyknit.Mac -c Release -r $rid --self-contained true -o publish/$rid -p:Version=$version
+            # 命令行 flyknit 和程序装在一起（.app/Contents/MacOS/flyknit），员工在菜单栏点「安装 flyknit 命令」链到 /usr/local/bin
+            dotnet publish client/src/Flyknit.Cli -c Release -r $rid --self-contained true -o publish/$rid -p:Version=$version
             client/src/Flyknit.Mac/pack-app.sh publish/$rid artifacts/app-$rid $version
             # 文件名和 publish-mac.sh 一样（FlyknitBuddy-版本-macos-arm64.zip）：后台上传时按文件名自动选好系统
             (cd artifacts/app-$rid && ditto -c -k --keepParent FlyknitBuddy.app "../FlyknitBuddy-$version-${rid/osx/macos}.zip")
@@ -168,6 +170,9 @@ jobs:
         run: |
           set -e
           export HOME="$RUNNER_TEMP/home" && mkdir -p "$HOME"
+          # .app 里带的命令行能跑（通过一个链接调用，和员工装到 /usr/local/bin 后一样）
+          ln -sf "$PWD/artifacts/app-osx-arm64/FlyknitBuddy.app/Contents/MacOS/flyknit" "$RUNNER_TEMP/flyknit"
+          "$RUNNER_TEMP/flyknit" --version
           app=artifacts/app-osx-arm64/FlyknitBuddy.app/Contents/MacOS/FlyknitBuddy
           "$app" > "$RUNNER_TEMP/app.out" 2>&1 &
           pid=$!

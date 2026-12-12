@@ -166,6 +166,10 @@ IDE 里的配置（以各 IDE 当前版本的文档为准，下面是写这份�
 
 - `client/scripts/publish-client.ps1` 把 `flyknit.exe` 发布进员工端文件夹，打进同一个 zip；
 - 安装程序（FlyknitSetup）把 `C:\Program Files\FlyknitBuddy` 加进系统 PATH（新开的命令行窗口生效），卸载时去掉；
+- **Mac**：CI / `publish-mac.sh` 把 `flyknit` 发布进同一个目录，装在 `FlyknitBuddy.app/Contents/MacOS/flyknit`（和程序共用同一套运行库文件，只多几个文件）。
+  员工在菜单栏点「安装 flyknit 命令…」（`Mac/MacCliInstaller.cs`；IT 开了「命令行 / IDE 接入」、还没装时才显示），系统弹管理员密码框，在 `/usr/local/bin/flyknit`（系统默认 PATH 里有）建一个指向 .app 里面的链接，和 VS Code 的 `code` 命令一样。
+  自动升级整个换掉 .app 后路径不变，链接照样能用。登录在钥匙串里，flyknit 第一次读时 macOS 会问一次（临时签名每个版本都不一样，升级后可能再问）。
+  CI 通过一个链接真跑一次 `flyknit --version`，自检确认 .app 里带着 flyknit；真在员工 Mac 上点菜单装、跑 `flyknit -p` 要在真机上试。
 - 运维代理升级员工端时，等 FlyknitBuddy 和 flyknit 都退出才换文件（IDE 开着 `flyknit acp` 时，关掉 IDE 或 IDE 里的智能体后才会升级）。
 
 ## 6. 怎么测

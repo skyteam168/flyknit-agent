@@ -9,7 +9,7 @@ Mac 端在 `claude/macos-client` 分支上单独开发。Windows 端（`main`）
 | 服务端、管理后台、手机端 | 不用改（下发的命令策略里加了 Mac 的禁止规则，见下） |
 | 聊天界面 `client/web` | 同一份，由 Mac 外壳承载；只加了 `macHost.ts`（Mac 的宿主通道） |
 | Core `Flyknit.Core` | 大部分直接用；和系统相关的部分按下表换成 Mac 的实现 |
-| 命令行 `flyknit`（`Flyknit.Cli`） | **第 1 步已能在 Mac 上编译和运行** |
+| 命令行 `flyknit`（`Flyknit.Cli`） | 装在 `FlyknitBuddy.app/Contents/MacOS/flyknit`，菜单栏「安装 flyknit 命令…」链到 `/usr/local/bin`（见 docs/cli-and-acp.md 第 5 节） |
 | Windows 外壳 `Flyknit.Client`（WPF） | Mac 外壳 `Flyknit.Mac`（Photino），第 2 步做了第一版 |
 | 安装、升级、运维代理 | 换成 Mac 的方式（pkg 安装包、签名公证、MDM 下发） |
 

@@ -304,6 +304,8 @@ public sealed class MacMainWindow : IWindowActions
         var icon = Path.Combine(AppContext.BaseDirectory, "Assets", "flyknitbuddy.png");
         _status = MacStatusItem.TryCreate(icon);
         _status?.SetMenu(Menu());
+        // 安全中心的开关（截图提问、命令行接入）启动后才从服务端拉到，之后 IT 也可能改：隔一会儿看一眼，变了才重建菜单
+        _menuTimer = new System.Threading.Timer(_ => Dispatcher.BeginInvoke(RefreshMenuIfChanged), null, TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30));
         _status?.OnAppActivated(() =>
         {
             // 点程序坞图标、Cmd-Tab 切回来：窗口藏着就叫出来
@@ -841,9 +843,42 @@ public sealed class MacMainWindow : IWindowActions
         null,
         new(NativeStrings.T("tray.ball"), () => SetBallEnabled(!(_settings.ShowBall && _ball?.IsVisible == true)),
             _settings.ShowBall && _ball?.IsVisible == true),
+        // 命令行 flyknit：IT 开了「命令行 / IDE 接入」、程序里带着、还没装到 PATH 时才显示
+        CliInstallOffered ? new(NativeStrings.T("tray.installCli"), () => _ = InstallCliAsync()) : null,
         null,
         new(NativeStrings.T("tray.exitApp"), Quit),
     };
+
+    private System.Threading.Timer? _menuTimer;
+    private string _menuState = "";
+
+    private void RefreshMenuIfChanged()
+    {
+        var state = $"{ScreenshotAllowed}|{CliInstallOffered}";
+        if (state == _menuState)
+        {
+            return;
+        }
+        _menuState = state;
+        _status?.SetMenu(Menu());
+    }
+
+    private bool CliInstallOffered =>
+        _host.Security.On(Flyknit.Core.Security.SecuritySettings.CliAccess, fallback: false) && MacCliInstaller.Bundled && !MacCliInstaller.Installed;
+
+    private async Task InstallCliAsync()
+    {
+        var ok = await MacCliInstaller.InstallAsync();
+        await OnMain(() =>
+        {
+            _status?.SetMenu(Menu());
+            return null;
+        });
+        if (ok)
+        {
+            BackgroundNotice?.Invoke(NativeStrings.T("cli.installed.mac"));
+        }
+    }
 
     /// <summary>是 / 否对话框（在窗口上弹）。</summary>
     public bool Ask(string message) =>
