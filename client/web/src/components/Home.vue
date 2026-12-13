@@ -250,10 +250,20 @@ async function pick(key: string) {
   >
     <PanelRightOpen :size="16" />
   </button>
-  <!-- 背景上几道很淡的弧形光带（不随内容滚动） -->
+  <!-- 背景上半透明的丝绸波浪：从左下往右上，层叠处带模糊和白色高光（不随内容滚动） -->
   <svg class="home-sky" viewBox="0 0 1200 420" preserveAspectRatio="none" aria-hidden="true">
-    <path d="M -40 300 C 260 140, 620 120, 1240 40" />
-    <path d="M -40 360 C 320 210, 700 200, 1240 120" class="soft" />
+    <defs>
+      <linearGradient id="home-silk" x1="0" y1="1" x2="1" y2="0">
+        <stop offset="0" class="silk-a" />
+        <stop offset="0.55" class="silk-b" />
+        <stop offset="1" class="silk-c" />
+      </linearGradient>
+    </defs>
+    <path d="M -60 330 C 260 170, 640 150, 1260 30 L 1260 110 C 700 210, 330 240, -60 410 Z" class="silk" />
+    <path d="M -60 380 C 320 240, 720 230, 1260 120 L 1260 170 C 760 270, 380 290, -60 430 Z" class="silk deep" />
+    <path d="M -40 300 C 260 140, 620 120, 1240 40" class="line" />
+    <path d="M -40 360 C 320 210, 700 200, 1240 120" class="line soft" />
+    <path d="M -40 330 C 300 190, 660 170, 1240 80" class="line faint" />
   </svg>
   <div class="home-page">
     <!-- 呼叫专家：专家的名片和示例问题 -->
@@ -458,15 +468,39 @@ async function pick(key: string) {
   height: 420px;
   pointer-events: none;
 }
-.home-sky path {
+.home-sky .silk {
+  fill: url(#home-silk);
+  filter: blur(10px);
+}
+.home-sky .silk.deep {
+  opacity: 0.7;
+  filter: blur(16px);
+}
+.home-sky .silk-a {
+  stop-color: var(--cloth);
+  stop-opacity: 0.1;
+}
+.home-sky .silk-b {
+  stop-color: var(--cloth);
+  stop-opacity: 0.55;
+}
+.home-sky .silk-c {
+  stop-color: var(--cloth);
+  stop-opacity: 0.2;
+}
+.home-sky .line {
   fill: none;
-  stroke: color-mix(in srgb, var(--cloth) 70%, transparent);
+  stroke: color-mix(in srgb, var(--cloth) 85%, transparent);
   stroke-width: 2;
 }
-.home-sky path.soft {
-  stroke: color-mix(in srgb, var(--cloth) 45%, transparent);
+.home-sky .line.soft {
+  stroke: color-mix(in srgb, var(--cloth) 50%, transparent);
   stroke-width: 26;
   filter: blur(6px);
+}
+.home-sky .line.faint {
+  stroke: color-mix(in srgb, var(--cloth) 60%, transparent);
+  stroke-width: 1;
 }
 .home-page {
   position: relative;

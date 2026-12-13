@@ -105,23 +105,26 @@ svg {
   fill: none;
   stroke-width: 7;
   stroke-linecap: round;
-  opacity: 0.9;
+  opacity: 0.95;
+  /* 发光的蓝色轨道：外面一圈淡蓝光晕 */
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--indigo) 45%, transparent));
 }
 .ring.thin {
   stroke-width: 1.5;
-  opacity: 0.6;
+  opacity: 0.7;
+  filter: none;
 }
 .ring-a {
-  stop-color: color-mix(in srgb, var(--indigo) 10%, transparent);
+  stop-color: color-mix(in srgb, var(--indigo) 30%, transparent);
 }
 .ring-b {
-  stop-color: color-mix(in srgb, var(--cloth) 95%, var(--indigo));
+  stop-color: color-mix(in srgb, var(--cloth) 55%, var(--indigo));
 }
 .card-a {
-  stop-color: color-mix(in srgb, var(--cloth) 96%, transparent);
+  stop-color: color-mix(in srgb, var(--cloth) 88%, transparent);
 }
 .card-b {
-  stop-color: color-mix(in srgb, var(--cloth) 72%, var(--indigo) 6%);
+  stop-color: color-mix(in srgb, var(--cloth) 62%, var(--indigo) 6%);
 }
 .card {
   stroke: color-mix(in srgb, var(--indigo) 16%, transparent);
