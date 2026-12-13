@@ -23,6 +23,8 @@ internal static unsafe class MacTitleBar
     private const nuint FullSizeContentView = 1 << 15;
     private const nuint FullScreen = 1 << 14;
     private const nint TitleHidden = 1;
+    private const nuint LeftMouseDown = 1;
+    private const nuint LeftMouseDragged = 6;
 
     /// <summary>红绿灯左边距，和侧栏的产品标志对齐（.brand 左边距 18px）。</summary>
     private const double ButtonsX = 18;
@@ -66,9 +68,10 @@ internal static unsafe class MacTitleBar
             {
                 ObjC.Send(center, ObjC.Sel("addObserver:selector:name:object:"), _target, ObjC.Sel("flyknitRelayout:"), ObjC.Str(name), window);
             }
-            // 进全屏一开始就收起（红绿灯马上就没了）；退全屏等动画结束、红绿灯回来了再留位置
-            ObjC.Send(center, ObjC.Sel("addObserver:selector:name:object:"), _target, ObjC.Sel("flyknitEnterFull:"), ObjC.Str("NSWindowWillEnterFullScreenNotification"), window);
-            ObjC.Send(center, ObjC.Sel("addObserver:selector:name:object:"), _target, ObjC.Sel("flyknitExitFull:"), ObjC.Str("NSWindowDidExitFullScreenNotification"), window);
+            // 红绿灯在进全屏的动画里一直在，动画完了才藏进系统顶栏；退全屏一开始就回来了。
+            // 所以进全屏等动画结束再收起那一行，退全屏一开始就把位置留出来——两头都不会和产品名叠在一起
+            ObjC.Send(center, ObjC.Sel("addObserver:selector:name:object:"), _target, ObjC.Sel("flyknitEnterFull:"), ObjC.Str("NSWindowDidEnterFullScreenNotification"), window);
+            ObjC.Send(center, ObjC.Sel("addObserver:selector:name:object:"), _target, ObjC.Sel("flyknitExitFull:"), ObjC.Str("NSWindowWillExitFullScreenNotification"), window);
             PlaceButtons();
             return true;
         }
@@ -91,10 +94,23 @@ internal static unsafe class MacTitleBar
         {
             return;
         }
+        // 页面消息经 WKWebView 的进程间通信才到，这时 NSApp 的当前事件多半已经不是那次按下了：
+        // 不是鼠标按下 / 拖动就照现在的鼠标位置造一个「左键按下」交给系统拖
         var ev = ObjC.Send(ObjC.App, ObjC.Sel("currentEvent"));
-        if (ev == IntPtr.Zero)
+        var type = ev == IntPtr.Zero ? 0 : (nuint)ObjC.SendReturnNInt(ev, ObjC.Sel("type"));
+        if (type != LeftMouseDown && type != LeftMouseDragged)
         {
-            return;
+            var location = ObjC.SendReturnPoint(_window, ObjC.Sel("mouseLocationOutsideOfEventStream"));
+            var uptime = ObjC.SendReturnDouble(ObjC.Send(ObjC.Class("NSProcessInfo"), ObjC.Sel("processInfo")), ObjC.Sel("systemUptime"));
+            var number = ObjC.SendReturnNInt(_window, ObjC.Sel("windowNumber"));
+            ev = ObjC.SendMouseEvent(ObjC.Class("NSEvent"),
+                ObjC.Sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"),
+                LeftMouseDown, location, 0, uptime, number, IntPtr.Zero, 0, 1, 1f);
+            if (ev == IntPtr.Zero)
+            {
+                Log.Warn("拖动窗口：造不出鼠标事件");
+                return;
+            }
         }
         ObjC.Send(_window, ObjC.Sel("performWindowDragWithEvent:"), ev);
     }

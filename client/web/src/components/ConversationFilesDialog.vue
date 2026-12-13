@@ -114,6 +114,7 @@ onBeforeUnmount(() => media.removeEventListener('change', onMedia))
   background: color-mix(in srgb, var(--ink) 28%, transparent);
   app-region: no-drag;
   -webkit-app-region: no-drag;
+  --app-region: no-drag;
 }
 .dialog {
   display: flex;

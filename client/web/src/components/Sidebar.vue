@@ -918,6 +918,7 @@ function openSearchPalette() {
   height: 52px;
   app-region: drag;
   -webkit-app-region: drag;
+  --app-region: drag;
 }
 .brand {
   display: flex;
@@ -927,6 +928,7 @@ function openSearchPalette() {
   padding: 0 18px;
   app-region: drag;
   -webkit-app-region: drag;
+  --app-region: drag;
 }
 .brand-text {
   display: flex;

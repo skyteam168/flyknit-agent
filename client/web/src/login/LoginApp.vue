@@ -383,6 +383,7 @@ body {
   /* 宿主开了 IsNonClientRegionSupportEnabled：按住这一条能拖动窗口（和主界面的顶栏一样） */
   app-region: drag;
   -webkit-app-region: drag;
+  --app-region: drag;
 }
 .tb {
   display: grid;
@@ -397,6 +398,7 @@ body {
   transition: background 0.15s, color 0.15s;
   app-region: no-drag;
   -webkit-app-region: no-drag;
+  --app-region: no-drag;
 }
 .tb:hover {
   background: rgba(15, 23, 42, 0.06);

@@ -41,6 +41,7 @@ const edition = computed(() => (state.app?.edition === 'personal' ? 'personal' :
   user-select: none;
   app-region: no-drag;
   -webkit-app-region: no-drag;
+  --app-region: no-drag;
 }
 .crown {
   color: #f0a020;

@@ -222,6 +222,7 @@ const panelTitle = computed(() => {
   background: var(--loom);
   app-region: drag;
   -webkit-app-region: drag;
+  --app-region: drag;
 }
 .topbar.mac-lights {
   /* Mac 版侧栏收起时，窗口的红绿灯（标题栏透明）落在顶栏左边：给它们让出位置 */
@@ -232,6 +233,7 @@ const panelTitle = computed(() => {
 h1 {
   app-region: no-drag;
   -webkit-app-region: no-drag;
+  --app-region: no-drag;
 }
 .title-wrap {
   flex: 1;

@@ -28,6 +28,7 @@ function start(direction: string, e: MouseEvent) {
   z-index: 100;
   app-region: no-drag;
   -webkit-app-region: no-drag;
+  --app-region: no-drag;
 }
 .top,
 .bottom {

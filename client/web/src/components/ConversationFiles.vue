@@ -141,12 +141,14 @@ function view(group: { title: string; items: LibraryItem[] }, item: LibraryItem)
   display: inline-flex;
   app-region: no-drag;
   -webkit-app-region: no-drag;
+  --app-region: no-drag;
 }
 .conv-files :deep(.panel) {
   max-height: min(440px, calc(100vh - 80px));
   padding: 4px 6px 6px;
   app-region: no-drag;
   -webkit-app-region: no-drag;
+  --app-region: no-drag;
 }
 /* 很窄的窗口：按钮离左边太近，弹层贴着窗口两边放，不要跑出屏幕 */
 @media (max-width: 520px) {
