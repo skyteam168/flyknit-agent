@@ -179,12 +179,25 @@ public sealed class CodeFeatureTests : IDisposable
         var sep = Path.PathSeparator;
         var env = new Dictionary<string, string?> { ["LOCALAPPDATA"] = "/u/local", ["ProgramFiles"] = "/pf", ["PATH"] = $"/x/bin{sep}/tools/VSCode/bin" };
         var user = Path.Combine("/u/local", "Programs", "Microsoft VS Code", "Code.exe");
-        Assert.Equal(user, VsCode.Find(k => env.GetValueOrDefault(k), f => f == user));
+        Assert.Equal(user, VsCode.Find(k => env.GetValueOrDefault(k), f => f == user, mac: false));
         // Windows 上 GetDirectoryName 会把 / 换成 \\：预期值用同样的路径函数算，两边平台都对
         var custom = Path.Combine(Path.GetDirectoryName("/tools/VSCode/bin")!, "Code.exe");
         var onPath = new HashSet<string> { Path.Combine("/tools/VSCode/bin", "code.cmd"), custom };
-        Assert.Equal(custom, VsCode.Find(k => env.GetValueOrDefault(k), onPath.Contains));
-        Assert.Null(VsCode.Find(k => env.GetValueOrDefault(k), _ => false));
+        Assert.Equal(custom, VsCode.Find(k => env.GetValueOrDefault(k), onPath.Contains, mac: false));
+        Assert.Null(VsCode.Find(k => env.GetValueOrDefault(k), _ => false, mac: false));
+    }
+
+    [Fact]
+    public void FindsVsCodeCommandInsideTheMacAppBundle()
+    {
+        var env = new Dictionary<string, string?> { ["HOME"] = "/Users/a" };
+        const string system = "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code";
+        var user = Path.Combine("/Users/a", "Applications", "Visual Studio Code.app/Contents/Resources/app/bin/code");
+        Assert.Equal(system, VsCode.Find(k => env.GetValueOrDefault(k), f => f == system, mac: true));
+        Assert.Equal(user, VsCode.Find(k => env.GetValueOrDefault(k), f => f == user, mac: true));
+        Assert.Equal("/opt/homebrew/bin/code", VsCode.Find(k => env.GetValueOrDefault(k), f => f == "/opt/homebrew/bin/code", mac: true));
+        // Mac 上不去找 Windows 的 Code.exe
+        Assert.Null(VsCode.Find(k => env.GetValueOrDefault(k), f => f.EndsWith("Code.exe"), mac: true));
     }
 
     [Fact]

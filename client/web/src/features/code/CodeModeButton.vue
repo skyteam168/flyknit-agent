@@ -37,6 +37,7 @@ const { t } = useI18n()
   cursor: pointer;
   app-region: no-drag;
   -webkit-app-region: no-drag;
+  --app-region: no-drag;
 }
 .code-mode:hover {
   color: var(--ink);

@@ -2,11 +2,14 @@
 // 宿主（WebViewCompat.cs）这时会在页面加载前设 window.__flyknitDragFallback = true，
 // 这里接管：在拖动区域按下鼠标就请宿主拖动窗口；双击照样最大化 / 还原。新运行时上什么都不做。
 
-/** 往上找第一个明确写了 drag / no-drag 的元素（有的 Chromium 版本里 app-region 不继承） */
+/**
+ * 往上找第一个明确写了 drag / no-drag 的元素（有的 Chromium 版本里 app-region 不继承）。
+ * Mac 版的 WKWebView 根本不认 app-region（读出来是空的），样式里同时写了一份 --app-region 自定义属性，读它
+ */
 export function inDragRegion(start: Element | null): boolean {
   for (let el = start; el; el = el.parentElement) {
     const cs = getComputedStyle(el)
-    const v = cs.getPropertyValue('-webkit-app-region') || cs.getPropertyValue('app-region')
+    const v = (cs.getPropertyValue('-webkit-app-region') || cs.getPropertyValue('app-region') || cs.getPropertyValue('--app-region')).trim()
     if (v === 'drag') return true
     if (v === 'no-drag') return false
   }

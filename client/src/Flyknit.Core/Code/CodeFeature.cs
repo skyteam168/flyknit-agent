@@ -389,9 +389,25 @@ public sealed record CodeFile(string Path, string FullPath, string Text, string 
 /// <summary>找员工电脑上装的 VS Code（用户安装版、系统安装版，或者 PATH 里的 code 命令旁边的 Code.exe）。</summary>
 public static class VsCode
 {
-    public static string? Find(Func<string, string?> env, Func<string, bool> exists)
+    public static string? Find(Func<string, string?> env, Func<string, bool> exists) => Find(env, exists, OperatingSystem.IsMacOS());
+
+    /// <param name="mac">Mac 上找「Visual Studio Code.app」里带的 code 命令（它认 --goto），不找 Code.exe。</param>
+    public static string? Find(Func<string, string?> env, Func<string, bool> exists, bool mac)
     {
         var candidates = new List<string>();
+        if (mac)
+        {
+            const string bundled = "Visual Studio Code.app/Contents/Resources/app/bin/code";
+            candidates.Add("/Applications/" + bundled);
+            if (env("HOME") is { Length: > 0 } home)
+            {
+                candidates.Add(Path.Combine(home, "Applications", bundled));
+            }
+            // 员工用「Shell Command: Install 'code' command in PATH」装过的
+            candidates.Add("/usr/local/bin/code");
+            candidates.Add("/opt/homebrew/bin/code");
+            return candidates.FirstOrDefault(exists);
+        }
         void Add(string? baseDir, params string[] parts)
         {
             if (!string.IsNullOrWhiteSpace(baseDir))

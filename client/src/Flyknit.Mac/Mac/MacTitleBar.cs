@@ -23,6 +23,8 @@ internal static unsafe class MacTitleBar
     private const nuint FullSizeContentView = 1 << 15;
     private const nuint FullScreen = 1 << 14;
     private const nint TitleHidden = 1;
+    private const nuint LeftMouseDown = 1;
+    private const nuint LeftMouseDragged = 6;
 
     /// <summary>红绿灯左边距，和侧栏的产品标志对齐（.brand 左边距 18px）。</summary>
     private const double ButtonsX = 18;
@@ -31,6 +33,9 @@ internal static unsafe class MacTitleBar
     private const double ButtonsCenterY = 26;
 
     private static IntPtr _window;
+
+    /// <summary>进出系统全屏（true = 进）。全屏时红绿灯藏进系统顶栏，页面把给它们留的那一行收起来。</summary>
+    public static Action<bool>? FullScreenChanged { get; set; }
     private static IntPtr _targetClass;
     private static IntPtr _target;
 
@@ -63,6 +68,10 @@ internal static unsafe class MacTitleBar
             {
                 ObjC.Send(center, ObjC.Sel("addObserver:selector:name:object:"), _target, ObjC.Sel("flyknitRelayout:"), ObjC.Str(name), window);
             }
+            // 红绿灯在进全屏的动画里一直在，动画完了才藏进系统顶栏；退全屏一开始就回来了。
+            // 所以进全屏等动画结束再收起那一行，退全屏一开始就把位置留出来——两头都不会和产品名叠在一起
+            ObjC.Send(center, ObjC.Sel("addObserver:selector:name:object:"), _target, ObjC.Sel("flyknitEnterFull:"), ObjC.Str("NSWindowDidEnterFullScreenNotification"), window);
+            ObjC.Send(center, ObjC.Sel("addObserver:selector:name:object:"), _target, ObjC.Sel("flyknitExitFull:"), ObjC.Str("NSWindowWillExitFullScreenNotification"), window);
             PlaceButtons();
             return true;
         }
@@ -85,10 +94,23 @@ internal static unsafe class MacTitleBar
         {
             return;
         }
+        // 页面消息经 WKWebView 的进程间通信才到，这时 NSApp 的当前事件多半已经不是那次按下了：
+        // 不是鼠标按下 / 拖动就照现在的鼠标位置造一个「左键按下」交给系统拖
         var ev = ObjC.Send(ObjC.App, ObjC.Sel("currentEvent"));
-        if (ev == IntPtr.Zero)
+        var type = ev == IntPtr.Zero ? 0 : (nuint)ObjC.SendReturnNInt(ev, ObjC.Sel("type"));
+        if (type != LeftMouseDown && type != LeftMouseDragged)
         {
-            return;
+            var location = ObjC.SendReturnPoint(_window, ObjC.Sel("mouseLocationOutsideOfEventStream"));
+            var uptime = ObjC.SendReturnDouble(ObjC.Send(ObjC.Class("NSProcessInfo"), ObjC.Sel("processInfo")), ObjC.Sel("systemUptime"));
+            var number = ObjC.SendReturnNInt(_window, ObjC.Sel("windowNumber"));
+            ev = ObjC.SendMouseEvent(ObjC.Class("NSEvent"),
+                ObjC.Sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"),
+                LeftMouseDown, location, 0, uptime, number, IntPtr.Zero, 0, 1, 1f);
+            if (ev == IntPtr.Zero)
+            {
+                Log.Warn("拖动窗口：造不出鼠标事件");
+                return;
+            }
         }
         ObjC.Send(_window, ObjC.Sel("performWindowDragWithEvent:"), ev);
     }
@@ -126,12 +148,19 @@ internal static unsafe class MacTitleBar
         bar.Height = height;
         bar.Y = windowFrame.Height - height;
         ObjC.SendRect(container, ObjC.Sel("setFrame:"), bar);
+        ObjC.SendBool(container, ObjC.Sel("setHidden:"), false);
         var spacing = ObjC.SendReturnRect(mini, ObjC.Sel("frame")).X - closeFrame.X;
+        if (spacing <= 0)
+        {
+            spacing = 20;
+        }
         var i = 0;
         foreach (var button in new[] { close, mini, zoom })
         {
-            var frame = ObjC.SendReturnRect(button, ObjC.Sel("frame"));
-            ObjC.SendPoint(button, ObjC.Sel("setFrameOrigin:"), new ObjC.NSPoint { X = ButtonsX + i * spacing, Y = frame.Y });
+            // 高度也自己定（贴在加高后的容器底边）：窗口失去焦点时 AppKit 按 28px 的标题栏重算按钮的 y，
+            // 沿用它的 y 会把按钮挤出容器、被裁掉——切到别的程序后红绿灯整个不见了
+            ObjC.SendPoint(button, ObjC.Sel("setFrameOrigin:"), new ObjC.NSPoint { X = ButtonsX + i * spacing, Y = 0 });
+            ObjC.SendBool(button, ObjC.Sel("setHidden:"), false);
             i++;
         }
     }
@@ -144,6 +173,9 @@ internal static unsafe class MacTitleBar
         }
         var cls = ObjC.objc_allocateClassPair(ObjC.Class("NSObject"), "FlyknitTitleBarTarget", IntPtr.Zero);
         ObjC.class_addMethod(cls, ObjC.Sel("flyknitRelayout:"), (IntPtr)(delegate* unmanaged<IntPtr, IntPtr, IntPtr, void>)&OnRelayout, "v@:@");
+        ObjC.class_addMethod(cls, ObjC.Sel("flyknitRelayoutLater:"), (IntPtr)(delegate* unmanaged<IntPtr, IntPtr, IntPtr, void>)&OnRelayoutLater, "v@:@");
+        ObjC.class_addMethod(cls, ObjC.Sel("flyknitEnterFull:"), (IntPtr)(delegate* unmanaged<IntPtr, IntPtr, IntPtr, void>)&OnEnterFull, "v@:@");
+        ObjC.class_addMethod(cls, ObjC.Sel("flyknitExitFull:"), (IntPtr)(delegate* unmanaged<IntPtr, IntPtr, IntPtr, void>)&OnExitFull, "v@:@");
         ObjC.objc_registerClassPair(cls);
         _targetClass = cls;
         return cls;
@@ -155,10 +187,44 @@ internal static unsafe class MacTitleBar
         try
         {
             PlaceButtons();
+            // 通知先到、AppKit 自己的重新排布在这之后才做（切焦点时尤其如此）：下一轮再摆一次，摆在它后面
+            ObjC.Send(ObjC.Class("NSObject"), ObjC.Sel("cancelPreviousPerformRequestsWithTarget:"), _target);
+            ObjC.SendSelObjDouble(_target, ObjC.Sel("performSelector:withObject:afterDelay:"), ObjC.Sel("flyknitRelayoutLater:"), IntPtr.Zero, 0.0);
         }
         catch (Exception ex)
         {
             Log.Warn("摆放红绿灯出错", ex);
+        }
+    }
+
+    [UnmanagedCallersOnly]
+    private static void OnRelayoutLater(IntPtr self, IntPtr sel, IntPtr arg)
+    {
+        try
+        {
+            PlaceButtons();
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("摆放红绿灯出错", ex);
+        }
+    }
+
+    [UnmanagedCallersOnly]
+    private static void OnEnterFull(IntPtr self, IntPtr sel, IntPtr notification) => Notify(true);
+
+    [UnmanagedCallersOnly]
+    private static void OnExitFull(IntPtr self, IntPtr sel, IntPtr notification) => Notify(false);
+
+    private static void Notify(bool fullScreen)
+    {
+        try
+        {
+            FullScreenChanged?.Invoke(fullScreen);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("通知页面进出全屏出错", ex);
         }
     }
 }

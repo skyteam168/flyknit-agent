@@ -49,6 +49,10 @@ internal static class ObjC
     [DllImport(Lib, EntryPoint = "objc_msgSend")] public static extern IntPtr SendColor(IntPtr receiver, IntPtr selector, double r, double g, double b, double a);
     [DllImport(Lib, EntryPoint = "objc_msgSend")] public static extern IntPtr SendRect(IntPtr receiver, IntPtr selector, NSRect a, nuint b, IntPtr c, IntPtr d);
     [DllImport(Lib, EntryPoint = "objc_msgSend")] public static extern IntPtr SendObjDouble(IntPtr receiver, IntPtr selector, IntPtr a, double b);
+    /// <summary>+[NSEvent mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:]</summary>
+    [DllImport(Lib, EntryPoint = "objc_msgSend")] public static extern IntPtr SendMouseEvent(IntPtr receiver, IntPtr selector, nuint type, NSPoint location, nuint flags, double timestamp, nint windowNumber, IntPtr context, nint eventNumber, nint clickCount, float pressure);
+    /// <summary>performSelector:withObject:afterDelay: 这类（SEL, id, double）。</summary>
+    [DllImport(Lib, EntryPoint = "objc_msgSend")] public static extern IntPtr SendSelObjDouble(IntPtr receiver, IntPtr selector, IntPtr sel, IntPtr obj, double delay);
     [DllImport(Lib, EntryPoint = "objc_msgSend")] public static extern NSSize SendReturnSize(IntPtr receiver, IntPtr selector);
     [DllImport(Lib, EntryPoint = "objc_msgSend")] public static extern NSPoint SendReturnPoint(IntPtr receiver, IntPtr selector);
     [DllImport(Lib, EntryPoint = "objc_msgSend")] public static extern NSRect SendReturnRectArm(IntPtr receiver, IntPtr selector);

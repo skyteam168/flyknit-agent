@@ -290,7 +290,9 @@ public sealed class MacMainWindow : IWindowActions
     {
         _keeper.Attach("FlyknitBuddy");
         MacDrops.Install(_keeper.Window);
-        // 标题栏透明、红绿灯落在界面上（以前深色模式下是一条黑色横条）
+        // 标题栏透明、红绿灯落在界面上（以前深色模式下是一条黑色横条）；
+        // 进出全屏告诉页面：全屏时红绿灯藏进系统顶栏，页面给它们留的那一行要收起来，不然顶上空一块
+        MacTitleBar.FullScreenChanged = full => Bridge.Post(new { type = "window.state", maximized = _window.Maximized, fullscreen = full });
         MacTitleBar.Install(_keeper.Window);
         // 分享链接：被链接拉起时事件在 run 之后才到，这里（run 之前）就要登记
         MacUrlHandler.Install(id => DeliverShare(id, 40));

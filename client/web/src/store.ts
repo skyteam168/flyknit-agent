@@ -200,6 +200,8 @@ export const state = reactive({
   settingsPage: '' as string,
   schedules: [] as ScheduledTask[],
   maximized: false,
+  /** Mac 版进了系统全屏：红绿灯藏到系统顶栏里，界面上给它们留的位置收起来 */
+  fullscreen: false,
   /** 正在压缩上下文的会话（界面上显示进度条） */
   /** 正在压缩上下文的对话（按对话分开：同时有几个对话在跑时互不干扰，只在自己的对话里显示） */
   compacting: {} as Record<string, { percent: number; phase: string; messages: number }>,
@@ -2448,6 +2450,7 @@ function onHostEvent(e: HostEvent) {
       break
     case 'window.state':
       state.maximized = e.maximized
+      if (e.fullscreen !== undefined) state.fullscreen = e.fullscreen
       break
     case 'mcp.changed': {
       // 只换那一张卡片：连接、断开、要登录

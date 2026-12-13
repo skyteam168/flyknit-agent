@@ -512,7 +512,7 @@ public sealed class McpService : IDisposable
         vendor.OAuth.TryGetValue("client_id", out var clientId);
         vendor.OAuth.TryGetValue("scopes", out var scopes);
         var auth = await McpOAuth.BeginAsync(http, url, challenge, receiver.RedirectUri, clientId, scopes, ct);
-        Process.Start(new ProcessStartInfo(auth.AuthorizeUrl.ToString()) { UseShellExecute = true });
+        ShellOpen.Launch(auth.AuthorizeUrl.ToString());
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromMinutes(5));
