@@ -46,10 +46,15 @@ const limited = computed(() => !!state.usage && state.usage.dailyLimit > 0)
   align-items: center;
   gap: 4px;
   flex: none;
-  height: 32px;
-  padding: 0 14px;
-  border-top: 1px solid var(--line);
-  background: color-mix(in srgb, var(--cloth) 85%, transparent);
+  /* 浮在页面底部的白色圆角条（企业版样式），宽度和中间内容一致 */
+  width: min(984px, calc(100% - 32px));
+  height: 40px;
+  margin: 0 auto 12px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--cloth);
+  box-shadow: 0 1px 2px rgba(31, 45, 61, 0.04), 0 8px 24px -16px rgba(31, 45, 61, 0.2);
   color: var(--ink-soft);
   font-size: var(--t-xs);
   overflow: hidden;

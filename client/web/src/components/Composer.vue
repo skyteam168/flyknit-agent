@@ -1260,10 +1260,8 @@ function openFromMore(which: 'skills' | 'mcp', close: () => void) {
             <Square v-else :size="13" fill="currentColor" />
           </button>
         </template>
-        <!-- 首页的发送按钮带文字（企业版样式），对话页里地方紧，仍是圆形箭头 -->
-        <button v-else type="button" class="send" :class="{ wide: props.home }" :disabled="!canSend" :title="t('input.send')" @click="submit()">
+        <button v-else type="button" class="send" :disabled="!canSend" :title="t('input.send')" @click="submit()">
           <ArrowUp :size="18" />
-          <span v-if="props.home" class="send-label">{{ t('input.send') }}</span>
         </button>
       </div>
     </div>
@@ -1864,24 +1862,6 @@ textarea.previewing::placeholder {
 .send:hover:not(:disabled) {
   background: var(--action-hover);
   color: var(--action-ink);
-}
-.send.wide {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  width: auto;
-  padding: 0 16px 0 12px;
-  border-radius: 10px;
-  font-size: var(--t-sm);
-  font-weight: 500;
-}
-.send.wide:disabled {
-  /* 首页还没输入时发送按钮淡蓝，不是灰块，整体颜色更统一 */
-  background: color-mix(in srgb, var(--action) 38%, var(--cloth));
-  color: var(--action-ink);
-}
-.send.wide:not(:disabled) {
-  box-shadow: 0 2px 8px -2px color-mix(in srgb, var(--action) 60%, transparent);
 }
 .send:disabled {
   background: var(--line-strong);

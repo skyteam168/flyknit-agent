@@ -12,6 +12,8 @@ import {
   PieChart,
   Presentation,
   Receipt,
+  ChevronRight,
+  Flame,
   Shuffle,
   Sparkles,
   Target,
@@ -80,9 +82,9 @@ function next() {
 </script>
 
 <template>
-  <section class="ideas" :aria-label="t('ui.ideas.heading')">
+  <section class="ideas" :aria-label="t('ui.home.hot')">
     <header>
-      <span class="heading"><Sparkles :size="14" /> {{ t('ui.ideas.heading') }}</span>
+      <span class="heading"><Flame :size="18" class="flame" /> {{ t('ui.home.hot') }}</span>
       <button v-if="pages > 1" type="button" class="more" @click="next"><Shuffle :size="13" /> {{ t('ui.ideas.shuffle') }}</button>
     </header>
     <div class="grid">
@@ -99,12 +101,12 @@ function next() {
         @blur="emit('preview', null)"
         @click="emit('pick', prompt(i))"
       >
-        <span class="ico"><component :is="i.icon" :size="17" /></span>
+        <span class="ico"><component :is="i.icon" :size="21" /></span>
         <span class="text">
           <strong>{{ title(i) }}</strong>
           <small>{{ prompt(i) }}</small>
         </span>
-        <span class="use">{{ t('ui.ideas.use') }}</span>
+        <span class="go"><ChevronRight :size="15" /></span>
       </button>
     </div>
   </section>
@@ -113,60 +115,63 @@ function next() {
 <style scoped>
 .ideas {
   width: 100%;
-  margin-top: 22px;
+  margin-top: 24px;
 }
 header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin: 0 4px 8px;
+  margin: 0 2px 12px;
 }
 .heading {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  color: var(--ink-soft);
-  font-size: var(--t-sm);
-  font-weight: 600;
+  gap: 8px;
+  color: var(--ink);
+  font-size: calc(16px * var(--font-scale));
+  font-weight: 700;
+}
+.flame {
+  color: #f26a1b;
+  fill: color-mix(in srgb, #f26a1b 25%, transparent);
 }
 .more {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 10px;
+  padding: 4px 10px;
   border-radius: 12px;
-  color: var(--ink-faint);
-  font-size: var(--t-xs);
+  color: var(--ink-soft);
+  font-size: var(--t-sm);
 }
 .more:hover {
-  background: var(--cloth-sunk);
-  color: var(--ink);
+  color: var(--indigo);
 }
 .grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  gap: 12px;
 }
 .idea {
-  position: relative;
   display: flex;
-  align-items: flex-start;
-  gap: 12px;
+  align-items: center;
+  gap: 14px;
   min-width: 0;
-  padding: 12px 14px;
+  padding: 16px 14px 16px 16px;
   border: 1px solid var(--line);
   border-radius: 14px;
   background: var(--cloth);
+  box-shadow: 0 1px 2px rgba(31, 45, 61, 0.04);
   text-align: left;
   transition:
-    border-color 120ms ease,
-    transform 120ms ease,
-    box-shadow 120ms ease;
+    border-color 160ms ease,
+    transform 160ms ease,
+    box-shadow 160ms ease;
 }
 .idea:hover,
 .idea:focus-visible {
-  border-color: var(--line-strong);
-  box-shadow: var(--shadow-card);
+  border-color: color-mix(in srgb, var(--indigo) 35%, var(--line));
+  box-shadow: 0 10px 24px -14px color-mix(in srgb, var(--indigo) 55%, transparent);
   transform: translateY(-1px);
   outline: none;
 }
@@ -174,9 +179,9 @@ header {
   display: grid;
   flex: none;
   place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
+  width: 46px;
+  height: 46px;
+  border-radius: 13px;
 }
 .indigo .ico {
   background: var(--indigo-wash);
@@ -198,37 +203,45 @@ header {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
   min-width: 0;
 }
 .text strong {
-  font-size: var(--t-sm);
-  font-weight: 600;
+  overflow: hidden;
+  font-size: calc(14.5px * var(--font-scale));
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.idea:hover .text strong {
+  color: var(--indigo);
 }
 .text small {
-  display: -webkit-box;
   overflow: hidden;
   color: var(--ink-faint);
   font-size: var(--t-xs);
   line-height: 1.45;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.use {
-  position: absolute;
-  top: 10px;
-  right: 12px;
-  padding: 1px 8px;
-  border-radius: 9px;
-  background: var(--indigo);
-  color: #fff;
-  font-size: 11px;
-  opacity: 0;
-  transition: opacity 120ms ease;
+.go {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  color: var(--ink-soft);
+  transition:
+    background 160ms,
+    color 160ms,
+    border-color 160ms;
 }
-.idea:hover .use,
-.idea:focus-visible .use {
-  opacity: 1;
+.idea:hover .go {
+  border-color: var(--action);
+  background: var(--action);
+  color: var(--action-ink);
 }
 @media (max-width: 640px) {
   .grid {

@@ -7,7 +7,8 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Bell, Check, ChevronRight, Circle, Clock, Languages, LoaderCircle, MessageSquare, PanelRightClose, Pause, Play, RotateCcw, Wrench } from '@lucide/vue'
-import { loadRuns, openConversation, openTasks, state } from '../../store'
+import { loadRuns, openConversation, openSkills, openTasks, state } from '../../store'
+import KnitMark from '../../components/KnitMark.vue'
 import { loadNotices, notices, openNotice } from '../notices/store'
 import type { Mode } from '../../types'
 
@@ -58,6 +59,7 @@ const stopText = (reason: string) => (reason === 'Completed' ? t('ui.activity.co
       <div class="tabs" role="tablist">
         <button type="button" role="tab" :aria-selected="tab === 'tasks'" :class="{ on: tab === 'tasks' }" @click="tab = 'tasks'">
           {{ t('ui.activity.tasks') }}
+          <span v-if="state.runs.running.length" class="count">{{ state.runs.running.length }}</span>
         </button>
         <button
           v-if="notices.supported"
@@ -142,6 +144,13 @@ const stopText = (reason: string) => (reason === 'Completed' ? t('ui.activity.co
           <span class="row-text"><b>{{ c.title || t('ui.activity.untitled') }}</b><small>{{ ago(c.updatedAt) }}</small></span>
         </button>
       </section>
+
+      <!-- 探索更多：去技能中心装技能、连连接器 -->
+      <button type="button" class="explore" @click="openSkills()">
+        <KnitMark :size="52" />
+        <span class="explore-text"><b>{{ t('ui.activity.exploreTitle') }}</b><small>{{ t('ui.activity.exploreDesc') }}</small></span>
+        <span class="explore-go"><ChevronRight :size="15" /></span>
+      </button>
     </div>
 
     <div v-else class="body">
@@ -157,14 +166,19 @@ const stopText = (reason: string) => (reason === 'Completed' ? t('ui.activity.co
 </template>
 
 <style scoped>
+/* 浮在页面上的白色圆角面板（企业版样式），四周留出页面底色 */
 .activity {
   display: flex;
   flex-direction: column;
-  width: 300px;
+  width: 316px;
   flex: none;
   min-height: 0;
-  border-left: 1px solid var(--line);
+  margin: 12px 12px 12px 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 18px;
   background: var(--cloth);
+  box-shadow: 0 1px 2px rgba(31, 45, 61, 0.04), 0 12px 32px -20px rgba(31, 45, 61, 0.22);
 }
 header {
   display: flex;
@@ -191,8 +205,8 @@ header {
   font-weight: 500;
 }
 .tabs button.on {
-  color: var(--ink);
-  font-weight: 600;
+  color: var(--indigo);
+  font-weight: 650;
 }
 .tabs button.on::after {
   content: '';
@@ -200,8 +214,8 @@ header {
   left: 0;
   right: 0;
   bottom: -1px;
-  height: 2px;
-  border-radius: 2px;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
   background: var(--indigo);
 }
 .count {
@@ -468,6 +482,50 @@ header {
   margin: 40px 0;
   color: var(--ink-faint);
   font-size: var(--t-sm);
+}
+.explore {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin-top: 18px;
+  padding: 12px 12px 12px 10px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--indigo) 14%, var(--line));
+  border-radius: 14px;
+  background: linear-gradient(115deg, color-mix(in srgb, var(--indigo) 6%, var(--cloth)), color-mix(in srgb, var(--indigo) 16%, var(--cloth)));
+  text-align: left;
+}
+.explore:hover {
+  border-color: color-mix(in srgb, var(--indigo) 35%, var(--line));
+}
+.explore-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.explore-text b {
+  font-size: var(--t-sm);
+  font-weight: 650;
+}
+.explore-text small {
+  color: var(--ink-soft);
+  font-size: var(--t-xs);
+  line-height: 1.45;
+}
+.explore-go {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--cloth);
+  color: var(--indigo);
+  box-shadow: 0 2px 6px -2px color-mix(in srgb, var(--indigo) 40%, transparent);
 }
 .spin {
   animation: spin 1s linear infinite;

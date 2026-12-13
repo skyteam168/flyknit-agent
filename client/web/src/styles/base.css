@@ -438,3 +438,19 @@ a.ref-link[data-state='draft'] {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
+
+/* 首页（企业版样式）：背景从窗口顶上铺下来，标题栏透明不画分隔线。
+   顶部一层很淡的蓝，右上角一团淡紫光，往下回到页面底色；右侧面板下面也是同一张底 */
+html.home-on .main {
+  background:
+    radial-gradient(ellipse 34% 300px at 80% 120px, color-mix(in srgb, var(--cloth) 75%, transparent), transparent 70%),
+    radial-gradient(ellipse 45% 380px at 100% 0, color-mix(in srgb, #8b7cf6 16%, transparent), transparent),
+    radial-gradient(ellipse 40% 320px at 0 0, color-mix(in srgb, var(--indigo) 12%, transparent), transparent),
+    linear-gradient(180deg, color-mix(in srgb, var(--indigo) 17%, var(--loom)) 0, color-mix(in srgb, var(--indigo) 10%, var(--loom)) 240px, color-mix(in srgb, var(--indigo) 3%, var(--loom)) 460px, var(--loom) 640px);
+  background-repeat: no-repeat;
+  background-color: var(--loom);
+}
+html.home-on .topbar {
+  border-bottom-color: transparent;
+  background: transparent;
+}
