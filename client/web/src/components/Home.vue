@@ -405,6 +405,8 @@ async function pick(key: string) {
   min-height: 0;
 }
 .home-col {
+  /* 按首页这一栏自己的宽度排版（@container home），不按整个窗口：右侧面板拉宽、侧栏展开时窗口没变，首页却变窄了 */
+  container: home / inline-size;
   position: relative;
   flex: 1;
   display: flex;
@@ -425,6 +427,11 @@ async function pick(key: string) {
   min-height: 0;
   overflow-y: auto;
   display: flex;
+  /* 首页不显示滚动条（滚轮、触控板、键盘照样能滚）：渐变背景上一根灰条很扎眼 */
+  scrollbar-width: none;
+}
+.home-page::-webkit-scrollbar {
+  display: none;
 }
 .hero {
   position: relative;
@@ -771,7 +778,7 @@ h1 {
     margin-top: 18px;
   }
 }
-@media (max-width: 900px) {
+@container home (max-width: 760px) {
   .quick-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -780,7 +787,7 @@ h1 {
     margin: -28px -50px -28px -40px;
   }
 }
-@media (max-width: 720px) {
+@container home (max-width: 600px) {
   .hero {
     padding: 8px 14px 16px;
   }
@@ -798,7 +805,7 @@ h1 {
     font-size: var(--t-sm);
   }
 }
-@media (max-width: 520px) {
+@container home (max-width: 440px) {
   .modes button {
     height: 36px;
     padding: 0 12px;

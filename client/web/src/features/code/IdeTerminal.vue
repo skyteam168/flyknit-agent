@@ -5,6 +5,8 @@
  * - AI 跑的命令（run_shell，包括一直在跑的后台命令，比如开发服务器）：看输出，还在跑的可以停。
  *   AI 的命令照样走命令确认，这里只是看和停。
  * - 打开项目时自动开一个在项目目录里的终端（每个对话一次，员工关掉了就不再自动开）；右边的列表左边缘拖动调宽度。
+ * - 放在窄的侧面板里时（@container term），列表改成顶上一排标签，终端画面占满宽度：
+ *   以前列表固定 260px，侧面板 380px 宽时终端只剩一百多像素，提示符和输入挤成一团。
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -90,6 +92,7 @@ function runStatus(r: TerminalRun) {
 
 <template>
   <div class="ide-term">
+    <div class="inner">
     <div class="screen">
       <XTermView v-if="selectedPty && !selectedPty.exited" :id="selectedPty.id" :key="selectedPty.id" />
       <div v-else-if="selectedPty" class="ended">{{ t('ui.code.term.exited', { code: selectedPty.exitCode ?? '?' }) }}</div>
@@ -116,7 +119,7 @@ function runStatus(r: TerminalRun) {
       </div>
     </div>
     <div
-      class="grip"
+      class="list-grip"
       :class="{ active: dragging }"
       role="separator"
       aria-orientation="vertical"
@@ -145,11 +148,19 @@ function runStatus(r: TerminalRun) {
       </button>
       <p v-if="!mine.length && !runs.length" class="muted pad">{{ t('ui.code.term.none') }}</p>
     </aside>
+    </div>
   </div>
 </template>
 
 <style scoped>
 .ide-term {
+  container: term / inline-size;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.inner {
   display: flex;
   flex: 1;
   min-width: 0;
@@ -167,10 +178,11 @@ function runStatus(r: TerminalRun) {
   flex: none;
   flex-direction: column;
   width: 260px;
+  max-width: 50%;
   overflow-y: auto;
   background: var(--loom);
 }
-.grip {
+.list-grip {
   flex: none;
   width: 5px;
   margin-right: -3px;
@@ -178,8 +190,8 @@ function runStatus(r: TerminalRun) {
   cursor: col-resize;
   z-index: 2;
 }
-.grip:hover,
-.grip.active {
+.list-grip:hover,
+.list-grip.active {
   background: color-mix(in srgb, var(--indigo) 45%, transparent);
 }
 .list header {
@@ -363,5 +375,60 @@ function runStatus(r: TerminalRun) {
 .pad {
   margin: 6px 10px;
   font-size: calc(12px * var(--font-scale));
+}
+/* 窄（侧面板里）：列表变成顶上一排标签，终端画面占满宽度 */
+@container term (max-width: 560px) {
+  .inner {
+    flex-direction: column;
+  }
+  .list-grip {
+    display: none;
+  }
+  .list {
+    order: -1;
+    flex-direction: row;
+    align-items: center;
+    gap: 2px;
+    width: auto !important;
+    max-width: none;
+    padding: 3px 4px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    border-bottom: 1px solid var(--line);
+  }
+  .list::-webkit-scrollbar {
+    display: none;
+  }
+  .list header {
+    order: 1;
+    flex: none;
+    padding: 0;
+  }
+  .list header span {
+    display: none;
+  }
+  .item {
+    flex: none;
+    width: auto;
+    max-width: 180px;
+    padding: 3px 8px;
+    border-left: 0;
+    border-bottom: 2px solid transparent;
+    border-radius: 5px 5px 0 0;
+  }
+  .item.on {
+    border-bottom-color: var(--indigo);
+  }
+  .item .sub {
+    display: none;
+  }
+  .item .x {
+    margin-left: 2px;
+  }
+  .pad {
+    margin: 0 6px;
+    white-space: nowrap;
+  }
 }
 </style>

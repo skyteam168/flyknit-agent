@@ -233,7 +233,12 @@ header {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  /* 和首页一样不显示滚动条，内容照样能滚 */
+  scrollbar-width: none;
   padding: 14px 14px 18px;
+}
+.body::-webkit-scrollbar {
+  display: none;
 }
 .card {
   padding: 14px;

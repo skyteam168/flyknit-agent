@@ -404,6 +404,12 @@ export const MinPreviewWidth = 320
 export const MaxPreviewWidth = 680
 export const MaxPreviewRatio = 0.50
 
+/**
+ * 侧面板停在左右两边时，给聊天区 / 首页至少留这么宽：面板再怎么拖、窗口再怎么缩，都不会把主区挤到变形
+ * （RightPanel 拖动时按它算上限，CSS 的 max-width 再兜一层，窗口缩小时也生效）。
+ */
+export const MainMinWidth = 560
+
 const PanelWidthKey = 'flyknit.panelWidth'
 export const MinPanelWidth = 300
 export const MaxPanelWidth = 720
