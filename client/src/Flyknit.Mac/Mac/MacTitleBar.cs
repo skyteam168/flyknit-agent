@@ -72,6 +72,11 @@ internal static unsafe class MacTitleBar
             // 所以进全屏等动画结束再收起那一行，退全屏一开始就把位置留出来——两头都不会和产品名叠在一起
             ObjC.Send(center, ObjC.Sel("addObserver:selector:name:object:"), _target, ObjC.Sel("flyknitEnterFull:"), ObjC.Str("NSWindowDidEnterFullScreenNotification"), window);
             ObjC.Send(center, ObjC.Sel("addObserver:selector:name:object:"), _target, ObjC.Sel("flyknitExitFull:"), ObjC.Str("NSWindowWillExitFullScreenNotification"), window);
+            // 退全屏时红绿灯一开始就回来了，可页面要经过消息队列和重新排版才把那一行让出来，中间有几十毫秒两者叠在一起。
+            // 所以退全屏一开始先把红绿灯藏起来（透明），等退完（页面早就排好了）再淡入；退失败也恢复
+            ObjC.Send(center, ObjC.Sel("addObserver:selector:name:object:"), _target, ObjC.Sel("flyknitShowButtons:"), ObjC.Str("NSWindowDidExitFullScreenNotification"), window);
+            ObjC.Send(center, ObjC.Sel("addObserver:selector:name:object:"), _target, ObjC.Sel("flyknitShowButtons:"), ObjC.Str("NSWindowDidFailToExitFullScreenNotification"), window);
+            ObjC.Send(center, ObjC.Sel("addObserver:selector:name:object:"), _target, ObjC.Sel("flyknitShowButtons:"), ObjC.Str("NSWindowDidEnterFullScreenNotification"), window);
             PlaceButtons();
             return true;
         }
@@ -191,6 +196,7 @@ internal static unsafe class MacTitleBar
         ObjC.class_addMethod(cls, ObjC.Sel("flyknitRelayoutLater:"), (IntPtr)(delegate* unmanaged<IntPtr, IntPtr, IntPtr, void>)&OnRelayoutLater, "v@:@");
         ObjC.class_addMethod(cls, ObjC.Sel("flyknitEnterFull:"), (IntPtr)(delegate* unmanaged<IntPtr, IntPtr, IntPtr, void>)&OnEnterFull, "v@:@");
         ObjC.class_addMethod(cls, ObjC.Sel("flyknitExitFull:"), (IntPtr)(delegate* unmanaged<IntPtr, IntPtr, IntPtr, void>)&OnExitFull, "v@:@");
+        ObjC.class_addMethod(cls, ObjC.Sel("flyknitShowButtons:"), (IntPtr)(delegate* unmanaged<IntPtr, IntPtr, IntPtr, void>)&OnShowButtons, "v@:@");
         ObjC.objc_registerClassPair(cls);
         _targetClass = cls;
         return cls;
@@ -229,7 +235,53 @@ internal static unsafe class MacTitleBar
     private static void OnEnterFull(IntPtr self, IntPtr sel, IntPtr notification) => Notify(true);
 
     [UnmanagedCallersOnly]
-    private static void OnExitFull(IntPtr self, IntPtr sel, IntPtr notification) => Notify(false);
+    private static void OnExitFull(IntPtr self, IntPtr sel, IntPtr notification)
+    {
+        try
+        {
+            SetButtonsAlpha(0, 0);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("退全屏时藏红绿灯出错", ex);
+        }
+        Notify(false);
+    }
+
+    [UnmanagedCallersOnly]
+    private static void OnShowButtons(IntPtr self, IntPtr sel, IntPtr notification)
+    {
+        try
+        {
+            PlaceButtons();
+            SetButtonsAlpha(1, 0.18);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("恢复红绿灯出错", ex);
+        }
+    }
+
+    /// <summary>三个按钮的透明度；seconds &gt; 0 时用动画过渡（淡入）。</summary>
+    private static void SetButtonsAlpha(double alpha, double seconds)
+    {
+        if (_window == IntPtr.Zero)
+        {
+            return;
+        }
+        var context = ObjC.Class("NSAnimationContext");
+        ObjC.Send(context, ObjC.Sel("beginGrouping"));
+        ObjC.SendDouble(ObjC.Send(context, ObjC.Sel("currentContext")), ObjC.Sel("setDuration:"), seconds);
+        for (nint i = 0; i < 3; i++)
+        {
+            var button = ObjC.SendNInt(_window, ObjC.Sel("standardWindowButton:"), i);
+            if (button != IntPtr.Zero)
+            {
+                ObjC.SendDouble(seconds > 0 ? ObjC.Send(button, ObjC.Sel("animator")) : button, ObjC.Sel("setAlphaValue:"), alpha);
+            }
+        }
+        ObjC.Send(context, ObjC.Sel("endGrouping"));
+    }
 
     private static void Notify(bool fullScreen)
     {
