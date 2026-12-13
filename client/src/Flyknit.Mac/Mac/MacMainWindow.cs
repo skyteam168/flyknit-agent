@@ -317,6 +317,11 @@ public sealed class MacMainWindow : IWindowActions
             {
                 _keeper.Show();
             }
+            else if (_keeper.Attached)
+            {
+                // 系统先发「回到前台」，再把焦点窗口还回去：等这一轮做完再看，还没有焦点窗口才补上
+                Dispatcher.BeginInvoke(_keeper.RestoreKey);
+            }
         });
         CreateBall(icon);
         // 菜单栏补「编辑」（⌘C / ⌘V 在输入框里才好用）和「退出」
@@ -906,7 +911,28 @@ public sealed class MacMainWindow : IWindowActions
 
     public void SetBackground(string color)
     {
-        // 标题栏透明、内容顶到最上面，底色全由页面自己画；不需要宿主跟着变
+        // 标题栏透明、内容顶到最上面，底色全由页面自己画；只把窗口外观（深 / 浅）跟上，红绿灯失去焦点时的灰色才看得清
+        if (TryLuminance(color, out var luminance))
+        {
+            Dispatcher.BeginInvoke(() => MacTitleBar.SetDark(luminance < 0.5));
+        }
+    }
+
+    /// <summary>#rgb / #rrggbb 的亮度（0 黑 … 1 白）。</summary>
+    internal static bool TryLuminance(string? color, out double luminance)
+    {
+        luminance = 0;
+        var hex = color?.Trim().TrimStart('#') ?? "";
+        if (hex.Length == 3)
+        {
+            hex = string.Concat(hex.Select(c => $"{c}{c}"));
+        }
+        if (hex.Length != 6 || !int.TryParse(hex, System.Globalization.NumberStyles.HexNumber, null, out var rgb))
+        {
+            return false;
+        }
+        luminance = (0.299 * ((rgb >> 16) & 0xFF) + 0.587 * ((rgb >> 8) & 0xFF) + 0.114 * (rgb & 0xFF)) / 255;
+        return true;
     }
 
     public bool ToggleTopmost()

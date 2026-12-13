@@ -442,6 +442,17 @@ a.ref-link[data-state='draft'] {
 /* 首页（企业版样式）：背景从窗口顶上铺下来，标题栏透明不画分隔线。
    顶部一层很淡的蓝，右上角一团淡紫光，往下回到页面底色；右侧面板下面也是同一张底 */
 html.home-on .main {
+  /* 浅色：顶上冷灰蓝 → 往下化成白；左上一团淡薰衣草紫、右上一团冰蓝的弥散光晕（设计稿） */
+  background:
+    radial-gradient(ellipse 34% 300px at 80% 120px, rgba(255, 255, 255, 0.7), transparent 70%),
+    radial-gradient(ellipse 42% 360px at 96% 0, rgba(150, 190, 255, 0.55), transparent 72%),
+    radial-gradient(ellipse 30% 240px at 52% 0, rgba(176, 206, 255, 0.35), transparent 75%),
+    radial-gradient(ellipse 40% 330px at 0 0, rgba(196, 184, 255, 0.5), transparent 72%),
+    linear-gradient(180deg, #d2e0fe 0, #dfe9ff 200px, #ecf2ff 360px, #f8faff 500px, var(--loom) 640px);
+  background-repeat: no-repeat;
+  background-color: var(--loom);
+}
+:root[data-theme='dark'].home-on .main {
   background:
     radial-gradient(ellipse 34% 300px at 80% 120px, color-mix(in srgb, var(--cloth) 75%, transparent), transparent 70%),
     radial-gradient(ellipse 45% 380px at 100% 0, color-mix(in srgb, #5b8cff 16%, transparent), transparent),
