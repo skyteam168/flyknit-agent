@@ -72,7 +72,7 @@ const panelTitle = computed(() => {
 </script>
 
 <template>
-  <header class="topbar" :class="{ 'mac-lights': macLights && sidebarHidden }" @dblclick.self="toggleMaximize">
+  <header class="topbar" :class="{ 'mac-lights': macLights && sidebarHidden && !state.fullscreen }" @dblclick.self="toggleMaximize">
     <!-- 编码模式：主侧栏本来就收着，这里放产品标志和名字（像 VS Code、Cursor 左上角），员工知道这是 FlyknitBuddy -->
     <div v-if="ideActive && !narrow" class="brand" :title="t('app.name')">
       <KnitMark :size="22" />

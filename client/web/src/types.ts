@@ -1247,7 +1247,8 @@ export type HostEvent =
   | { type: 'context.compacted'; conversationId: string; uptoMessageId: string; tokensBefore: number; tokensAfter: number }
   | { type: 'memory.learned'; conversationId: string; items: { kind: MemoryKind; text: string }[]; skill: string | null }
   | { type: 'app.openConversation'; conversationId: string }
-  | { type: 'window.state'; maximized: boolean }
+  /** fullscreen：只有 Mac 版报（进出系统全屏，红绿灯藏起来 / 回来） */
+  | { type: 'window.state'; maximized: boolean; fullscreen?: boolean }
   | { type: 'skills.changed' }
   | { type: 'experts.changed' }
   | { type: 'mcp.changed'; id: string; vendor: McpVendor | null }

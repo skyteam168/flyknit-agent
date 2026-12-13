@@ -31,6 +31,9 @@ internal static unsafe class MacTitleBar
     private const double ButtonsCenterY = 26;
 
     private static IntPtr _window;
+
+    /// <summary>进出系统全屏（true = 进）。全屏时红绿灯藏进系统顶栏，页面把给它们留的那一行收起来。</summary>
+    public static Action<bool>? FullScreenChanged { get; set; }
     private static IntPtr _targetClass;
     private static IntPtr _target;
 
@@ -63,6 +66,9 @@ internal static unsafe class MacTitleBar
             {
                 ObjC.Send(center, ObjC.Sel("addObserver:selector:name:object:"), _target, ObjC.Sel("flyknitRelayout:"), ObjC.Str(name), window);
             }
+            // 进全屏一开始就收起（红绿灯马上就没了）；退全屏等动画结束、红绿灯回来了再留位置
+            ObjC.Send(center, ObjC.Sel("addObserver:selector:name:object:"), _target, ObjC.Sel("flyknitEnterFull:"), ObjC.Str("NSWindowWillEnterFullScreenNotification"), window);
+            ObjC.Send(center, ObjC.Sel("addObserver:selector:name:object:"), _target, ObjC.Sel("flyknitExitFull:"), ObjC.Str("NSWindowDidExitFullScreenNotification"), window);
             PlaceButtons();
             return true;
         }
@@ -144,6 +150,8 @@ internal static unsafe class MacTitleBar
         }
         var cls = ObjC.objc_allocateClassPair(ObjC.Class("NSObject"), "FlyknitTitleBarTarget", IntPtr.Zero);
         ObjC.class_addMethod(cls, ObjC.Sel("flyknitRelayout:"), (IntPtr)(delegate* unmanaged<IntPtr, IntPtr, IntPtr, void>)&OnRelayout, "v@:@");
+        ObjC.class_addMethod(cls, ObjC.Sel("flyknitEnterFull:"), (IntPtr)(delegate* unmanaged<IntPtr, IntPtr, IntPtr, void>)&OnEnterFull, "v@:@");
+        ObjC.class_addMethod(cls, ObjC.Sel("flyknitExitFull:"), (IntPtr)(delegate* unmanaged<IntPtr, IntPtr, IntPtr, void>)&OnExitFull, "v@:@");
         ObjC.objc_registerClassPair(cls);
         _targetClass = cls;
         return cls;
@@ -159,6 +167,24 @@ internal static unsafe class MacTitleBar
         catch (Exception ex)
         {
             Log.Warn("摆放红绿灯出错", ex);
+        }
+    }
+
+    [UnmanagedCallersOnly]
+    private static void OnEnterFull(IntPtr self, IntPtr sel, IntPtr notification) => Notify(true);
+
+    [UnmanagedCallersOnly]
+    private static void OnExitFull(IntPtr self, IntPtr sel, IntPtr notification) => Notify(false);
+
+    private static void Notify(bool fullScreen)
+    {
+        try
+        {
+            FullScreenChanged?.Invoke(fullScreen);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("通知页面进出全屏出错", ex);
         }
     }
 }

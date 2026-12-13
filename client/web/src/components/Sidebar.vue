@@ -531,8 +531,9 @@ function openSearchPalette() {
 
 <template>
   <aside class="sidebar">
-    <!-- Mac 版：窗口的红绿灯落在这一行（标题栏透明，见 Mac/MacTitleBar.cs），和右边的顶栏一样高；按住能拖窗口 -->
-    <div v-if="macLights" class="mac-lights" />
+    <!-- Mac 版：窗口的红绿灯落在这一行（标题栏透明，见 Mac/MacTitleBar.cs），和右边的顶栏一样高；按住能拖窗口。
+         全屏时红绿灯藏进系统顶栏，这一行收起，产品名顶上去和顶栏对齐 -->
+    <div v-if="macLights && !state.fullscreen" class="mac-lights" />
     <header class="brand">
       <KnitMark :size="28" />
       <span class="brand-text">
