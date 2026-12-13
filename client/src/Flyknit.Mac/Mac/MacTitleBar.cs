@@ -115,6 +115,21 @@ internal static unsafe class MacTitleBar
         ObjC.Send(_window, ObjC.Sel("performWindowDragWithEvent:"), ev);
     }
 
+    /// <summary>
+    /// 窗口外观跟着界面主题走（页面换主题时调，见 MacMainWindow.SetBackground）。
+    /// 不设的话窗口跟系统：系统是深色、界面是浅色时，失去焦点的灰色红绿灯按深色底画成半透明的白，落在浅色界面上几乎看不见。
+    /// </summary>
+    public static void SetDark(bool dark)
+    {
+        if (_window == IntPtr.Zero)
+        {
+            return;
+        }
+        var appearance = ObjC.Send(ObjC.Class("NSAppearance"), ObjC.Sel("appearanceNamed:"),
+            ObjC.Str(dark ? "NSAppearanceNameDarkAqua" : "NSAppearanceNameAqua"));
+        ObjC.Send(_window, ObjC.Sel("setAppearance:"), appearance);
+    }
+
     private static void PlaceButtons()
     {
         if (_window == IntPtr.Zero)

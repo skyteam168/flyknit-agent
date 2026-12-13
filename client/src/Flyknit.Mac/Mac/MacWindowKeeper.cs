@@ -141,4 +141,21 @@ public sealed unsafe class MacWindowKeeper
         ObjC.SendBool(ObjC.App, ObjC.Sel("activateIgnoringOtherApps:"), true);
         ObjC.Send(_window, ObjC.Sel("makeKeyAndOrderFront:"), IntPtr.Zero);
     }
+
+    /// <summary>
+    /// App 回到前台了，但没有哪个窗口拿着键盘焦点（盖在上面的程序退出 / 隐藏后系统把前台交回来时常这样）：
+    /// 把主窗口设成焦点窗口，红绿灯变回彩色、能直接打字，不用再点一下。别的窗口（翻译小窗、浏览器）拿着焦点就不抢。
+    /// </summary>
+    public void RestoreKey()
+    {
+        if (!IsVisible || ObjC.SendReturnBool(_window, ObjC.Sel("isMiniaturized")))
+        {
+            return;
+        }
+        if (ObjC.Send(ObjC.App, ObjC.Sel("keyWindow")) != IntPtr.Zero)
+        {
+            return;
+        }
+        ObjC.Send(_window, ObjC.Sel("makeKeyWindow"));
+    }
 }
