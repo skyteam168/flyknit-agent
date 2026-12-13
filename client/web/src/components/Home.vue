@@ -21,9 +21,12 @@ import {
   Mail,
   MessageSquare,
   Paperclip,
+  PanelRightOpen,
   Presentation,
   ScrollText,
   Wrench,
+  Zap,
+  ChevronRight,
 } from '@lucide/vue'
 import KnitMark from './KnitMark.vue'
 import Composer from './Composer.vue'
@@ -35,8 +38,12 @@ import TodayCards from '../features/home/TodayCards.vue'
 import WeeklyCard from '../features/insights/WeeklyCard.vue'
 import FileSuggestions from '../features/home/FileSuggestions.vue'
 import Onboarding from '../features/home/Onboarding.vue'
+// 首页右侧「任务动态」和底部状态条（企业版样式，只用真实数据）
+import ActivityPanel from '../features/home/ActivityPanel.vue'
+import HomeStatusBar from '../features/home/HomeStatusBar.vue'
 import SceneIcon from '../features/home/SceneIcon.vue'
-import { home, prefs, quickScenes, reportUse, sceneText } from '../features/home/store'
+import HeroArt from '../features/home/HeroArt.vue'
+import { home, homeView, prefs, quickScenes, reportUse, sceneText } from '../features/home/store'
 import type { HomeScene } from '../types'
 import ExpertAvatar from './ExpertAvatar.vue'
 import { addWorkspace, callExpert, currentExpert, draftMode, openExperts, selectedWorkspace, setMode, setTranslate, state } from '../store'
@@ -45,6 +52,45 @@ import { enterIde } from '../features/code/store'
 import type { Mode } from '../types'
 
 const { t } = useI18n()
+
+// ---------- 右侧「任务动态」：首页够宽（中间还能留 780px）才出现；收起 / 展开记在本机 ----------
+const ActivityKey = 'flyknit.home.activity'
+const shell = ref<HTMLElement>()
+const shellWidth = ref(0)
+const activityOpen = ref(readActivityOpen())
+function readActivityOpen() {
+  try {
+    return localStorage.getItem(ActivityKey) !== '0'
+  } catch {
+    return true
+  }
+}
+function setActivityOpen(v: boolean) {
+  activityOpen.value = v
+  try {
+    localStorage.setItem(ActivityKey, v ? '1' : '0')
+  } catch {
+    // 存不了只在这次打开期间有效
+  }
+}
+const activityFits = computed(() => shellWidth.value >= 1080)
+let shellObserver: ResizeObserver | undefined
+onMounted(() => {
+  if (!shell.value) return
+  shellObserver = new ResizeObserver(([e]) => (shellWidth.value = e.contentRect.width))
+  shellObserver.observe(shell.value)
+})
+onBeforeUnmount(() => shellObserver?.disconnect())
+// 首页时标题栏透明、背景一直铺到窗口顶上（样式在 styles/base.css 的 html.home-on）
+onMounted(() => {
+  document.documentElement.classList.add('home-on')
+  homeView.shown = true
+})
+onBeforeUnmount(() => {
+  document.documentElement.classList.remove('home-on')
+  homeView.shown = false
+})
+
 const composer = ref<InstanceType<typeof Composer>>()
 defineExpose({
   useSkill: (name: string) => composer.value?.useSkill(name),
@@ -157,6 +203,15 @@ async function startCoding() {
   if (ws) await enterIde(ws, { newTask: true })
 }
 
+/** 快捷入口卡片的颜色：蓝、绿、紫、橙、青、玫红轮着用（图标块和悬停边框） */
+const HUES = ['#1e66fd', '#12a37a', '#7c5cff', '#f08c1a', '#0ea5c6', '#e5486b']
+const hueOf = (i: number) => HUES[i % HUES.length]
+/** 一排几张：4 的倍数排 4 列，其余（一般是 6 张）排 3 列，两排一样多 */
+const quickCols = computed(() => {
+  const n = quick.value.length + chips.value.length
+  return n % 4 === 0 || n < 3 ? Math.min(4, Math.max(n, 1)) : 3
+})
+
 const targetCode: Record<string, string> = { vi: 'vi', zh: 'zh-CN', en: 'en', km: 'km' }
 
 function isActiveChip(key: string) {
@@ -183,6 +238,23 @@ async function pick(key: string) {
 </script>
 
 <template>
+  <div ref="shell" class="home-shell">
+  <div class="home-col">
+  <button
+    v-if="activityFits && !activityOpen && !currentExpert"
+    type="button"
+    class="activity-open icon-btn"
+    :title="t('ui.activity.expand')"
+    :aria-label="t('ui.activity.expand')"
+    @click="setActivityOpen(true)"
+  >
+    <PanelRightOpen :size="16" />
+  </button>
+  <!-- 背景上几道很淡的弧形光带（不随内容滚动） -->
+  <svg class="home-sky" viewBox="0 0 1200 420" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M -40 300 C 260 140, 620 120, 1240 40" />
+    <path d="M -40 360 C 320 210, 700 200, 1240 120" class="soft" />
+  </svg>
   <div class="home-page">
     <!-- 呼叫专家：专家的名片和示例问题 -->
     <section v-if="currentExpert" class="hero expert">
@@ -215,12 +287,14 @@ async function pick(key: string) {
     </section>
 
     <section v-else class="hero">
-      <div class="mark">
-        <KnitMark :size="72" />
+      <!-- 欢迎区（企业版样式）：没有卡片框，直接放在整页的渐变背景上；左边问候，右边插画 -->
+      <div class="welcome">
+        <div class="welcome-text">
+          <h1>{{ daily ? greeting : t('ui.home.title') }}</h1>
+          <p class="sub">{{ daily ? t('ui.homeScenes.subtitle') : t('ui.home.subtitle') }}</p>
+        </div>
+        <HeroArt class="welcome-art" />
       </div>
-      <h1>{{ daily ? greeting : t('ui.home.title') }}</h1>
-      <p class="sub">{{ daily ? t('ui.homeScenes.subtitle') : t('ui.home.subtitle') }}</p>
-      <div class="stitches" aria-hidden="true" />
 
       <div class="modes" role="radiogroup">
         <button
@@ -232,7 +306,7 @@ async function pick(key: string) {
           :class="{ on: draftMode.mode === m.key && !(imageMode && m.key === 'agent') }"
           @click="pickMode(m.key)"
         >
-          <span class="dot"><component :is="m.icon" :size="15" /></span>
+          <component :is="m.icon" :size="16" />
           {{ t(`mode.${m.key}`) }}
         </button>
         <!-- 生图：办事模式 + 输入框开头「生成图片：」（AI 生图没开时 AI 排好版画成图片，一定能出图） -->
@@ -244,40 +318,13 @@ async function pick(key: string) {
           :title="t('ui.imageEntry.hint')"
           @click="startImage"
         >
-          <span class="dot"><ImagePlus :size="15" /></span>
+          <ImagePlus :size="16" />
           {{ t('ui.imageEntry.button') }}
         </button>
         <!-- 编码模式：开发者工具开着时显示，点了在当前工作区开一个任务、直接进 IDE（没选工作区先选文件夹） -->
         <button v-if="state.app?.developerTools" type="button" role="radio" :aria-checked="false" :title="t('ui.home.codeHint')" @click="startCoding">
-          <span class="dot"><Code2 :size="15" /></span>
+          <Code2 :size="16" />
           {{ t('ui.home.code') }}
-        </button>
-      </div>
-
-      <div class="chips">
-        <button
-          v-for="q in quick"
-          :key="q.id"
-          type="button"
-          class="quick"
-          @mouseenter="composer?.preview(sceneText(q).prompt)"
-          @mouseleave="composer?.preview(null)"
-          @click="pickScene(q)"
-        >
-          <SceneIcon :icon="q.icon" :tone="q.tone" :size="15" plain />
-          {{ sceneText(q).title }}
-        </button>
-        <button
-          v-for="c in chips"
-          :key="c.key"
-          type="button"
-          :class="{ on: isActiveChip(c.key) }"
-          @mouseenter="draftMode.mode !== 'translate' && composer?.preview(chipPrompt(c.key))"
-          @mouseleave="composer?.preview(null)"
-          @click="pick(c.key)"
-        >
-          <component :is="c.icon" :size="15" />
-          {{ chipLabel(c.key) }}
         </button>
       </div>
 
@@ -288,6 +335,51 @@ async function pick(key: string) {
         <TodayCards />
       </template>
       <WeeklyCard />
+
+      <!-- 快捷入口：IT 标的快捷场景 + 当前模式的常用说法，做成一排卡片（移上去在输入框里预览，点了填进去） -->
+      <section class="quick-sec" :aria-label="t('ui.home.quick')">
+        <header class="sec-head">
+          <h3><Zap :size="17" class="zap" /> {{ t('ui.home.quick') }}</h3>
+        </header>
+        <div class="quick-grid" :style="{ '--cols': quickCols }">
+          <button
+            v-for="(q, i) in quick"
+            :key="q.id"
+            type="button"
+            class="qcard"
+            :style="{ '--hue': hueOf(i) }"
+            @mouseenter="composer?.preview(sceneText(q).prompt)"
+            @mouseleave="composer?.preview(null)"
+            @click="pickScene(q)"
+          >
+            <span class="qtile"><SceneIcon :icon="q.icon" :tone="q.tone" :size="22" plain /></span>
+            <span class="qtext">
+              <strong>{{ sceneText(q).title }}</strong>
+              <small>{{ sceneText(q).description || sceneText(q).prompt }}</small>
+            </span>
+            <ChevronRight :size="16" class="qgo" />
+          </button>
+          <button
+            v-for="(c, i) in chips"
+            :key="c.key"
+            type="button"
+            class="qcard"
+            :class="{ on: isActiveChip(c.key) }"
+            :style="{ '--hue': hueOf(quick.length + i) }"
+            @mouseenter="draftMode.mode !== 'translate' && composer?.preview(chipPrompt(c.key))"
+            @mouseleave="composer?.preview(null)"
+            @click="pick(c.key)"
+          >
+            <span class="qtile"><component :is="c.icon" :size="22" /></span>
+            <span class="qtext">
+              <strong>{{ chipLabel(c.key) }}</strong>
+              <small v-if="draftMode.mode !== 'translate'">{{ chipPrompt(c.key) }}</small>
+            </span>
+            <ChevronRight :size="16" class="qgo" />
+          </button>
+        </div>
+      </section>
+
       <HomeScenes v-if="scenesOn" @preview="(v) => composer?.preview(v)" @pick="pickScene" />
       <!-- 示例任务：移上去在输入框里预览整段，点了才填进去 -->
       <HomeIdeas
@@ -299,93 +391,253 @@ async function pick(key: string) {
     </section>
     <Onboarding v-if="home.onboarding && !currentExpert" @done="(s) => s && pickScene(s)" />
   </div>
+  <HomeStatusBar />
+  </div>
+  <ActivityPanel v-if="activityFits && activityOpen && !currentExpert" @close="setActivityOpen(false)" />
+  </div>
 </template>
 
 <style scoped>
+.home-shell {
+  flex: 1;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+.home-col {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.activity-open {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  z-index: 2;
+  background: var(--cloth);
+  border: 1px solid var(--line);
+}
 .home-page {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   display: flex;
 }
 .hero {
+  position: relative;
   width: 100%;
-  max-width: 880px;
-  margin: auto;
-  padding: 40px 32px 32px;
+  max-width: 1040px;
+  margin: 0 auto auto;
+  padding: 4px 28px 28px;
   display: flex;
   flex-direction: column;
+  align-items: stretch;
+}
+.hero.expert {
+  max-width: 920px;
+  margin: auto;
+  padding-top: 40px;
   align-items: center;
 }
-.mark {
-  display: grid;
-  place-items: center;
-  width: 104px;
-  height: 104px;
-  border-radius: 30px;
-  background: radial-gradient(circle at 50% 40%, var(--indigo-wash), transparent 70%);
+
+/* ---------- 欢迎区 ---------- */
+.home-sky {
+  position: absolute;
+  inset: 0 0 auto;
+  width: 100%;
+  height: 420px;
+  pointer-events: none;
+}
+.home-sky path {
+  fill: none;
+  stroke: color-mix(in srgb, var(--cloth) 70%, transparent);
+  stroke-width: 2;
+}
+.home-sky path.soft {
+  stroke: color-mix(in srgb, var(--cloth) 45%, transparent);
+  stroke-width: 26;
+  filter: blur(6px);
+}
+.home-page {
+  position: relative;
+}
+.welcome {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 210px;
+  margin: -6px 0 0;
+}
+.welcome-text {
+  flex: 1;
+  min-width: 0;
+  padding: 0 0 8px 4px;
+}
+.welcome-art {
+  margin-right: -8px;
 }
 h1 {
-  margin: 14px 0 6px;
-  font-size: var(--t-2xl);
-  font-weight: 600;
+  margin: 0 0 12px;
+  font-size: calc(34px * var(--font-scale));
+  font-weight: 750;
   letter-spacing: -0.02em;
   line-height: 1.25;
-  text-align: center;
 }
 .sub {
   margin: 0;
-  max-width: 560px;
   color: var(--ink-soft);
+  font-size: calc(15px * var(--font-scale));
+  line-height: 1.6;
+}
+.expert h1,
+.expert .sub {
   text-align: center;
 }
-.stitches {
-  height: 0;
-  margin: 14px 0 18px;
-}
+
+/* ---------- 模式：独立胶囊，选中蓝底白字 ---------- */
 .modes {
-  display: inline-flex;
+  display: flex;
   max-width: 100%;
   overflow-x: auto;
   scrollbar-width: none;
-  gap: 4px;
-  padding: 4px;
-  border-radius: 999px;
-  background: var(--chip);
+  gap: 10px;
+  margin: 4px 0 14px;
+  padding: 2px;
 }
 .modes button {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  height: 42px;
-  padding: 0 20px 0 8px;
+  gap: 7px;
+  height: 40px;
+  padding: 0 18px;
   border-radius: 999px;
-  color: var(--ink-soft);
+  border: 1px solid var(--line);
+  background: var(--cloth);
+  box-shadow: 0 1px 2px rgba(31, 45, 61, 0.04);
+  color: var(--ink);
   font-weight: 500;
   /* 窄窗口（对话浮窗 420px）里文字不能被挤成一字一行 */
   white-space: nowrap;
   flex-shrink: 0;
 }
-.modes button:hover {
-  color: var(--ink);
-}
-.dot {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background: var(--cloth);
-  color: var(--ink);
-}
-.modes button.on {
-  background: var(--seg);
-  color: var(--seg-ink);
-  box-shadow: var(--seg-shadow);
-}
-.modes button.on .dot {
-  background: var(--indigo-wash);
+.modes button > svg {
   color: var(--indigo);
 }
+.modes button:hover {
+  border-color: color-mix(in srgb, var(--indigo) 35%, var(--line));
+}
+.modes button.on {
+  border-color: var(--action);
+  background: var(--action);
+  color: var(--action-ink);
+  box-shadow: 0 4px 12px -4px color-mix(in srgb, var(--action) 60%, transparent);
+}
+.modes button.on > svg {
+  color: var(--action-ink);
+}
+
+/* ---------- 快捷入口 ---------- */
+.quick-sec {
+  margin-top: 24px;
+}
+.sec-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 2px 12px;
+}
+.sec-head h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: calc(16px * var(--font-scale));
+  font-weight: 700;
+}
+.zap {
+  color: var(--indigo);
+  fill: currentColor;
+}
+.quick-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr));
+  gap: 12px;
+}
+.qcard {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 14px 12px 14px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--cloth);
+  box-shadow: 0 1px 2px rgba(31, 45, 61, 0.04);
+  text-align: left;
+  transition:
+    transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 180ms,
+    border-color 180ms;
+}
+.qcard:hover,
+.qcard:focus-visible,
+.qcard.on {
+  border-color: color-mix(in srgb, var(--hue) 40%, var(--line));
+  box-shadow: 0 10px 24px -14px color-mix(in srgb, var(--hue) 60%, transparent);
+  transform: translateY(-1px);
+  outline: none;
+}
+.qtile {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 46px;
+  height: 46px;
+  border-radius: 13px;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--hue) 10%, transparent), color-mix(in srgb, var(--hue) 20%, transparent));
+  color: var(--hue);
+}
+:root[data-theme='dark'] .qtile {
+  background: color-mix(in srgb, var(--hue) 24%, transparent);
+  color: color-mix(in srgb, var(--hue) 50%, #fff);
+}
+.qtext {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.qtext strong {
+  overflow: hidden;
+  font-size: calc(14.5px * var(--font-scale));
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.qtext small {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--ink-faint);
+  font-size: var(--t-xs);
+  line-height: 1.45;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.qgo {
+  flex: none;
+  color: var(--ink-faint);
+  transition: transform 160ms, color 160ms;
+}
+.qcard:hover .qgo {
+  color: var(--hue);
+  transform: translateX(2px);
+}
+
+/* 专家页的示例问题仍是一行胶囊 */
 .chips {
   display: flex;
   flex-wrap: wrap;
@@ -397,20 +649,18 @@ h1 {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  height: 36px;
+  height: 34px;
   padding: 0 14px;
   border-radius: 999px;
-  background: var(--chip);
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--cloth) 80%, transparent);
   color: var(--ink-soft);
   font-size: var(--t-sm);
 }
 .chips button:hover {
-  color: var(--ink);
-  background: color-mix(in srgb, var(--ink) 9%, var(--chip));
-}
-.chips button.quick {
-  background: var(--indigo-wash);
   color: var(--indigo);
+  border-color: color-mix(in srgb, var(--indigo) 35%, var(--line));
+  background: var(--cloth);
 }
 .needs {
   display: inline-flex;
@@ -420,10 +670,6 @@ h1 {
   margin: 8px 0 0 8px;
   color: var(--ink-faint);
   font-size: var(--t-xs);
-}
-.chips button.on {
-  background: var(--indigo-wash);
-  color: var(--indigo);
 }
 .hero > :deep(.composer-wrap) {
   width: 100%;
@@ -502,26 +748,63 @@ h1 {
 .examples + :deep(.composer-wrap) {
   margin-top: 0;
 }
+/* 窗口矮（笔记本缩放后只剩六百来像素高）：插画缩小、间距收紧，输入框尽量露在第一屏 */
+@media (max-height: 760px) {
+  .hero {
+    padding-top: 6px;
+  }
+  .welcome {
+    min-height: 150px;
+  }
+  .welcome-art {
+    transform: scale(0.7);
+    margin: -34px -60px -34px -40px;
+  }
+  h1 {
+    margin-bottom: 6px;
+    font-size: calc(27px * var(--font-scale));
+  }
+  .modes {
+    margin: 6px 0 10px;
+  }
+  .quick-sec {
+    margin-top: 18px;
+  }
+}
+@media (max-width: 900px) {
+  .quick-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .welcome-art {
+    transform: scale(0.75);
+    margin: -28px -50px -28px -40px;
+  }
+}
 @media (max-width: 720px) {
   .hero {
-    padding: 24px 14px 16px;
+    padding: 8px 14px 16px;
+  }
+  .welcome {
+    min-height: 0;
+    padding: 12px 0 4px;
+  }
+  .welcome-art {
+    display: none;
   }
   h1 {
     font-size: var(--t-xl);
   }
-  .modes button {
-    padding: 0 14px 0 6px;
+  .sub {
+    font-size: var(--t-sm);
   }
 }
-/* 对话浮窗这么窄时去掉图标圆点，五个模式一行放得下 */
 @media (max-width: 520px) {
   .modes button {
-    gap: 0;
     height: 36px;
     padding: 0 12px;
   }
-  .modes .dot {
-    display: none;
+  .quick-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 </style>

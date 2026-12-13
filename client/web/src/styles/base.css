@@ -3,33 +3,36 @@
 @import '@fontsource/be-vietnam-pro/600.css';
 
 :root {
-  /* 色彩：中性白底 + 靛蓝品牌色（针织染料）+ 青色纱线作完成色 */
-  --loom: #ffffff;          /* 主区域底色 */
-  --cloth: #ffffff;         /* 卡片、输入框 */
-  --cloth-sunk: #f6f6f7;    /* 侧栏、次级区域 */
-  --chip: #f2f2f4;          /* 快捷入口、标签 */
-  --ink: #18181b;           /* 正文 */
-  --ink-soft: #52525b;      /* 次要文字 */
-  --ink-faint: #a1a1aa;     /* 提示文字 */
-  --line: #e9e9ec;          /* 分隔线 */
-  --line-strong: #d6d6db;
-  --pill: #18181b;          /* 选中的模式胶囊 */
+  /* 色彩（企业版配色）：浅灰页面底 + 白卡片 + 商务蓝品牌色；层次靠底色和卡片的对比、细边框和轻阴影拉开 */
+  --loom: #f7f8fa;          /* 主区域底色（页面背景） */
+  --cloth: #ffffff;         /* 卡片、输入框、弹窗 */
+  --cloth-sunk: #f1f3f6;    /* 次级区域、悬停底色 */
+  --side: #f3f5f9;          /* 左侧导航底色（略带冷色，和主区域分开） */
+  --chip: #edf0f4;          /* 快捷入口、标签、自己发的消息 */
+  --ink: #20242b;           /* 正文 */
+  --ink-soft: #5b6472;      /* 次要文字 */
+  --ink-faint: #858d99;     /* 提示文字 */
+  --line: #e8ebef;          /* 分隔线、卡片边框 */
+  --line-strong: #d5dae1;
+  --pill: #20242b;          /* 选中的模式胶囊 */
   --pill-ink: #ffffff;
-  /* 主操作按钮（新建、连接、分享…）：亮色用品牌蓝，暗色用浅色胶囊 */
-  --action: #3446c9;
+  /* 主操作按钮（新建、连接、分享…）：品牌蓝 */
+  --action: #1e66fd;
   --action-ink: #ffffff;
-  --action-hover: #2a3aad;
-  --indigo: #3446c9;        /* 品牌色 */
-  --indigo-hover: #2a3aad;
-  --indigo-wash: #eef0fc;
+  --action-hover: #1655e0;
+  --indigo: #1e66fd;        /* 品牌色（变量名沿用旧的，全局几百处在用） */
+  --indigo-hover: #1655e0;
+  --indigo-wash: #ebf2ff;
   --thread: #0e9a8e;        /* 完成状态 */
   --thread-wash: #e2f4f2;
   --amber: #b86e00;         /* 需确认 */
   --amber-wash: #fff4e0;
   --red: #c4362d;           /* 阻止、错误 */
   --red-wash: #fdeceb;
-  --shadow-card: 0 1px 2px rgba(24, 24, 27, 0.04), 0 4px 16px -4px rgba(24, 24, 27, 0.08);
-  --shadow-pop: 0 12px 32px -8px rgba(24, 24, 27, 0.22), 0 2px 6px rgba(24, 24, 27, 0.08);
+  --shadow-card: 0 1px 2px rgba(31, 45, 61, 0.04), 0 4px 16px -4px rgba(31, 45, 61, 0.08);
+  --shadow-pop: 0 12px 32px -8px rgba(31, 45, 61, 0.2), 0 2px 6px rgba(31, 45, 61, 0.08);
+  /* 首页欢迎区的浅蓝渐变 */
+  --hero-wash: linear-gradient(135deg, #e6efff 0%, #f0f5ff 45%, #f7f8fa 100%);
 
   --font: 'Be Vietnam Pro', 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', system-ui, sans-serif;
   --font-code: 'Cascadia Code', 'Cascadia Mono', Consolas, 'Microsoft YaHei UI', monospace;
@@ -59,29 +62,31 @@
 }
 
 :root[data-theme='dark'] {
-  --loom: #141418;
-  --cloth: #1c1c21;
-  --cloth-sunk: #18181c;
-  --chip: #26262c;
-  --ink: #ececef;
-  --ink-soft: #a9a9b2;
-  --ink-faint: #6d6d77;
-  --line: #2a2a31;
-  --line-strong: #3a3a43;
-  --pill: #ececef;
-  --pill-ink: #141418;
-  --action: #ececef;
-  --action-ink: #141418;
-  --action-hover: #ffffff;
-  --indigo: #8d9af5;
-  --indigo-hover: #a3aef7;
-  --indigo-wash: #23264a;
+  --loom: #121418;
+  --cloth: #1b1e24;
+  --cloth-sunk: #171a1f;
+  --side: #15181d;
+  --chip: #252932;
+  --ink: #e9ebef;
+  --ink-soft: #a8afba;
+  --ink-faint: #6e7683;
+  --line: #2a2e36;
+  --line-strong: #3a3f49;
+  --pill: #e9ebef;
+  --pill-ink: #121418;
+  --action: #2f74ff;
+  --action-ink: #ffffff;
+  --action-hover: #4a87ff;
+  --indigo: #6b9bff;
+  --indigo-hover: #88afff;
+  --indigo-wash: #172440;
   --thread: #3cc4b6;
   --thread-wash: #173430;
   --amber: #f0a43a;
   --amber-wash: #3a2a12;
   --red: #f0766d;
   --red-wash: #3d1c1a;
+  --hero-wash: linear-gradient(135deg, #16223c 0%, #151a27 50%, #121418 100%);
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.3), 0 6px 20px -6px rgba(0, 0, 0, 0.5);
   --shadow-pop: 0 16px 40px -8px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.4);
   --seg: var(--cloth);
@@ -432,4 +437,20 @@ a.ref-link[data-state='draft'] {
 .scrim.plain {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
+}
+
+/* 首页（企业版样式）：背景从窗口顶上铺下来，标题栏透明不画分隔线。
+   顶部一层很淡的蓝，右上角一团淡紫光，往下回到页面底色；右侧面板下面也是同一张底 */
+html.home-on .main {
+  background:
+    radial-gradient(ellipse 34% 300px at 80% 120px, color-mix(in srgb, var(--cloth) 75%, transparent), transparent 70%),
+    radial-gradient(ellipse 45% 380px at 100% 0, color-mix(in srgb, #5b8cff 16%, transparent), transparent),
+    radial-gradient(ellipse 40% 320px at 0 0, color-mix(in srgb, var(--indigo) 12%, transparent), transparent),
+    linear-gradient(180deg, color-mix(in srgb, var(--indigo) 17%, var(--loom)) 0, color-mix(in srgb, var(--indigo) 10%, var(--loom)) 240px, color-mix(in srgb, var(--indigo) 3%, var(--loom)) 460px, var(--loom) 640px);
+  background-repeat: no-repeat;
+  background-color: var(--loom);
+}
+html.home-on .topbar {
+  border-bottom-color: transparent;
+  background: transparent;
 }

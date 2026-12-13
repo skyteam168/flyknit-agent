@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Check, ChevronDown, Eye, FileText, KeyRound, Lightbulb, Link2, Loader2, Plug, RefreshCw, Search, TriangleAlert, Unplug, X } from '@lucide/vue'
+import { Boxes, Check, ChevronDown, ChevronRight, Eye, FileText, KeyRound, Lightbulb, Link2, Loader2, MoreHorizontal, Package, Plug, RefreshCw, Search, Star, TriangleAlert, Unplug, X } from '@lucide/vue'
+import FilterSelect from './FilterSelect.vue'
 import { bridge } from '../bridge'
 import { loadMcp, state, toast } from '../store'
 import { renderMarkdown } from '../markdown'
@@ -17,9 +18,14 @@ const emit = defineEmits<{ use: [text: string] }>()
 const { t } = useI18n()
 
 const keyword = ref('')
-const filter = ref<'all' | 'connected'>('all')
+/** 上面的标签：连接广场 / 已连接 / 需处理（连接失败、要重新登录） */
+const filter = ref<'all' | 'connected' | 'attention'>('all')
 /** 选中的分类；'' = 全部 */
 const category = ref('')
+const sortBy = ref<'' | 'name' | 'connected'>('')
+const source = ref<'' | 'global' | 'plugin'>('')
+const status = ref<'' | 'connected' | 'notConnected' | 'attention'>('')
+const groupsExpanded = ref(false)
 const openId = ref<string | null>(null)
 const refreshing = ref(false)
 const values = reactive<Record<string, string>>({})
@@ -30,25 +36,92 @@ const toolsOpen = ref(false)
 
 const busy = (v: McpVendor) => v.status === 'connecting' || v.status === 'authorizing'
 const connected = (v: McpVendor) => v.status === 'connected'
+const failedOf = (v: McpVendor) => v.status === 'failed' || v.status === 'needsauth'
+const sourceOf = (v: McpVendor) => (v.sourceType === 'plugin' ? 'plugin' : 'global')
 
-const list = computed(() => {
+function matchesStatus(v: McpVendor, s: string) {
+  if (s === 'connected') return connected(v)
+  if (s === 'notConnected') return !connected(v) && !failedOf(v)
+  if (s === 'attention') return failedOf(v)
+  return true
+}
+
+/** 标签 + 搜索 + 来源 / 状态筛选之后（分类之前）：分类按钮上的数字按这个算 */
+const searched = computed(() => {
   const q = keyword.value.trim().toLowerCase()
   return state.mcp.filter(
     (v) =>
-      (filter.value === 'all' || v.enabled) &&
-      (!category.value || (v.category || '') === category.value) &&
-      (!q || `${v.name} ${v.description} ${v.publisher} ${v.category}`.toLowerCase().includes(q)),
+      (filter.value === 'all' || (filter.value === 'connected' ? v.enabled : failedOf(v))) &&
+      (!source.value || sourceOf(v) === source.value) &&
+      matchesStatus(v, status.value) &&
+      (!q || `${v.name} ${v.id} ${v.description} ${v.publisher} ${v.category}`.toLowerCase().includes(q)),
   )
 })
-/** 分类按上架顺序去重；只有一个分类（或都没填）时不显示分类条 */
+const list = computed(() => {
+  const l = searched.value.filter((v) => !category.value || (v.category || '') === category.value)
+  if (sortBy.value === 'name') return l.slice().sort((a, b) => a.name.localeCompare(b.name))
+  if (sortBy.value === 'connected') return l.slice().sort((a, b) => Number(connected(b)) - Number(connected(a)))
+  return l
+})
+/** 分类按上架顺序去重；只有一个分类（或都没填）时不显示分类条和组合 */
 const categories = computed(() => {
   const seen: string[] = []
   for (const v of state.mcp) if (v.category && !seen.includes(v.category)) seen.push(v.category)
   return seen
 })
 const showCategories = computed(() => categories.value.length > 1)
-const failedOf = (v: McpVendor) => v.status === 'failed' || v.status === 'needsauth'
 const connectedCount = computed(() => state.mcp.filter((v) => v.enabled).length)
+const attentionCount = computed(() => state.mcp.filter(failedOf).length)
+
+/** 分类的颜色：按名字算一个固定色（同一个分类每次都一样） */
+const HUES = ['#1e66fd', '#12a37a', '#f08c1a', '#7c5cff', '#0ea5c6', '#e5486b', '#c58b12', '#4f63d9']
+function hueOf(name: string) {
+  let h = 0
+  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0
+  return HUES[h % HUES.length]
+}
+const tint = (c: string) => ({ '--hue': c ? hueOf(c) : 'var(--indigo)' })
+
+/** 精选连接器组合：按分类分组（真实数据，不另编套件），一行四张，「查看更多」展开 */
+const groups = computed(() =>
+  categories.value.map((c) => {
+    const vs = state.mcp.filter((v) => v.category === c)
+    return { name: c, vendors: vs, total: vs.length, done: vs.filter(connected).length }
+  }),
+)
+const shownGroups = computed(() => (groupsExpanded.value ? groups.value : groups.value.slice(0, 4)))
+const showGroups = computed(() => showCategories.value && filter.value === 'all' && !category.value && !keyword.value.trim() && !source.value && !status.value)
+const listAnchor = ref<HTMLElement>()
+function viewGroup(c: string) {
+  category.value = c
+  listAnchor.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+
+const sortOptions = computed(() => [
+  { value: '', label: t('ui.mcp.sort.recommended') },
+  { value: 'name', label: t('ui.mcp.sort.name') },
+  { value: 'connected', label: t('ui.mcp.sort.connected') },
+])
+const sourceOptions = computed(() => [
+  { value: '', label: t('ui.mcp.source.all') },
+  { value: 'global', label: t('ui.mcp.source.global') },
+  { value: 'plugin', label: t('ui.mcp.source.plugin') },
+])
+const statusOptions = computed(() => [
+  { value: '', label: t('ui.mcp.statusFilter.all') },
+  { value: 'connected', label: t('ui.mcp.statusFilter.connected') },
+  { value: 'notConnected', label: t('ui.mcp.statusFilter.notConnected') },
+  { value: 'attention', label: t('ui.mcp.statusFilter.attention') },
+])
+const filtering = computed(() => !!(keyword.value.trim() || category.value || source.value || status.value || filter.value !== 'all'))
+function clearFilters() {
+  keyword.value = ''
+  category.value = ''
+  source.value = ''
+  status.value = ''
+  filter.value = 'all'
+}
+
 const current = computed(() => state.mcp.find((v) => v.id === openId.value) ?? null)
 /** 员工要自己填的项：管理员预填了的不显示 */
 const inputs = computed(() => current.value?.fields.filter((f) => !f.preset) ?? [])
@@ -143,89 +216,158 @@ async function openLog(v: McpVendor) {
 
 <template>
   <div class="page-root">
-    <div class="dialog" role="region" :aria-label="t('ui.mcp.title')">
-      <header>
-        <div class="badge"><Plug :size="20" /></div>
-        <div class="head-text">
-          <h2>{{ t('ui.mcp.title') }}</h2>
-          <p>{{ t('ui.mcp.hint') }}</p>
+    <div class="page" role="region" :aria-label="t('ui.mcp.title')">
+      <!-- 顶部：标题、搜索（连接器由 IT 在后台上架，员工端不能自己加，所以没有「添加」按钮） -->
+      <header class="top">
+        <div class="title">
+          <span class="badge"><Plug :size="34" stroke-width="1.8" /></span>
+          <div>
+            <h2>{{ t('ui.mcp.title') }}</h2>
+            <p>{{ t('ui.mcp.hint') }}</p>
+          </div>
         </div>
+        <label class="search">
+          <Search :size="15" />
+          <input v-model="keyword" type="search" :placeholder="t('ui.mcp.searchLong')" />
+          <button v-if="keyword" type="button" class="clear" :aria-label="t('ui.mcp.clearFilter')" @click="keyword = ''"><X :size="13" /></button>
+        </label>
       </header>
 
-      <div class="toolbar">
-        <div class="seg" role="tablist">
+      <!-- 视图切换（下划线标签）+ 刷新 -->
+      <div class="subbar">
+        <div class="tabs" role="tablist">
           <button type="button" role="tab" :class="{ on: filter === 'all' }" :aria-selected="filter === 'all'" @click="filter = 'all'">
             {{ t('ui.mcp.all') }} <em>{{ state.mcp.length }}</em>
           </button>
           <button type="button" role="tab" :class="{ on: filter === 'connected' }" :aria-selected="filter === 'connected'" @click="filter = 'connected'">
             {{ t('ui.mcp.mine') }} <em>{{ connectedCount }}</em>
           </button>
+          <button
+            v-if="attentionCount || filter === 'attention'"
+            type="button"
+            role="tab"
+            :class="{ on: filter === 'attention' }"
+            :aria-selected="filter === 'attention'"
+            @click="filter = 'attention'"
+          >
+            {{ t('ui.mcp.attention') }} <em v-if="attentionCount" class="hot">{{ attentionCount }}</em>
+          </button>
         </div>
-        <label class="search">
-          <Search :size="15" />
-          <input v-model="keyword" type="search" :placeholder="t('ui.mcp.search')" />
-        </label>
         <button type="button" class="icon-btn" :title="t('ui.mcp.refresh')" :aria-label="t('ui.mcp.refresh')" @click="refresh">
           <RefreshCw :size="16" :class="{ spin: refreshing }" />
         </button>
       </div>
-      <div v-if="showCategories" class="cats" role="tablist" :aria-label="t('ui.mcp.allCategories')">
-        <button type="button" role="tab" :class="{ on: !category }" :aria-selected="!category" @click="category = ''">{{ t('ui.mcp.allCategories') }}</button>
-        <button v-for="c in categories" :key="c" type="button" role="tab" :class="{ on: category === c }" :aria-selected="category === c" @click="category = c">{{ c }}</button>
-      </div>
 
-      <div class="body">
-        <div v-if="!state.loaded.mcp && state.mcp.length === 0" class="grid" aria-busy="true">
-          <div v-for="i in 6" :key="i" class="card" aria-hidden="true" style="pointer-events: none">
-            <div class="top">
-              <span class="skel" style="width: 36px; height: 36px; border-radius: 10px" />
-              <span class="skel line lg" style="width: 45%" />
-            </div>
-            <span class="skel line" style="width: 90%; margin-top: 10px" />
-            <span class="skel line" style="width: 60%; margin-top: 6px" />
+      <div class="scroll">
+        <!-- 精选连接器组合：按分类 -->
+        <section v-if="showGroups" class="groups">
+          <div class="sec-head">
+            <h3><Star :size="17" class="star" fill="currentColor" /> {{ t('ui.mcp.featured') }}</h3>
+            <span class="spacer" />
+            <button v-if="groups.length > 4" type="button" class="see-more" @click="groupsExpanded = !groupsExpanded">
+              {{ groupsExpanded ? t('ui.mcp.collapse') : t('ui.mcp.seeMore') }} <ChevronRight :size="14" :class="{ up: groupsExpanded }" />
+            </button>
+          </div>
+          <div class="group-grid">
+            <article v-for="(g, i) in shownGroups" :key="g.name" class="group" :style="{ ...tint(g.name), '--i': i }">
+              <div class="group-top">
+                <span class="gtile"><Boxes :size="26" /></span>
+                <div class="gbody">
+                  <strong :title="g.name">{{ g.name }}</strong>
+                  <small :title="g.vendors.map((v) => v.name).join('、')">{{ g.vendors.map((v) => v.name).join('、') }}</small>
+                </div>
+              </div>
+              <div class="group-foot">
+                <div class="gprog">
+                  <span class="gcount">{{ t('ui.mcp.groupCount', { n: g.total }) }}</span>
+                  <span class="gbar"><i :style="{ width: (g.total ? (g.done / g.total) * 100 : 0) + '%' }" /></span>
+                  <small>{{ t('ui.mcp.groupConnected', { done: g.done, total: g.total }) }}</small>
+                </div>
+                <button type="button" class="gbtn" @click="viewGroup(g.name)">{{ t('ui.mcp.viewGroup') }} <ChevronRight :size="14" /></button>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <div ref="listAnchor" class="filter-row">
+          <nav v-if="showCategories" class="chips" role="tablist" :aria-label="t('ui.mcp.allCategories')">
+            <button type="button" role="tab" class="chip" :class="{ on: !category }" :aria-selected="!category" @click="category = ''">
+              {{ t('ui.mcp.allShort') }} <em>{{ searched.length }}</em>
+            </button>
+            <button
+              v-for="c in categories"
+              :key="c"
+              type="button"
+              role="tab"
+              class="chip"
+              :class="{ on: category === c }"
+              :aria-selected="category === c"
+              @click="category = c"
+            >
+              {{ c }}
+            </button>
+          </nav>
+          <div class="selects">
+            <FilterSelect v-model="sortBy" :options="sortOptions" :width="150" />
+            <FilterSelect v-model="source" :options="sourceOptions" :width="150" />
+            <FilterSelect v-model="status" :options="statusOptions" :width="150" />
           </div>
         </div>
-        <p v-else-if="state.mcp.length === 0" class="empty">{{ t('ui.mcp.empty') }}</p>
-        <p v-else-if="list.length === 0" class="empty">{{ t('ui.mcp.noMatch') }}</p>
-        <div class="grid">
-          <div
-            v-for="v in list"
+
+        <div v-if="!state.loaded.mcp && state.mcp.length === 0" class="grid" aria-busy="true">
+          <div v-for="i in 6" :key="i" class="card skeleton" aria-hidden="true">
+            <span class="sk tile" />
+            <span class="sk l1" />
+            <span class="sk l2" />
+          </div>
+        </div>
+        <div v-else-if="state.mcp.length === 0" class="empty">
+          <span class="empty-ill"><Plug :size="24" /></span>
+          <p>{{ t('ui.mcp.empty') }}</p>
+        </div>
+        <div v-else-if="list.length === 0" class="empty">
+          <span class="empty-ill"><Search :size="24" /></span>
+          <p>{{ t('ui.mcp.noMatch') }}</p>
+          <button v-if="filtering" type="button" class="btn" @click="clearFilters">{{ t('ui.mcp.clearFilter') }}</button>
+        </div>
+        <div v-else class="grid">
+          <article
+            v-for="(v, i) in list"
             :key="v.id"
             class="card"
             :class="{ on: connected(v), bad: failedOf(v) }"
+            :style="{ ...tint(v.category), '--i': Math.min(i, 14) }"
             role="button"
             tabindex="0"
             @click="open(v)"
-            @keydown.enter="open(v)"
+            @keydown.enter.self="open(v)"
           >
-            <div class="top">
-              <VendorIcon :icon="v.icon" :name="v.name" :id="v.id" :size="40" />
-              <div class="title">
+            <div class="card-top">
+              <VendorIcon :icon="v.icon" :name="v.name" :id="v.id" :size="60" />
+              <div class="names">
                 <strong :title="v.name">{{ v.name }}</strong>
-                <small v-if="v.publisher">{{ v.publisher }}</small>
+                <code>{{ v.publisher || v.id }}</code>
+                <p class="desc" :title="v.description">{{ v.description || t('ui.mcp.noDescription') }}</p>
               </div>
             </div>
-            <p>{{ v.description || t('ui.mcp.noDescription') }}</p>
-            <!-- 右下角：分类标签 + 连接状态（连上了是对勾，没连是「连接」按钮） -->
-            <div class="foot">
-              <span v-if="v.category" class="tag">{{ v.category }}</span>
-              <span v-if="connected(v)" class="state ok" :title="t('ui.mcp.status.connected')" :aria-label="t('ui.mcp.status.connected')">
-                <Check :size="14" :stroke-width="2.6" />
+            <div class="card-foot">
+              <span class="tags">
+                <span class="meta src"><Package :size="14" /> {{ t(`ui.mcp.source.${sourceOf(v)}`) }}</span>
+                <span v-if="v.sourceType === 'plugin' && v.sourcePluginVersion" class="meta">v{{ v.sourcePluginVersion }}</span>
+                <span v-if="connected(v) && v.tools.length" class="meta">{{ t('ui.mcp.toolCount', { n: v.tools.length }) }}</span>
+                <span v-if="v.category" class="tag cat">{{ v.category }}</span>
               </span>
-              <span v-else-if="busy(v)" class="state busy" :title="statusText(v)"><Loader2 :size="14" class="spin" /></span>
-              <button
-                v-else
-                type="button"
-                class="connect"
-                :class="{ warn: failedOf(v) }"
-                :title="failedOf(v) ? statusText(v) : t('ui.mcp.connect')"
-                @click.stop="quickConnect(v)"
-              >
-                <TriangleAlert v-if="failedOf(v)" :size="13" />
-                {{ failedOf(v) ? statusText(v) : t('ui.mcp.connect') }}
+              <span v-if="connected(v)" class="pill ok"><Check :size="14" /> {{ t('ui.mcp.status.connected') }}</span>
+              <span v-else-if="busy(v)" class="pill busy"><Loader2 :size="14" class="spin" /> {{ statusText(v) }}</span>
+              <button v-else-if="failedOf(v)" type="button" class="pill warn" :title="v.error || statusText(v)" @click.stop="open(v)">
+                <TriangleAlert :size="13" /> {{ statusText(v) }}
+              </button>
+              <button v-else type="button" class="get" @click.stop="quickConnect(v)">{{ t('ui.mcp.connect') }}</button>
+              <button type="button" class="more-btn" :title="t('ui.mcp.details')" :aria-label="t('ui.mcp.details')" @click.stop="open(v)">
+                <MoreHorizontal :size="16" />
               </button>
             </div>
-          </div>
+          </article>
         </div>
       </div>
     </div>
@@ -342,7 +484,7 @@ async function openLog(v: McpVendor) {
   z-index: 70;
   background: color-mix(in srgb, var(--ink) 20%, transparent);
 }
-/* 主区域页面（侧栏选中后显示在右侧，和资料库、插件页一样，不是弹窗） */
+/* 主区域页面（侧栏选中后显示在右侧，和技能中心同一套企业版样式） */
 .page-root {
   position: relative;
   flex: 1;
@@ -350,262 +492,672 @@ async function openLog(v: McpVendor) {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  background: var(--loom);
+  background:
+    radial-gradient(ellipse 55% 220px at 70% 0, color-mix(in srgb, var(--indigo) 10%, transparent), transparent),
+    var(--loom);
+  overflow: hidden;
 }
-.dialog {
+.page {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  width: 100%;
-  padding: 16px 28px 12px;
+  padding: 24px 32px 0;
 }
-header {
+.spacer {
+  flex: 1;
+}
+
+/* ---------- 顶部 ---------- */
+.top {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 14px;
+  gap: 14px;
+}
+.title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 18px;
 }
 .badge {
   display: grid;
   place-items: center;
   flex: none;
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
-  background: var(--indigo-wash);
+  width: 68px;
+  height: 68px;
+  border-radius: 20px;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--indigo) 12%, var(--cloth)), color-mix(in srgb, var(--indigo) 22%, var(--cloth)));
   color: var(--indigo);
+  box-shadow: 0 6px 18px -8px color-mix(in srgb, var(--indigo) 45%, transparent);
 }
-.head-text {
-  flex: 1;
-  min-width: 0;
-}
-h2 {
+.top h2 {
   margin: 0;
-  font-size: var(--t-lg);
-  font-weight: 600;
+  font-size: calc(28px * var(--font-scale));
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
 }
-.head-text p {
-  margin: 2px 0 0;
-  font-size: var(--t-sm);
-  color: var(--ink-faint);
+.title p {
+  margin: 6px 0 0;
+  overflow: hidden;
+  color: var(--ink-soft);
+  font-size: var(--t-md);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.toolbar {
+.search {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--line);
-}
-.seg {
-  display: inline-flex;
-  padding: 3px;
-  border-radius: 9px;
-  background: var(--cloth-sunk);
-}
-.seg button {
-  padding: 4px 12px;
-  border-radius: 7px;
-  color: var(--ink-soft);
-  font-size: var(--t-sm);
-}
-.seg button.on {
-  background: var(--cloth);
-  color: var(--ink);
-  font-weight: 500;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
-}
-.seg em {
-  margin-left: 4px;
-  color: var(--ink-faint);
-  font-style: normal;
-  font-size: calc(11px * var(--font-scale));
-}
-.search {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 32px;
-  padding: 0 10px;
+  width: 320px;
+  height: 44px;
+  padding: 0 12px 0 16px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 12px;
+  background: var(--cloth);
   color: var(--ink-faint);
+  box-shadow: 0 1px 2px rgba(31, 45, 61, 0.04);
+  transition:
+    width 220ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    border-color 150ms,
+    box-shadow 150ms;
+}
+.search:focus-within {
+  width: 360px;
+  border-color: var(--indigo);
+  box-shadow: 0 0 0 3px var(--indigo-wash);
 }
 .search input {
   flex: 1;
   min-width: 0;
   border: 0;
   outline: 0;
-  background: none;
+  background: transparent;
   color: var(--ink);
   font: inherit;
   font-size: var(--t-sm);
 }
-.body {
+.search input::-webkit-search-cancel-button {
+  display: none;
+}
+.clear {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--chip);
+  color: var(--ink-soft);
+}
+
+/* ---------- 下划线标签 ---------- */
+.subbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 22px 0 0;
+  border-bottom: 1px solid var(--line);
+}
+.tabs {
+  display: flex;
+  gap: 8px;
+}
+.tabs button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 44px;
+  padding: 0 12px;
+  color: var(--ink-soft);
+  font-size: calc(15px * var(--font-scale));
+  font-weight: 500;
+  white-space: nowrap;
+}
+.tabs button:hover {
+  color: var(--ink);
+}
+.tabs button.on {
+  color: var(--indigo);
+  font-weight: 650;
+}
+.tabs button.on::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: -1px;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: var(--indigo);
+}
+.tabs em {
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 9px;
+  background: var(--chip);
+  color: var(--ink-soft);
+  font-size: calc(11px * var(--font-scale));
+  font-style: normal;
+  font-weight: 500;
+  line-height: 18px;
+  text-align: center;
+}
+.tabs em.hot {
+  background: var(--red);
+  color: #fff;
+}
+.scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 14px 2px 4px;
+  margin: 0 -32px;
+  padding: 18px 32px 28px;
 }
-.empty {
-  margin: 40px 0;
-  text-align: center;
-  color: var(--ink-faint);
+
+/* ---------- 精选连接器组合 ---------- */
+.sec-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 12px;
+}
+.sec-head h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: calc(16px * var(--font-scale));
+  font-weight: 700;
+}
+.star {
+  color: var(--indigo);
+}
+.see-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--ink-soft);
   font-size: var(--t-sm);
-  line-height: 1.6;
 }
-.grid {
+.see-more:hover {
+  color: var(--indigo);
+}
+.see-more .up {
+  transform: rotate(-90deg);
+}
+.group-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
   gap: 14px;
 }
-.cats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding-top: 12px;
-}
-.cats button {
-  height: 28px;
-  padding: 0 12px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  color: var(--ink-soft);
-  font-size: var(--t-xs);
-  transition: background 120ms, border-color 120ms, color 120ms;
-}
-.cats button:hover {
-  border-color: var(--line-strong);
-  color: var(--ink);
-}
-.cats button.on {
-  border-color: transparent;
-  background: var(--ink);
-  color: var(--cloth);
-}
-/* 卡片：图标 + 名称在上，介绍两行，分类和状态压在右下角；所有卡片一样高 */
-.card {
+/* 每个组合带一点自己的颜色：浅色底 + 同色边框 */
+.group {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  min-height: 156px;
-  padding: 16px;
-  border: 1px solid var(--line);
+  gap: 14px;
+  min-width: 0;
+  padding: 18px 18px 16px;
+  border: 1px solid color-mix(in srgb, var(--hue) 22%, var(--line));
   border-radius: 16px;
-  background: var(--cloth);
-  cursor: pointer;
-  transition: border-color 140ms, box-shadow 140ms, transform 140ms;
+  background: linear-gradient(150deg, color-mix(in srgb, var(--hue) 7%, var(--cloth)), var(--cloth) 70%);
+  box-shadow: 0 1px 2px rgba(31, 45, 61, 0.04);
+  animation: rise 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation-delay: calc(var(--i) * 60ms);
+  transition:
+    transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 200ms;
 }
-.card:hover,
-.card:focus-visible {
-  border-color: var(--line-strong);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.07);
-  transform: translateY(-1px);
-  outline: none;
+.group:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px -14px color-mix(in srgb, var(--hue) 60%, transparent);
 }
-.card.on {
-  border-color: color-mix(in srgb, var(--thread) 40%, var(--line));
-}
-.card.bad {
-  border-color: color-mix(in srgb, var(--amber) 40%, var(--line));
-}
-.top {
+.group-top {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 14px;
   min-width: 0;
 }
-.title {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-.title strong,
-.title small {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.title strong {
-  font-size: var(--t-md);
-  font-weight: 600;
-  color: var(--ink);
-}
-.title small {
-  color: var(--ink-faint);
-  font-size: var(--t-xs);
-}
-.card p {
-  margin: 0;
-  color: var(--ink-soft);
-  font-size: var(--t-xs);
-  line-height: 1.65;
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-}
-.foot {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: auto;
-  min-width: 0;
-}
-.tag {
-  min-width: 0;
-  max-width: 60%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  padding: 2px 9px;
-  border-radius: 6px;
-  background: var(--cloth-sunk);
-  color: var(--ink-faint);
-  font-size: calc(11px * var(--font-scale));
-  line-height: 1.6;
-}
-.state {
+.gtile {
   display: grid;
   place-items: center;
   flex: none;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--hue) 16%, var(--cloth));
+  color: var(--hue);
 }
-.state.ok {
-  background: var(--thread);
-  color: #fff;
+.gbody {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
 }
-.state.busy {
-  background: var(--chip);
+.gbody strong {
+  overflow: hidden;
+  font-size: calc(15.5px * var(--font-scale));
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gbody small {
+  overflow: hidden;
   color: var(--ink-soft);
+  font-size: var(--t-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.connect {
+.group-foot {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+}
+.gprog {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+}
+.gcount {
+  grid-column: 1 / -1;
+  color: var(--ink-soft);
+  font-size: var(--t-xs);
+}
+.gbar {
+  height: 5px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
+}
+.gbar i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--hue);
+}
+.gprog small {
+  color: var(--ink-faint);
+  font-size: calc(11px * var(--font-scale));
+}
+.gbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  height: 30px;
+  padding: 0 10px 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--cloth);
+  color: var(--indigo);
+  font-size: var(--t-xs);
+  font-weight: 600;
+}
+.gbtn:hover {
+  border-color: var(--indigo);
+}
+
+/* ---------- 分类 + 筛选 ---------- */
+.filter-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 22px 0 16px;
+  scroll-margin-top: 8px;
+}
+.groups + .filter-row {
+  margin-top: 24px;
+}
+.selects {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  margin-left: auto;
+}
+.selects :deep(.trigger) {
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--cloth);
+  color: var(--ink);
+  font-size: var(--t-sm);
+}
+.chips {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.chips::-webkit-scrollbar {
+  display: none;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 36px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--cloth);
+  color: var(--ink);
+  font-size: var(--t-sm);
+  white-space: nowrap;
+  transition:
+    color 150ms,
+    background 150ms,
+    border-color 150ms;
+}
+.chip:hover {
+  border-color: color-mix(in srgb, var(--indigo) 40%, var(--line));
+  color: var(--indigo);
+}
+.chip.on {
+  border-color: var(--action);
+  background: var(--action);
+  color: var(--action-ink);
+  font-weight: 600;
+}
+.chip em {
+  font-size: calc(12px * var(--font-scale));
+  font-style: normal;
+  opacity: 0.85;
+}
+
+/* ---------- 连接器卡片 ---------- */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  gap: 14px;
+}
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 18px 14px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--cloth);
+  box-shadow: 0 1px 2px rgba(31, 45, 61, 0.04);
+  cursor: pointer;
+  outline: none;
+  animation: rise 380ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation-delay: calc(var(--i, 0) * 32ms);
+  transition:
+    transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 200ms,
+    border-color 200ms;
+}
+.card:hover,
+.card:focus-visible {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--hue) 35%, var(--line));
+  box-shadow: 0 10px 24px -14px color-mix(in srgb, var(--hue) 60%, transparent);
+}
+.card-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  min-width: 0;
+}
+.card-top :deep(.vendor-icon) {
+  border-radius: 16px !important;
+  transition: transform 260ms cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+.card:hover .card-top :deep(.vendor-icon) {
+  transform: scale(1.06) rotate(-4deg);
+}
+.names {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 2px;
+}
+.names strong {
+  overflow: hidden;
+  font-size: calc(15.5px * var(--font-scale));
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.names code {
+  overflow: hidden;
+  color: var(--ink-faint);
+  font-family: var(--font-code);
+  font-size: calc(11px * var(--font-scale));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.desc {
+  display: -webkit-box;
+  margin: 4px 0 0;
+  overflow: hidden;
+  color: var(--ink-soft);
+  font-size: var(--t-xs);
+  line-height: 1.5;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.card-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+}
+.tags {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.card-foot .meta {
+  overflow: hidden;
+  color: var(--ink-soft);
+  font-size: var(--t-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.card-foot .meta.src {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.tag {
+  min-width: 0;
+  overflow: hidden;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: calc(11px * var(--font-scale));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tag.cat {
+  background: color-mix(in srgb, var(--hue) 13%, transparent);
+  color: var(--hue);
+}
+/* 状态：已连接浅绿、连接失败 / 要重新登录浅橙、连接中灰；没连的是蓝框「连接」 */
+.pill {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   flex: none;
-  height: 28px;
-  padding: 0 14px;
-  border: 1px solid var(--line-strong);
-  border-radius: 14px;
-  color: var(--ink);
-  font-size: var(--t-xs);
-  font-weight: 500;
-  transition: background 120ms, border-color 120ms;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: var(--t-sm);
+  font-weight: 600;
+  white-space: nowrap;
 }
-.connect:hover {
-  border-color: var(--ink);
-  background: var(--chip);
+.pill.ok {
+  background: var(--thread-wash);
+  color: var(--thread);
 }
-.connect.warn {
-  border-color: color-mix(in srgb, var(--amber) 50%, transparent);
+.pill.warn {
+  border-color: color-mix(in srgb, var(--amber) 35%, transparent);
   background: var(--amber-wash);
   color: var(--amber);
+}
+.pill.busy {
+  background: var(--chip);
+  color: var(--ink-soft);
+}
+.get {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  min-width: 60px;
+  height: 30px;
+  padding: 0 16px;
+  border: 1px solid color-mix(in srgb, var(--indigo) 55%, transparent);
+  border-radius: 999px;
+  background: var(--cloth);
+  color: var(--indigo);
+  font-size: var(--t-sm);
+  font-weight: 600;
+  transition:
+    background 160ms,
+    color 160ms;
+}
+.get:hover {
+  background: var(--indigo);
+  color: #fff;
+}
+.more-btn {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  color: var(--ink-faint);
+}
+.more-btn:hover {
+  background: var(--cloth-sunk);
+  color: var(--ink);
+}
+
+/* 骨架屏 */
+.card.skeleton {
+  min-height: 140px;
+  cursor: default;
+  animation: none;
+}
+.sk {
+  display: block;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--chip) 0%, var(--cloth-sunk) 50%, var(--chip) 100%);
+  background-size: 200% 100%;
+  animation: shimmer 1.3s linear infinite;
+}
+.sk.tile {
+  width: 60px;
+  height: 60px;
+  border-radius: 16px;
+}
+.sk.l1 {
+  width: 45%;
+  height: 12px;
+}
+.sk.l2 {
+  width: 90%;
+  height: 10px;
+}
+
+/* 空状态 */
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 48px 16px;
+  color: var(--ink-faint);
+  text-align: center;
+}
+.empty p {
+  max-width: 420px;
+  margin: 4px 0 0;
+  color: var(--ink-soft);
+  font-size: var(--t-sm);
+  line-height: 1.6;
+}
+.empty .btn {
+  margin-top: 8px;
+}
+.empty-ill {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 22px;
+  background: var(--indigo-wash);
+  color: var(--indigo);
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+/* 窄一点的窗口：搜索框变短，筛选换到下一行 */
+@media (max-width: 1100px) {
+  .search {
+    width: 240px;
+  }
+  .search:focus-within {
+    width: 280px;
+  }
+  .filter-row {
+    flex-wrap: wrap;
+  }
+  .selects {
+    margin-left: 0;
+  }
+}
+@media (max-width: 720px) {
+  .page {
+    padding: 16px 16px 0;
+  }
+  .scroll {
+    margin: 0 -16px;
+    padding: 14px 16px 20px;
+  }
+  .top {
+    flex-wrap: wrap;
+  }
+  .search,
+  .search:focus-within {
+    width: 100%;
+  }
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card,
+  .group {
+    animation: none;
+    transition: none;
+  }
 }
 
 /* ---- 详情 ---- */
@@ -664,7 +1216,9 @@ h2 {
   opacity: 0.6;
 }
 .detail h2 {
+  margin: 0;
   font-size: calc(20px * var(--font-scale));
+  font-weight: 600;
 }
 .lead {
   margin: 10px auto 0;
@@ -673,7 +1227,7 @@ h2 {
   font-size: var(--t-sm);
   line-height: 1.7;
 }
-.meta {
+.detail .meta {
   display: flex;
   justify-content: center;
   flex-wrap: wrap;
@@ -682,7 +1236,7 @@ h2 {
   color: var(--ink-faint);
   font-size: var(--t-xs);
 }
-.meta a {
+.detail .meta a {
   display: inline-flex;
   align-items: center;
   gap: 3px;

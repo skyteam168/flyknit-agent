@@ -114,7 +114,7 @@ public sealed unsafe class MacFloatingBall
             ObjC.SendBool(arc, ObjC.Sel("setHidden:"), true);
 
             // 圆形头像，带一点下方阴影
-            var disc = Layer(root, new ObjC.NSRect(7, 7, 50, 50), 0x34, 0x46, 0xC9);
+            var disc = Layer(root, new ObjC.NSRect(7, 7, 50, 50), 0x1E, 0x66, 0xFD);
             ObjC.SendDouble(disc, ObjC.Sel("setCornerRadius:"), 25);
             ObjC.Send(disc, ObjC.Sel("setShadowColor:"), ObjC.CgColor(0x1A, 0x24, 0x33));
             ObjC.SendFloat(disc, ObjC.Sel("setShadowOpacity:"), 0.28f);

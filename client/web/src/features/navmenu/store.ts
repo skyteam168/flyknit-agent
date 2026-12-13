@@ -14,7 +14,8 @@ export type NavId =
 // 录音纪要（features/meeting）：IT 没开时不显示；开了就在一级菜单里（领导开会常用）
 // 「我的」（features/assets）：IT 没开就不显示；开了放在一级菜单最后
 // 演示一遍（features/demo）：IT 没开就不显示
-export const DefaultMain: NavId[] = ['experts', 'teams', 'projects', 'tasks', 'library', 'skills', 'connectors', 'plugins', 'schedules', 'meeting', 'assets', 'demo']
+// 默认顺序按分组排：先「工作」（自己的事），再「AI 能力」（专家、技能、连接器这些）
+export const DefaultMain: NavId[] = ['projects', 'tasks', 'schedules', 'meeting', 'library', 'assets', 'demo', 'experts', 'teams', 'skills', 'connectors', 'plugins']
 export const DefaultMore: NavId[] = ['shares', 'memory', 'usage', 'trash']
 const All = new Set<NavId>([...DefaultMain, ...DefaultMore])
 
@@ -44,6 +45,20 @@ export function normalize(main: string[], more: string[]): { main: NavId[]; more
 }
 
 export const navLayout = reactive(read())
+
+/**
+ * 一级菜单在侧栏里分两组显示，各带一个小标题（企业版样式）。只影响显示：
+ * 组内保持员工自己排的顺序，跨组拖动的项按它所属的组归位。「更多」里的不分组。
+ */
+export type NavGroup = 'work' | 'agent'
+const AgentIds = new Set<NavId>(['experts', 'teams', 'skills', 'connectors', 'plugins'])
+export const navGroupOf = (id: NavId): NavGroup => (AgentIds.has(id) ? 'agent' : 'work')
+
+export function groupNav(ids: NavId[]): { group: NavGroup; ids: NavId[] }[] {
+  return (['work', 'agent'] as NavGroup[])
+    .map((group) => ({ group, ids: ids.filter((id) => navGroupOf(id) === group) }))
+    .filter((g) => g.ids.length > 0)
+}
 
 function save() {
   try {

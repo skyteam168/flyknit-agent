@@ -216,7 +216,7 @@ export function parseChartSpec(code: string): ChartSpec {
 }
 
 /** 色板：跟界面主色同一个家族，深浅模式下都够对比。 */
-const Palette = ['#2f6df6', '#13b5b1', '#f2a33c', '#8b5cf6', '#e5556f', '#3fa34d', '#6b7280', '#d97706']
+const Palette = ['#1e66fd', '#13b5b1', '#f2a33c', '#8b5cf6', '#e5556f', '#3fa34d', '#6b7280', '#d97706']
 
 export function toEChartsOption(spec: ChartSpec, theme: BlockTheme): Record<string, unknown> {
   const ink = theme === 'dark' ? '#d7dbe3' : '#2b3040'

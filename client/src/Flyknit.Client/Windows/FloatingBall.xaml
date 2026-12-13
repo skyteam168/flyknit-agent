@@ -81,7 +81,7 @@
             </Ellipse.RenderTransform>
         </Ellipse>
 
-        <Border Width="50" Height="50" CornerRadius="25" Background="#3446C9">
+        <Border Width="50" Height="50" CornerRadius="25" Background="#1E66FD">
             <Border.Effect>
                 <DropShadowEffect BlurRadius="14" ShadowDepth="3" Direction="270" Opacity="0.28" Color="#1A2433" />
             </Border.Effect>

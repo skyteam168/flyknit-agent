@@ -1549,6 +1549,10 @@ function openFromMore(which: 'skills' | 'mcp', close: () => void) {
 }
 .home .card {
   max-width: none;
+  border-color: var(--line);
+  border-radius: 18px;
+  /* 首页的输入框是主角：阴影比对话页的大一号，浮在浅蓝欢迎区上 */
+  box-shadow: 0 1px 2px rgba(31, 45, 61, 0.04), 0 10px 32px -10px rgba(31, 45, 61, 0.16);
 }
 .card:focus-within {
   border-color: color-mix(in srgb, var(--indigo) 55%, var(--line-strong));
@@ -1852,12 +1856,12 @@ textarea.previewing::placeholder {
   height: 36px;
   margin-left: 4px;
   border-radius: 50%;
-  background: var(--pill);
-  color: var(--pill-ink);
+  background: var(--action);
+  color: var(--action-ink);
 }
 .send:hover:not(:disabled) {
-  background: var(--indigo);
-  color: #fff;
+  background: var(--action-hover);
+  color: var(--action-ink);
 }
 .send:disabled {
   background: var(--line-strong);

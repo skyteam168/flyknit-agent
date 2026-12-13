@@ -261,8 +261,8 @@ const plainText = computed(() => oneLine(props.tool.output ?? '', 160))
   color: var(--amber);
 }
 .badge.needs_input {
-  background: color-mix(in srgb, #7c3aed 13%, var(--cloth));
-  color: color-mix(in srgb, #7c3aed 80%, var(--ink));
+  background: var(--indigo-wash);
+  color: var(--indigo);
 }
 .badge.failed {
   background: var(--red-wash);

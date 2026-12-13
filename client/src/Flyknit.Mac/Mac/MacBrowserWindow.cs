@@ -653,7 +653,7 @@ public sealed class MacBrowserWindow : IBrowserDriver
             case BrowserController.Ai:
                 ObjC.Send(_control, ObjC.Sel("setTitle:"), ObjC.Str(NativeStrings.T("browser.takeControl")));
                 ObjC.SendBool(_control, ObjC.Sel("setHidden:"), false);
-                background = ObjC.CgColor(0x34, 0x46, 0xC9);
+                background = ObjC.CgColor(0x1E, 0x66, 0xFD);
                 foreground = white;
                 text = NativeStrings.T("browser.aiActive");
                 break;
@@ -667,7 +667,7 @@ public sealed class MacBrowserWindow : IBrowserDriver
                 break;
             default:
                 ObjC.SendBool(_control, ObjC.Sel("setHidden:"), true);
-                background = ObjC.CgColor(0x34, 0x46, 0xC9);
+                background = ObjC.CgColor(0x1E, 0x66, 0xFD);
                 foreground = white;
                 text = NativeStrings.T("browser.idle");
                 break;

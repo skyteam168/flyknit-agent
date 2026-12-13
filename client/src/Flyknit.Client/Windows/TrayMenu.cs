@@ -298,9 +298,9 @@ public sealed class TrayMenu : Window
             var dark = theme == "dark" || (theme != "light" && SystemUsesDarkTheme());
             return dark
                 ? new Palette(true, Hex("#F02A2D33"), Hex("#3A3F47"), Hex("#363B43"), Hex("#ECEEF1"), Hex("#8E959F"), Hex("#C6CBD2"),
-                    Hex("#3A3F48"), Hex("#5B6CF0"), Hex("#59606B"), Hex("#FF8A80"), Hex("#4A2C2E"))
+                    Hex("#3A3F48"), Hex("#6B9BFF"), Hex("#59606B"), Hex("#FF8A80"), Hex("#4A2C2E"))
                 : new Palette(false, Hex("#FAFFFFFF"), Hex("#E4E7EC"), Hex("#EDEFF3"), Hex("#1F2330"), Hex("#8B92A0"), Hex("#4A5262"),
-                    Hex("#F1F3F7"), Hex("#3446C9"), Hex("#C9CED8"), Hex("#D93A3A"), Hex("#FDECEC"));
+                    Hex("#F1F3F7"), Hex("#1E66FD"), Hex("#C9CED8"), Hex("#D93A3A"), Hex("#FDECEC"));
         }
 
         private static bool SystemUsesDarkTheme()

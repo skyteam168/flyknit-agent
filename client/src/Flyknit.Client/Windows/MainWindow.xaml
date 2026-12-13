@@ -39,7 +39,7 @@
                 <!-- 加载动画：标志轻轻呼吸，外圈一段弧在转（和页面里的加载动画一致） -->
                 <Grid Width="76" Height="76" Margin="0,0,0,18" HorizontalAlignment="Center">
                     <Ellipse Stroke="#E9EBF2" StrokeThickness="3" />
-                    <Path Stroke="#3446C9" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                    <Path Stroke="#1E66FD" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                           Data="M 38,1.5 A 36.5,36.5 0 0 1 74.5,38" RenderTransformOrigin="0.5,0.5">
                         <Path.RenderTransform>
                             <RotateTransform Angle="0" />

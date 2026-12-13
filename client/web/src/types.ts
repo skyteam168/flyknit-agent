@@ -674,6 +674,8 @@ export interface AppInfo {
   installKind?: 'managed' | 'setup' | 'portable' | 'mac'
   /** 连接的服务器地址 */
   serverUrl?: string
+  /** 版本：enterprise（企业版，连公司服务器，现在只有这一种）/ personal（以后的个人版）。宿主没给按企业版 */
+  edition?: 'enterprise' | 'personal'
   department?: string
   owner?: string
   connected: boolean
