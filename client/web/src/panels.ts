@@ -83,6 +83,25 @@ watch(
   },
 )
 
+// 员工自己点了「预览」/ 打开了文档（store 里的 openPreview、openDocument 会把 rightTab 切过去）：
+// 就算这个标签之前在这个对话里被关过（记在 hidden 里），这次也要重新出现，不然面板打开了却停在别的标签上，
+// 员工还得自己再去面板里找「预览」
+function unhide(tab: PanelTab) {
+  if (panels.hidden.includes(tab)) panels.hidden = panels.hidden.filter((x) => x !== tab)
+}
+watch(
+  () => state.preview?.file.path,
+  (path) => {
+    if (path) unhide('preview')
+  },
+)
+watch(
+  () => state.rightTab,
+  (tab) => {
+    if (tab) unhide(tab as PanelTab)
+  },
+)
+
 // 侧边对话在面板里开着时，员工按 Ctrl+; 或点它自己的关闭：标签也一起关
 watch(
   () => state.sideChat.open,

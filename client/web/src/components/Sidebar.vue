@@ -920,6 +920,10 @@ function openSearchPalette() {
   -webkit-app-region: drag;
   --app-region: drag;
 }
+/* 收起后鼠标移到按钮上浮出来的卡片（App.vue .side.peek）从顶栏下面开始，碰不到红绿灯，不用留这一行 */
+.sidebar.peek .mac-lights {
+  display: none;
+}
 .brand {
   display: flex;
   align-items: center;

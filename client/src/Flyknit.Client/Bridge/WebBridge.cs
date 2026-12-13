@@ -1071,14 +1071,14 @@ public sealed class WebBridge : IHostEvents, IConfirmationHandler, IBatchConfirm
             {
                 var dir = Path.Combine(AppPaths.Logs, "network");
                 Directory.CreateDirectory(dir);
-                Process.Start(new ProcessStartInfo("explorer.exe", $"\"{dir}\"") { UseShellExecute = true });
+                ShellOpen.Folder(dir);
                 return null;
             }
 
             case "network.revealReport":
                 if (_lastNetwork is { Path.Length: > 0 } shown && File.Exists(shown.Path))
                 {
-                    Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{shown.Path}\"") { UseShellExecute = true });
+                    ShellOpen.Reveal(shown.Path);
                 }
                 return null;
 
@@ -1712,7 +1712,7 @@ public sealed class WebBridge : IHostEvents, IConfirmationHandler, IBatchConfirm
                 {
                     return false;
                 }
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(logPath) { UseShellExecute = true });
+                ShellOpen.Launch(logPath);
                 return true;
             }
 
@@ -1840,7 +1840,7 @@ public sealed class WebBridge : IHostEvents, IConfirmationHandler, IBatchConfirm
             {
                 var target = OptStr("path") is { } p2 && Directory.Exists(p2) ? p2 : AppPaths.Skills;
                 Directory.CreateDirectory(target);
-                Process.Start(new ProcessStartInfo("explorer.exe", $"\"{target}\"") { UseShellExecute = true });
+                ShellOpen.Folder(target);
                 return null;
             }
 
@@ -1856,7 +1856,8 @@ public sealed class WebBridge : IHostEvents, IConfirmationHandler, IBatchConfirm
                 return null;
 
             case "settings.openMemoryFolder":
-                Process.Start(new ProcessStartInfo("explorer.exe", $"\"{AppPaths.Memory}\"") { UseShellExecute = true });
+                Directory.CreateDirectory(AppPaths.Memory);
+                ShellOpen.Folder(AppPaths.Memory);
                 return null;
 
             case "window.hide":
@@ -2136,7 +2137,7 @@ public sealed class WebBridge : IHostEvents, IConfirmationHandler, IBatchConfirm
                 {
                     return false;
                 }
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(target.ToString()) { UseShellExecute = true });
+                ShellOpen.Launch(target.ToString());
                 return true;
             }
 
@@ -2619,7 +2620,7 @@ public sealed class WebBridge : IHostEvents, IConfirmationHandler, IBatchConfirm
                 {
                     return new { ok = false, message = "文件不存在，可能已被移动或删除" };
                 }
-                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{item.Path}\"") { UseShellExecute = true });
+                ShellOpen.Reveal(item.Path);
                 return new { ok = true, message = "" };
             }
 
@@ -2655,19 +2656,11 @@ public sealed class WebBridge : IHostEvents, IConfirmationHandler, IBatchConfirm
             {
                 // 在资源管理器里定位到这个文件（选中它），或者直接打开这个文件夹
                 var path = Str("path");
-                if (File.Exists(path))
-                {
-                    Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
-                }
-                else if (Directory.Exists(path))
-                {
-                    Process.Start(new ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = true });
-                }
-                else
+                if (!File.Exists(path) && !Directory.Exists(path))
                 {
                     return new { ok = false, message = "文件不存在，可能已被移动或删除" };
                 }
-                return new { ok = true, message = "" };
+                return ShellOpen.Reveal(path) ? new { ok = true, message = "" } : new { ok = false, message = "打不开文件夹" };
             }
 
             case "files.launch":
@@ -2678,16 +2671,7 @@ public sealed class WebBridge : IHostEvents, IConfirmationHandler, IBatchConfirm
                 {
                     return new { ok = false, message = "文件不存在，可能已被移动或删除" };
                 }
-                try
-                {
-                    Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
-                    return new { ok = true, message = "" };
-                }
-                catch (Exception ex)
-                {
-                    Log.Warn($"打开文件失败：{path}", ex);
-                    return new { ok = false, message = $"打开失败：{ex.Message}" };
-                }
+                return ShellOpen.Launch(path) ? new { ok = true, message = "" } : new { ok = false, message = "打开失败" };
             }
 
             case "files.preview":
