@@ -35,7 +35,7 @@ from ..schemas import (
     MachineInfoIn,
     SceneInfo,
 )
-from ..services import config_events, device_identity, hook_service, telemetry, device_security, item_scope, plugin_scope, legal_store, model_router, security_settings, settings_store, skill_library, usage_store, web_search, runtime_pack
+from ..services import config_events, device_identity, hook_service, telemetry, device_security, item_scope, plugin_scope, legal_store, model_router, security_settings, settings_store, skill_library, usage_store, web_search, runtime_pack, user_connector_service
 from ..services.settings_store import get_policy
 
 from . import tool_rules
@@ -250,6 +250,8 @@ async def report_audit(
         for v in (await session.scalars(select(McpVendor))).all():
             sources[v.id] = (f"plugin:{v.plugin}@{v.source_plugin_version or 'unknown'}"
                              if (v.source_type or "global") == "plugin" else "global")
+        # 这台电脑自己添加的连接器记成 user:<电脑>（docs/user-connectors.md）
+        sources.update(await user_connector_service.audit_sources(session, device))
     for item in data.items:
         row = AuditLog(
             device_id=device.id,

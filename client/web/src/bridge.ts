@@ -44,6 +44,10 @@ import type {
   LibrarySkill,
   SkillSuite,
   McpVendor,
+  McpRegistryItem,
+  UserConnector,
+  UserConnectorInput,
+  UserConnectorList,
   MemoryOverview,
   SkillActionResult,
   SkillInspection,
@@ -372,6 +376,13 @@ class Bridge {
     this.call<{ ok: boolean; message: string; vendor: McpVendor | null }>('mcp.connect', { id, values }, undefined, 6 * 60_000)
   cancelMcp = (id: string) => this.call<void>('mcp.cancel', { id })
   disconnectMcp = (id: string, forget: boolean) => this.call<McpVendor | null>('mcp.disconnect', { id, forget })
+  /** 员工自己添加的连接器（docs/user-connectors.md）：开关和检查在服务端 */
+  listMyConnectors = () => this.call<UserConnectorList>('mcp.mine.list')
+  saveMyConnector = (connector: UserConnectorInput, id?: string) =>
+    this.call<{ ok: boolean; message: string; connector?: UserConnector }>('mcp.mine.save', { id: id ?? null, connector })
+  deleteMyConnector = (id: string) => this.call<{ ok: boolean; message: string }>('mcp.mine.delete', { id })
+  searchMcpRegistry = (q: string) => this.call<McpRegistryItem[]>('mcp.mine.search', { q }, undefined, 30_000)
+  mcpRegistryDraft = (name: string) => this.call<UserConnectorInput>('mcp.mine.registry', { name }, undefined, 30_000)
   openMcpLog = (id: string) => this.call<boolean>('mcp.openLog', { id })
   // 从技能库下载安装，宿主最多等 3 分钟
   installSkillFromLibrary = (name: string) => this.call<SkillInstallOutcome>('skills.installFromLibrary', { name }, undefined, 200_000)

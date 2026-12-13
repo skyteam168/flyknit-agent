@@ -7,6 +7,7 @@ import { api } from '@/api'
 import type { ItemScope, McpDraft, McpField, McpTestResult, McpVendor, McpVendorIn } from '@/api/types'
 import { dateTime } from '@/utils/format'
 import McpRuntimePanel from '@/components/McpRuntimePanel.vue'
+import UserConnectorsPanel from '@/components/UserConnectorsPanel.vue'
 import { toSquareDataUrl } from '@/utils/image'
 import ScopeTag from '@/components/ScopeTag.vue'
 
@@ -419,6 +420,8 @@ async function runTest() {
         </div>
       </div>
     </div>
+
+    <UserConnectorsPanel @adopted="load" />
 
     <!-- 编辑 -->
     <McpRuntimePanel />

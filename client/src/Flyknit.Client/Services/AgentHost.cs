@@ -669,6 +669,14 @@ public sealed partial class AgentHost : IDisposable
             .Register(new Flyknit.Core.Speech.ReadAloudFeature(Server))
             .Register(Voice)
             .Register(new Flyknit.Core.Search.SearchFeature(() => Store))
+            // 员工自己添加连接器（docs/user-connectors.md）：转给服务端，存好后刷新连接器列表；删除时先忘掉本机存的密钥
+            .Register(new Flyknit.Core.Mcp.McpUserConnectorFeature(
+                new Flyknit.Core.Mcp.McpUserConnectorFeature.ServerCalls(
+                    Server.GetMyConnectorsAsync, Server.SaveMyConnectorAsync, Server.DeleteMyConnectorAsync,
+                    Server.SearchMcpRegistryAsync, Server.GetMcpRegistryDraftAsync),
+                () => Security.On(SecuritySettings.UserConnectors, fallback: false),
+                async _ => await Mcp.ListAsync(refresh: true),
+                async id => await Mcp.DisconnectAsync(id, forget: true)))
             .Register(Meetings = new Flyknit.Core.Meetings.MeetingFeature(
                 meetingStore,
                 Audio.MicAudioSource.TryCreate,

@@ -1,0 +1,164 @@
+using System;
+using System.Runtime.InteropServices;
+using Flyknit.Client.Mac.Native;
+using Flyknit.Client.Services;
+
+namespace Flyknit.Client.Mac;
+
+/// <summary>
+/// 主窗口的标题栏做成「透明 + 内容顶到最上面」，红绿灯直接落在界面上，和别的 Mac 程序一样。
+/// 以前用系统默认标题栏，深色模式下是一条黑色横条，和下面浅色的界面分成两层。
+///
+/// 做法：
+/// - styleMask 加 FullSizeContentView，标题栏透明、标题文字隐藏；
+/// - 红绿灯往下挪，和界面顶栏（52px）的内容对齐。AppKit 改窗口大小、退出全屏、切换焦点时会把它们摆回原位，所以收到这些通知就再挪一次；
+/// - 网页盖住了原来的标题栏，系统拖不动窗口了。页面在拖动区域按下鼠标时发 window.startDrag，由 <see cref="Drag"/> 交给系统拖动
+///   （页面那边见 web/src/appRegion.ts 和 main.ts）。
+///
+/// 页面在 &lt;html data-host="mac"&gt; 下给红绿灯留出位置（Sidebar.vue、TopBar.vue）。
+/// 全部在主线程上调。
+/// </summary>
+internal static unsafe class MacTitleBar
+{
+    private const nuint FullSizeContentView = 1 << 15;
+    private const nuint FullScreen = 1 << 14;
+    private const nint TitleHidden = 1;
+
+    /// <summary>红绿灯左边距，和侧栏的产品标志对齐（.brand 左边距 18px）。</summary>
+    private const double ButtonsX = 18;
+
+    /// <summary>红绿灯中心离窗口顶边的距离：界面顶栏 52px 高，内容在 26px 处居中。</summary>
+    private const double ButtonsCenterY = 26;
+
+    private static IntPtr _window;
+    private static IntPtr _targetClass;
+    private static IntPtr _target;
+
+    private static readonly string[] Relayout =
+    [
+        "NSWindowDidResizeNotification",
+        "NSWindowDidEndLiveResizeNotification",
+        "NSWindowDidExitFullScreenNotification",
+        "NSWindowDidBecomeKeyNotification",
+        "NSWindowDidResignKeyNotification",
+        "NSWindowDidChangeBackingPropertiesNotification",
+    ];
+
+    public static bool Install(IntPtr window)
+    {
+        if (window == IntPtr.Zero || _window != IntPtr.Zero)
+        {
+            return false;
+        }
+        try
+        {
+            var mask = (nuint)ObjC.SendReturnNInt(window, ObjC.Sel("styleMask"));
+            ObjC.SendNInt(window, ObjC.Sel("setStyleMask:"), (nint)(mask | FullSizeContentView));
+            ObjC.SendBool(window, ObjC.Sel("setTitlebarAppearsTransparent:"), true);
+            ObjC.SendNInt(window, ObjC.Sel("setTitleVisibility:"), TitleHidden);
+            _window = window;
+            _target = ObjC.Send(ObjC.Send(TargetClass(), ObjC.Sel("alloc")), ObjC.Sel("init"));
+            var center = ObjC.Send(ObjC.Class("NSNotificationCenter"), ObjC.Sel("defaultCenter"));
+            foreach (var name in Relayout)
+            {
+                ObjC.Send(center, ObjC.Sel("addObserver:selector:name:object:"), _target, ObjC.Sel("flyknitRelayout:"), ObjC.Str(name), window);
+            }
+            PlaceButtons();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("Mac 标题栏改成透明失败，照旧用系统标题栏", ex);
+            return false;
+        }
+    }
+
+    /// <summary>页面在拖动区域按下了鼠标：交给系统拖窗口。鼠标已经松开（消息到得晚）就不拖。</summary>
+    public static void Drag()
+    {
+        if (_window == IntPtr.Zero)
+        {
+            return;
+        }
+        // 左键还按着才拖：页面消息是异步到的，松开以后再拖窗口会粘在鼠标上
+        if ((ObjC.SendReturnNInt(ObjC.Class("NSEvent"), ObjC.Sel("pressedMouseButtons")) & 1) == 0)
+        {
+            return;
+        }
+        var ev = ObjC.Send(ObjC.App, ObjC.Sel("currentEvent"));
+        if (ev == IntPtr.Zero)
+        {
+            return;
+        }
+        ObjC.Send(_window, ObjC.Sel("performWindowDragWithEvent:"), ev);
+    }
+
+    private static void PlaceButtons()
+    {
+        if (_window == IntPtr.Zero)
+        {
+            return;
+        }
+        var mask = (nuint)ObjC.SendReturnNInt(_window, ObjC.Sel("styleMask"));
+        if ((mask & FullScreen) != 0)
+        {
+            // 全屏时红绿灯在系统顶栏里，不动
+            return;
+        }
+        var close = ObjC.SendNInt(_window, ObjC.Sel("standardWindowButton:"), 0);
+        var mini = ObjC.SendNInt(_window, ObjC.Sel("standardWindowButton:"), 1);
+        var zoom = ObjC.SendNInt(_window, ObjC.Sel("standardWindowButton:"), 2);
+        if (close == IntPtr.Zero || mini == IntPtr.Zero || zoom == IntPtr.Zero)
+        {
+            return;
+        }
+        // 按钮在 NSTitlebarView 里，NSTitlebarView 在 NSTitlebarContainerView 里：把容器加高，按钮落到想要的高度
+        var container = ObjC.Send(ObjC.Send(close, ObjC.Sel("superview")), ObjC.Sel("superview"));
+        if (container == IntPtr.Zero)
+        {
+            return;
+        }
+        var closeFrame = ObjC.SendReturnRect(close, ObjC.Sel("frame"));
+        var gap = ButtonsCenterY - closeFrame.Height / 2;
+        var height = closeFrame.Height + gap;
+        var windowFrame = ObjC.SendReturnRect(_window, ObjC.Sel("frame"));
+        var bar = ObjC.SendReturnRect(container, ObjC.Sel("frame"));
+        bar.Height = height;
+        bar.Y = windowFrame.Height - height;
+        ObjC.SendRect(container, ObjC.Sel("setFrame:"), bar);
+        var spacing = ObjC.SendReturnRect(mini, ObjC.Sel("frame")).X - closeFrame.X;
+        var i = 0;
+        foreach (var button in new[] { close, mini, zoom })
+        {
+            var frame = ObjC.SendReturnRect(button, ObjC.Sel("frame"));
+            ObjC.SendPoint(button, ObjC.Sel("setFrameOrigin:"), new ObjC.NSPoint { X = ButtonsX + i * spacing, Y = frame.Y });
+            i++;
+        }
+    }
+
+    private static IntPtr TargetClass()
+    {
+        if (_targetClass != IntPtr.Zero)
+        {
+            return _targetClass;
+        }
+        var cls = ObjC.objc_allocateClassPair(ObjC.Class("NSObject"), "FlyknitTitleBarTarget", IntPtr.Zero);
+        ObjC.class_addMethod(cls, ObjC.Sel("flyknitRelayout:"), (IntPtr)(delegate* unmanaged<IntPtr, IntPtr, IntPtr, void>)&OnRelayout, "v@:@");
+        ObjC.objc_registerClassPair(cls);
+        _targetClass = cls;
+        return cls;
+    }
+
+    [UnmanagedCallersOnly]
+    private static void OnRelayout(IntPtr self, IntPtr sel, IntPtr notification)
+    {
+        try
+        {
+            PlaceButtons();
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("摆放红绿灯出错", ex);
+        }
+    }
+}

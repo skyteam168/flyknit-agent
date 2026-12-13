@@ -12,10 +12,11 @@ import ConversationFiles from './ConversationFiles.vue'
 import { current, fail, newConversation, renameConversation, state, toggleMaximize, toggleSideChat, usedSkills } from '../store'
 import { backgroundCount } from '../background'
 import { openPanel, panels, togglePanel } from '../panels'
-import { displayKeys, keysFor } from '../shortcuts'
+import { displayKeys, isMacHost, keysFor } from '../shortcuts'
 import type { Mode } from '../types'
 
 defineProps<{ narrow: boolean; sidebarHidden: boolean }>()
+const macLights = isMacHost()
 const emit = defineEmits<{ toggleSidebar: []; peekSidebar: [on: boolean] }>()
 const { t } = useI18n()
 
@@ -71,7 +72,7 @@ const panelTitle = computed(() => {
 </script>
 
 <template>
-  <header class="topbar" @dblclick.self="toggleMaximize">
+  <header class="topbar" :class="{ 'mac-lights': macLights && sidebarHidden }" @dblclick.self="toggleMaximize">
     <!-- 编码模式：主侧栏本来就收着，这里放产品标志和名字（像 VS Code、Cursor 左上角），员工知道这是 FlyknitBuddy -->
     <div v-if="ideActive && !narrow" class="brand" :title="t('app.name')">
       <KnitMark :size="22" />
@@ -147,6 +148,8 @@ const panelTitle = computed(() => {
     <EditionBadge v-if="homeView.shown" />
     <div class="window">
       <button type="button" class="icon-btn" :class="{ active: topmost }" :title="t('topbar.pinWindow')" @click="pin"><Pin :size="16" /></button>
+      <!-- Mac 版用系统的红绿灯，这三个按钮不要（只留置顶） -->
+      <template v-if="!macLights">
       <button type="button" class="icon-btn" :title="t('topbar.minimize')" @click="bridge.minimizeWindow().catch(fail)"><Minus :size="17" /></button>
       <button
         type="button"
@@ -157,6 +160,7 @@ const panelTitle = computed(() => {
         <component :is="state.maximized ? Copy : Square" :size="state.maximized ? 14 : 13" :class="{ flip: state.maximized }" />
       </button>
       <button type="button" class="icon-btn" :title="t('topbar.close')" @click="bridge.hideWindow().catch(fail)"><X :size="17" /></button>
+      </template>
     </div>
   </header>
 </template>
@@ -218,6 +222,10 @@ const panelTitle = computed(() => {
   background: var(--loom);
   app-region: drag;
   -webkit-app-region: drag;
+}
+.topbar.mac-lights {
+  /* Mac 版侧栏收起时，窗口的红绿灯（标题栏透明）落在顶栏左边：给它们让出位置 */
+  padding-left: 80px;
 }
 .topbar button,
 .title-input,

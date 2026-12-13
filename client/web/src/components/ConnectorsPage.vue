@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Boxes, Check, ChevronDown, ChevronRight, Eye, FileText, KeyRound, Lightbulb, Link2, Loader2, MoreHorizontal, Package, Plug, RefreshCw, Search, Star, TriangleAlert, Unplug, X } from '@lucide/vue'
+import { Boxes, Check, ChevronDown, ChevronRight, Eye, FileText, KeyRound, Lightbulb, Link2, Loader2, MoreHorizontal, Package, Pencil, Plug, Plus, RefreshCw, Search, Star, Trash2, TriangleAlert, Unplug, UserRound, X } from '@lucide/vue'
 import FilterSelect from './FilterSelect.vue'
 import { bridge } from '../bridge'
 import { loadMcp, state, toast } from '../store'
@@ -9,10 +9,15 @@ import { renderMarkdown } from '../markdown'
 import type { McpVendor } from '../types'
 import KnitMark from './KnitMark.vue'
 import VendorIcon from './VendorIcon.vue'
+import AddConnectorDialog from '../features/connectors/AddConnectorDialog.vue'
+import { deleteMyConnector, findMine, loadMyConnectors, myConnectors } from '../features/connectors/store'
+import type { UserConnector } from '../types'
 
 /**
  * MCP 连接器：管理员在后台上架的厂商，一张张卡片排开；点卡片看介绍，点「连接」就能用。
  * 和「技能」是两个入口、两套数据——技能是装在本机的说明书，连接器是在线服务。
+ * IT 给这台电脑打开了「员工自己添加连接器」（docs/user-connectors.md）时，右上角多一个「添加连接器」：
+ * 搜 MCP 官方目录或者填网址，加进来的只这台电脑能用，来源显示「我添加的」。
  */
 const emit = defineEmits<{ use: [text: string] }>()
 const { t } = useI18n()
@@ -23,7 +28,7 @@ const filter = ref<'all' | 'connected' | 'attention'>('all')
 /** 选中的分类；'' = 全部 */
 const category = ref('')
 const sortBy = ref<'' | 'name' | 'connected'>('')
-const source = ref<'' | 'global' | 'plugin'>('')
+const source = ref<'' | 'global' | 'plugin' | 'user'>('')
 const status = ref<'' | 'connected' | 'notConnected' | 'attention'>('')
 const groupsExpanded = ref(false)
 const openId = ref<string | null>(null)
@@ -37,7 +42,7 @@ const toolsOpen = ref(false)
 const busy = (v: McpVendor) => v.status === 'connecting' || v.status === 'authorizing'
 const connected = (v: McpVendor) => v.status === 'connected'
 const failedOf = (v: McpVendor) => v.status === 'failed' || v.status === 'needsauth'
-const sourceOf = (v: McpVendor) => (v.sourceType === 'plugin' ? 'plugin' : 'global')
+const sourceOf = (v: McpVendor) => (v.sourceType === 'plugin' ? 'plugin' : v.sourceType === 'user' ? 'user' : 'global')
 
 function matchesStatus(v: McpVendor, s: string) {
   if (s === 'connected') return connected(v)
@@ -106,6 +111,7 @@ const sourceOptions = computed(() => [
   { value: '', label: t('ui.mcp.source.all') },
   { value: 'global', label: t('ui.mcp.source.global') },
   { value: 'plugin', label: t('ui.mcp.source.plugin') },
+  ...(myConnectors.enabled || state.mcp.some((v) => v.sourceType === 'user') ? [{ value: 'user', label: t('ui.mcp.source.user') }] : []),
 ])
 const statusOptions = computed(() => [
   { value: '', label: t('ui.mcp.statusFilter.all') },
@@ -133,13 +139,17 @@ async function refresh() {
 }
 onMounted(() => {
   void loadMcp(true)
+  void loadMyConnectors()
   window.addEventListener('flyknit:escape', onEscape)
 })
 onBeforeUnmount(() => window.removeEventListener('flyknit:escape', onEscape))
 
 /** Esc（全局快捷键，见 App.vue 的 chat.stop）：详情开着就关详情，告诉 App 已经处理了 */
 function onEscape(e: Event) {
-  if (openId.value) {
+  if (adding.value) {
+    e.preventDefault()
+    adding.value = false
+  } else if (openId.value) {
     e.preventDefault()
     closeDetail()
   }
@@ -206,6 +216,43 @@ function useExample(text: string) {
   emit('use', text)
 }
 
+// ---------- 自己添加的连接器 ----------
+/** 添加 / 修改的弹窗：true = 新加；对象 = 修改这一个 */
+const adding = ref<boolean>(false)
+const editing = ref<UserConnector | null>(null)
+const removing = ref(false)
+const mine = (v: McpVendor) => v.sourceType === 'user'
+function startAdd() {
+  editing.value = null
+  adding.value = true
+}
+function startEdit(v: McpVendor) {
+  editing.value = findMine(v.id)
+  if (!editing.value) return toast(t('ui.mcp.custom.notFound'))
+  adding.value = true
+}
+function onSaved(id: string) {
+  const wasEditing = !!editing.value
+  adding.value = false
+  editing.value = null
+  toast(t(wasEditing ? 'ui.mcp.custom.savedEditToast' : 'ui.mcp.custom.savedToast'))
+  const v = state.mcp.find((x) => x.id === id)
+  if (v) open(v)
+}
+async function remove(v: McpVendor) {
+  if (!window.confirm(t('ui.mcp.custom.deleteConfirm', { name: v.name }))) return
+  removing.value = true
+  try {
+    await deleteMyConnector(v.id)
+    closeDetail()
+    toast(t('ui.mcp.custom.deletedToast', { name: v.name }))
+  } catch (e) {
+    toast(e instanceof Error ? e.message : String(e))
+  } finally {
+    removing.value = false
+  }
+}
+
 const detailHtml = computed(() => (current.value?.detail ? renderMarkdown(current.value.detail) : ''))
 const statusText = (v: McpVendor) => t(`ui.mcp.status.${v.status}`)
 // 连接器自己的日志（连上、断开、报错、每次调用耗时，已打码），用系统的文本编辑器打开
@@ -217,7 +264,7 @@ async function openLog(v: McpVendor) {
 <template>
   <div class="page-root">
     <div class="page" role="region" :aria-label="t('ui.mcp.title')">
-      <!-- 顶部：标题、搜索（连接器由 IT 在后台上架，员工端不能自己加，所以没有「添加」按钮） -->
+      <!-- 顶部：标题、搜索；IT 打开了「员工自己添加连接器」才有「添加连接器」按钮 -->
       <header class="top">
         <div class="title">
           <span class="badge"><Plug :size="34" stroke-width="1.8" /></span>
@@ -231,6 +278,7 @@ async function openLog(v: McpVendor) {
           <input v-model="keyword" type="search" :placeholder="t('ui.mcp.searchLong')" />
           <button v-if="keyword" type="button" class="clear" :aria-label="t('ui.mcp.clearFilter')" @click="keyword = ''"><X :size="13" /></button>
         </label>
+        <button v-if="myConnectors.enabled" type="button" class="add-btn" @click="startAdd"><Plus :size="16" /> {{ t('ui.mcp.custom.add') }}</button>
       </header>
 
       <!-- 视图切换（下划线标签）+ 刷新 -->
@@ -323,7 +371,8 @@ async function openLog(v: McpVendor) {
         </div>
         <div v-else-if="state.mcp.length === 0" class="empty">
           <span class="empty-ill"><Plug :size="24" /></span>
-          <p>{{ t('ui.mcp.empty') }}</p>
+          <p>{{ t(myConnectors.enabled ? 'ui.mcp.custom.emptyCanAdd' : 'ui.mcp.empty') }}</p>
+          <button v-if="myConnectors.enabled" type="button" class="btn" @click="startAdd"><Plus :size="14" /> {{ t('ui.mcp.custom.add') }}</button>
         </div>
         <div v-else-if="list.length === 0" class="empty">
           <span class="empty-ill"><Search :size="24" /></span>
@@ -352,7 +401,7 @@ async function openLog(v: McpVendor) {
             </div>
             <div class="card-foot">
               <span class="tags">
-                <span class="meta src"><Package :size="14" /> {{ t(`ui.mcp.source.${sourceOf(v)}`) }}</span>
+                <span class="meta src" :class="{ user: mine(v) }"><UserRound v-if="mine(v)" :size="14" /><Package v-else :size="14" /> {{ t(`ui.mcp.source.${sourceOf(v)}`) }}</span>
                 <span v-if="v.sourceType === 'plugin' && v.sourcePluginVersion" class="meta">v{{ v.sourcePluginVersion }}</span>
                 <span v-if="connected(v) && v.tools.length" class="meta">{{ t('ui.mcp.toolCount', { n: v.tools.length }) }}</span>
                 <span v-if="v.category" class="tag cat">{{ v.category }}</span>
@@ -389,7 +438,8 @@ async function openLog(v: McpVendor) {
 
         <h2>{{ connected(current) ? current.name : t('ui.mcp.connectTo', { name: current.name }) }}</h2>
         <p class="lead">{{ current.description }}</p>
-        <p v-if="current.publisher || current.category || current.sourceType === 'plugin'" class="meta">
+        <p v-if="current.publisher || current.category || current.sourceType === 'plugin' || mine(current)" class="meta">
+          <span v-if="mine(current)" class="mine-tag"><UserRound :size="12" /> {{ t('ui.mcp.custom.mineTag') }}</span>
           <span v-if="current.sourceType === 'plugin'">{{ t('ui.mcp.fromPlugin', { name: current.plugin, version: current.sourcePluginVersion || '?' }) }}</span>
           <span v-if="current.publisher">{{ t('ui.mcp.publisher') }}：{{ current.publisher }}</span>
           <span v-if="current.category">{{ current.category }}</span>
@@ -439,6 +489,14 @@ async function openLog(v: McpVendor) {
         <p v-if="current.auth === 'oauth' && !connected(current) && !busy(current)" class="note">{{ t('ui.mcp.oauthNote') }}</p>
         <p v-if="message || (current.error && !connected(current))" class="error"><TriangleAlert :size="14" /> {{ message || current.error }}</p>
         <button v-if="current.hasLog" type="button" class="link-btn" @click="openLog(current)"><FileText :size="13" /> {{ t('ui.mcp.openLog') }}</button>
+        <!-- 自己添加的：修改、删除；提醒每次都会确认 -->
+        <div v-if="mine(current)" class="mine-box">
+          <p>{{ t('ui.mcp.custom.mineNote') }}</p>
+          <div class="mine-actions">
+            <button v-if="myConnectors.enabled" type="button" class="btn" @click="startEdit(current)"><Pencil :size="14" /> {{ t('ui.mcp.custom.edit') }}</button>
+            <button type="button" class="btn danger" :disabled="removing" @click="remove(current)"><Trash2 :size="14" /> {{ t('ui.mcp.custom.delete') }}</button>
+          </div>
+        </div>
 
         <!-- 工具 -->
         <div v-if="connected(current) && current.tools.length" class="tools">
@@ -467,6 +525,8 @@ async function openLog(v: McpVendor) {
         </div>
       </div>
     </div>
+
+    <AddConnectorDialog v-if="adding" :editing="editing" :categories="categories" @close="adding = false" @saved="onSaved" />
   </div>
 </template>
 
@@ -1338,6 +1398,62 @@ async function openLog(v: McpVendor) {
 .btn.ghost {
   background: none;
   color: var(--ink-faint);
+}
+.btn.danger {
+  background: var(--chip);
+  color: var(--red);
+}
+.btn.danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--red) 12%, var(--chip));
+}
+/* ---------- 自己添加的连接器 ---------- */
+.add-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 44px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--action);
+  color: var(--action-ink);
+  font-size: var(--t-sm);
+  font-weight: 600;
+  box-shadow: 0 6px 16px -8px color-mix(in srgb, var(--action) 70%, transparent);
+  cursor: pointer;
+  transition: background 120ms;
+}
+.add-btn:hover {
+  background: var(--action-hover);
+}
+.card-foot .meta.src.user {
+  color: var(--indigo);
+}
+.mine-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--indigo);
+}
+.mine-box {
+  width: 100%;
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px dashed color-mix(in srgb, var(--indigo) 35%, var(--line));
+  border-radius: 12px;
+  background: var(--indigo-wash);
+  text-align: left;
+}
+.mine-box p {
+  margin: 0 0 10px;
+  color: var(--ink-soft);
+  font-size: var(--t-xs, 12px);
+  line-height: 1.55;
+}
+.mine-actions {
+  display: flex;
+  gap: 8px;
 }
 .btn:disabled {
   opacity: 0.7;

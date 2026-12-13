@@ -68,6 +68,9 @@ public sealed class McpVendor
     /// <summary>插件带来的：本机进程的环境变量走白名单（见 StdioTransport.ApplyEnvironment）。</summary>
     [JsonIgnore] public bool IsPlugin => string.Equals(SourceType, "plugin", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>员工自己添加的（docs/user-connectors.md）：写入类操作每次都问，不给「以后自动执行」。</summary>
+    [JsonIgnore] public bool IsUserAdded => string.Equals(SourceType, "user", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>
     /// 配置的指纹。管理员改了地址、命令、密钥模板之后，员工端据此知道要重连；
     /// 只改了介绍文字、图标不算。

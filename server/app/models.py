@@ -948,6 +948,39 @@ class McpVendor(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
+class UserMcpConnector(Base):
+    """
+    员工自己添加的连接器（docs/user-connectors.md）：安全中心 user_connectors 打开的电脑才能加，只属于这一台电脑。
+
+    只收在线服务（http / sse）：本机程序（npx / uvx）等于在员工电脑上跑别人写的代码，这一期不开放。
+    员工端照样只从 GET /client/mcp/vendors 拿（source_type=user），连接、确认、工具规则、审计和公司下发的走同一条路；
+    密钥只写成 ${KEY} 占位符，值由员工连接时填、只存在员工电脑上（DPAPI），服务端不收也不存。
+    """
+
+    __tablename__ = "user_mcp_connectors"
+
+    #: 员工端工具名的前缀（mcp__<id>__…），一律以 my- 开头，不会和公司下发的重名
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    device_id: Mapped[int] = mapped_column(Integer, ForeignKey("devices.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(100))
+    description: Mapped[str] = mapped_column(String(300), default="")
+    icon: Mapped[str] = mapped_column(Text, default="")
+    category: Mapped[str] = mapped_column(String(50), default="")
+    homepage: Mapped[str] = mapped_column(String(500), default="")
+    #: http / sse
+    transport: Mapped[str] = mapped_column(String(10), default="http")
+    url: Mapped[str] = mapped_column(String(1000), default="")
+    headers: Mapped[dict] = mapped_column(JSON, default=dict)
+    #: none / fields / oauth
+    auth: Mapped[str] = mapped_column(String(10), default="none")
+    fields: Mapped[list] = mapped_column(JSON, default=list)
+    #: manual（自己填的网址）/ registry（从 MCP 官方目录搜到的）
+    source: Mapped[str] = mapped_column(String(20), default="manual")
+    registry_name: Mapped[str] = mapped_column(String(200), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
 class Expert(Base):
     """
     专家：管理员在后台定义、发布的垂直场景智能体（MES 生产分析专家、IT 运维专家……）。

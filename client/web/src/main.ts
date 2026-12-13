@@ -7,6 +7,7 @@ import './styles/base.css'
 import { fail, toggleMaximize } from './store'
 import { bridge } from './bridge'
 import { installDragFallback } from './appRegion'
+import { isMacHost } from './shortcuts'
 // 界面功能模块（团队等）：登记事件订阅和收尾（docs/extension-architecture.md）
 import './features'
 
@@ -21,7 +22,9 @@ window.addEventListener('keydown', (e) => {
 }, true)
 window.addEventListener('pointerdown', () => { root.dataset.input = 'pointer' }, true)
 
-// 老 WebView2 运行时上页面拖动区域不起作用：改由宿主拖动窗口
+// 老 WebView2 运行时上页面拖动区域不起作用：改由宿主拖动窗口。
+// Mac 版（WKWebView）根本不认 app-region，标题栏又是透明的、被页面盖住，也一样由宿主拖（Mac/MacTitleBar.cs）
+if (isMacHost()) (window as unknown as { __flyknitDragFallback?: boolean }).__flyknitDragFallback = true
 installDragFallback(() => bridge.startDrag().catch(() => undefined), () => toggleMaximize())
 
 const app = createApp(App).use(i18n)

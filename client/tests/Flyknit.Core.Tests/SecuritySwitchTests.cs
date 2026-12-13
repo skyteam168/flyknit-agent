@@ -251,6 +251,8 @@ public class SecuritySwitchTests
             SecuritySettings.PasswordVault,
             // McpTool.Assess 读它：后台勾了「本任务内同意一次」的连接器，会删改数据的操作本任务内同意一次即可（见 McpTests / SessionApprovalTests）
             SecuritySettings.McpTaskApproval,
+            // McpUserConnectorFeature 读它：IT 打开了才显示「添加连接器」、才发添加 / 搜索请求（服务端再查一次，见 McpUserConnectorTests）
+            SecuritySettings.UserConnectors,
             // AgentHost 给 VoiceExtras 读这三项：唤醒词要语音对话 + 唤醒词都开（WakeAllowed）；语音确认（ConfirmAllowed，见 VoicePhase2Tests）
             SecuritySettings.VoiceChat,
             SecuritySettings.VoiceWakeWord,

@@ -521,6 +521,7 @@ onBeforeUnmount(() => {
   clearTimeout(moreTimer)
 })
 const userMenuOpen = ref(false)
+const macLights = isMacHost()
 const searchKeys = computed(() => displayKeys(state.shortcuts.find((s) => s.id === 'search.open')?.binding || (isMacHost() ? 'Meta+K' : 'Ctrl+K')))
 function openSearchPalette() {
   openSearchUi()
@@ -530,6 +531,8 @@ function openSearchPalette() {
 
 <template>
   <aside class="sidebar">
+    <!-- Mac 版：窗口的红绿灯落在这一行（标题栏透明，见 Mac/MacTitleBar.cs），和右边的顶栏一样高；按住能拖窗口 -->
+    <div v-if="macLights" class="mac-lights" />
     <header class="brand">
       <KnitMark :size="28" />
       <span class="brand-text">
@@ -908,6 +911,12 @@ function openSearchPalette() {
   min-width: 0;
   background: var(--side);
   border-right: 1px solid var(--line);
+}
+.mac-lights {
+  flex: none;
+  height: 52px;
+  app-region: drag;
+  -webkit-app-region: drag;
 }
 .brand {
   display: flex;

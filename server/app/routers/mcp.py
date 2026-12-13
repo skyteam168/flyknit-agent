@@ -26,7 +26,7 @@ from ..schemas import (
     McpVendorOut,
     McpVendorPatch,
 )
-from ..services import config_events, data_source_service, item_scope, mcp_catalog, mcp_link, plugin_scope
+from ..services import config_events, data_source_service, item_scope, mcp_catalog, mcp_link, plugin_scope, user_connector_service
 
 log = logging.getLogger("flyknit.mcp")
 
@@ -263,4 +263,6 @@ async def client_vendors(request: Request, device: Device = Depends(require_devi
     out = [_client_out(v) for v in rows.all() if item_scope.visible(v, device, visible)]
     # 业务数据库连接器（docs/data-sources.md）：总开关开着时按范围加进来；查询在服务端执行，数据库密码不下发
     out += [McpClientVendorOut(**v) for v in await data_source_service.client_vendors(session, device, str(request.base_url))]
+    # 员工自己添加的（docs/user-connectors.md）：IT 给这台电脑打开了 user_connectors 才下发，只发这台电脑自己的
+    out += [McpClientVendorOut(**v) for v in await user_connector_service.client_vendors(session, device)]
     return out

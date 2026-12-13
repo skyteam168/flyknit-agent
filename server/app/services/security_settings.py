@@ -177,6 +177,14 @@ SETTINGS: tuple[Setting, ...] = (
              "在同一个任务里员工同意一次就不再询问；新任务重新问，不会永久记住；读到疑似注入的内容后照样每次问。默认关闭。",
     ),
     Setting(
+        key="user_connectors", kind="bool", default=False, locked=True,
+        title="员工自己添加连接器",
+        risk="打开后员工可以在「连接器」里自己添加第三方的在线 MCP 服务（填网址，或从 MCP 官方目录搜索），不用等 IT 下发。"
+             "只收在线服务，不能装本机程序；只这台电脑能用；第三方的密钥只存在员工电脑上。AI 调用时照样要确认，"
+             "写入类操作每次都问、不能记成「以后自动」，每次调用都记审计（来源记成员工自己添加）。"
+             "注意：第三方服务能看到 AI 发给它的内容。建议只给懂行的人（按部门或单台电脑）打开。默认关闭。",
+    ),
+    Setting(
         key="delete_protection", kind="bool", default=True, locked=True,
         title="删除保护（回收站）",
         risk="关闭后 AI 删除的文件直接永久删除，不进回收站，无法恢复。",

@@ -915,6 +915,63 @@ public sealed class FlyknitServerClient : IChatGateway, IEmbeddingGateway, Flykn
         return await resp.Content.ReadFromJsonAsync<List<Flyknit.Core.Mcp.McpVendor>>(cancellationToken: ct) ?? new();
     }
 
+    // ---------- 员工自己添加的连接器（docs/user-connectors.md）：开关、检查都在服务端，这里只转发 ----------
+
+    /// <summary>自己添加的连接器和开关状态。老服务端没有这个接口时当作没打开。</summary>
+    public async Task<System.Text.Json.Nodes.JsonNode> GetMyConnectorsAsync(CancellationToken ct)
+    {
+        using var req = Authorized(HttpMethod.Get, "api/v1/client/mcp/mine");
+        using var resp = await SendAsync(req, ct);
+        if (resp.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return new System.Text.Json.Nodes.JsonObject { ["enabled"] = false, ["max"] = 0, ["items"] = new System.Text.Json.Nodes.JsonArray() };
+        }
+        await EnsureOk(resp, ct);
+        return await resp.Content.ReadFromJsonAsync<System.Text.Json.Nodes.JsonNode>(cancellationToken: ct) ?? new System.Text.Json.Nodes.JsonObject();
+    }
+
+    /// <summary>新加（id 为空）或修改自己添加的连接器。</summary>
+    public async Task<System.Text.Json.Nodes.JsonNode> SaveMyConnectorAsync(string? id, System.Text.Json.Nodes.JsonObject body, CancellationToken ct)
+    {
+        using var req = id is { Length: > 0 }
+            ? Authorized(HttpMethod.Put, "api/v1/client/mcp/mine/" + Uri.EscapeDataString(id))
+            : Authorized(HttpMethod.Post, "api/v1/client/mcp/mine");
+        req.Content = JsonContent.Create(body);
+        using var resp = await SendAsync(req, ct);
+        await EnsureOk(resp, ct);
+        return await resp.Content.ReadFromJsonAsync<System.Text.Json.Nodes.JsonNode>(cancellationToken: ct) ?? new System.Text.Json.Nodes.JsonObject();
+    }
+
+    public async Task DeleteMyConnectorAsync(string id, CancellationToken ct)
+    {
+        using var req = Authorized(HttpMethod.Delete, "api/v1/client/mcp/mine/" + Uri.EscapeDataString(id));
+        using var resp = await SendAsync(req, ct);
+        if (resp.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return; // 已经没了
+        }
+        await EnsureOk(resp, ct);
+    }
+
+    /// <summary>在 MCP 官方目录里搜在线服务（服务端代查，只回有在线地址的）。</summary>
+    public async Task<System.Text.Json.Nodes.JsonNode> SearchMcpRegistryAsync(string query, CancellationToken ct)
+    {
+        using var req = Authorized(HttpMethod.Get, "api/v1/client/mcp/mine/search?q=" + Uri.EscapeDataString(query ?? ""));
+        using var resp = await SendAsync(req, ct);
+        await EnsureOk(resp, ct);
+        return await resp.Content.ReadFromJsonAsync<System.Text.Json.Nodes.JsonNode>(cancellationToken: ct) ?? new System.Text.Json.Nodes.JsonArray();
+    }
+
+    /// <summary>目录里的一项 → 添加表单的草稿。</summary>
+    public async Task<System.Text.Json.Nodes.JsonNode> GetMcpRegistryDraftAsync(string name, CancellationToken ct)
+    {
+        using var req = Authorized(HttpMethod.Post, "api/v1/client/mcp/mine/registry");
+        req.Content = JsonContent.Create(new { name });
+        using var resp = await SendAsync(req, ct);
+        await EnsureOk(resp, ct);
+        return await resp.Content.ReadFromJsonAsync<System.Text.Json.Nodes.JsonNode>(cancellationToken: ct) ?? new System.Text.Json.Nodes.JsonObject();
+    }
+
     /// <summary>IT 在后台发布的快捷指令。</summary>
     public async Task<List<Flyknit.Core.Commands.SlashCommand>> GetCommandsAsync(CancellationToken ct)
     {
