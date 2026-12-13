@@ -61,12 +61,57 @@ public sealed class McpUserConnectorFeature : IBridgeModule
         return null;
     }
 
+    /// <summary>服务端用下划线、界面用驼峰的那几个字段（只改这几个顶层字段：请求头的名字原样不动）。</summary>
+    private static readonly (string Server, string Ui)[] Renames =
+    {
+        ("registry_name", "registryName"), ("created_at", "createdAt"), ("updated_at", "updatedAt"), ("needs_key", "needsKey"),
+    };
+
+    /// <summary>服务端回来的：列表的 items、搜索结果数组、单个对象，都把那几个字段改成界面用的名字。</summary>
+    public static JsonNode ToUi(JsonNode node)
+    {
+        switch (node)
+        {
+            case JsonArray arr:
+                foreach (var item in arr)
+                {
+                    if (item is not null)
+                    {
+                        ToUi(item);
+                    }
+                }
+                break;
+            case JsonObject obj:
+                Rename(obj, toUi: true);
+                if (obj["items"] is JsonArray items)
+                {
+                    ToUi(items);
+                }
+                break;
+        }
+        return node;
+    }
+
+    private static void Rename(JsonObject obj, bool toUi)
+    {
+        foreach (var (server, ui) in Renames)
+        {
+            var (from, to) = toUi ? (server, ui) : (ui, server);
+            if (obj.ContainsKey(from) && !obj.ContainsKey(to))
+            {
+                var value = obj[from];
+                obj.Remove(from);
+                obj[to] = value;
+            }
+        }
+    }
+
     public async Task<object?> HandleAsync(string method, BridgeArgs args, CancellationToken ct)
     {
         switch (method)
         {
             case "mcp.mine.list":
-                return await _server.List(ct);
+                return ToUi(await _server.List(ct));
 
             case "mcp.mine.delete":
             {
@@ -97,6 +142,7 @@ public sealed class McpUserConnectorFeature : IBridgeModule
                 {
                     return new { ok = false, message = "内容不对" };
                 }
+                Rename(body, toUi: false);
                 if (Check(body) is { } problem)
                 {
                     return new { ok = false, message = problem };
@@ -117,12 +163,12 @@ public sealed class McpUserConnectorFeature : IBridgeModule
                     return new { ok = false, message = ex.Message };
                 }
                 await _refresh(ct);
-                return new { ok = true, message = "", connector = saved };
+                return new { ok = true, message = "", connector = ToUi(saved) };
             }
             case "mcp.mine.search":
-                return await _server.Search(args.Str("q"), ct);
+                return ToUi(await _server.Search(args.Str("q"), ct));
             case "mcp.mine.registry":
-                return await _server.RegistryDraft(args.Str("name"), ct);
+                return ToUi(await _server.RegistryDraft(args.Str("name"), ct));
         }
         return null;
     }

@@ -3,7 +3,7 @@
  * 模拟会话存储、流式回复、工具调用与确认流程，便于在没有 Windows 的情况下开发界面。
  */
 import type { HostTransport } from './bridge'
-import type { AttachmentRef, Conversation, Expert, HostEvent, McpVendor, MemoryItem, Notice, Mode, SubtaskDto, Team, TeamInput, TeamNote, TeamRunRecord, TerminalRun, UiMessage, WeeklyReport, AssetTemplate } from './types'
+import type { AttachmentRef, Conversation, Expert, HostEvent, McpVendor, McpRegistryItem, UserConnector, UserConnectorInput, MemoryItem, Notice, Mode, SubtaskDto, Team, TeamInput, TeamNote, TeamRunRecord, TerminalRun, UiMessage, WeeklyReport, AssetTemplate } from './types'
 import { mockHomeScenes } from './mockHomeScenes'
 
 // 个人周报、流程提示（features/insights）的模拟数据
@@ -221,6 +221,14 @@ export function createMockHost(): HostTransport {
     mcpVendor('qq-mail', 'QQ邮箱', '收发、搜索和整理 QQ 邮件。用自然语言读取邮件内容、汇总邮件线程、管理文件夹。', { publisher: '腾讯', category: '邮件' }),
     mcpVendor('feishu', '飞书', '通过命令行管理飞书/Lark 全产品能力：即时通讯、邮箱、日历、云文档、电子表格、多维表格（Base）、任务等。', { publisher: '字节跳动', category: '办公' }),
     mcpVendor('lexiang', '乐享知识库', '搜索、创建和管理乐享知识库中的文档。支持导入 Markdown、按标签整理内容、追踪团队文档的更新。', { category: '知识库' }),
+  ]
+  const myConnectors: UserConnector[] = []
+  const mockRegistry: McpRegistryItem[] = [
+    { name: 'app.linear/linear', title: 'Linear', description: '管理 Linear 里的任务、项目和迭代：新建、查询、更新任务状态。', homepage: 'https://linear.app', icon: '', version: '1.0.0', transport: 'http', needsKey: false },
+    { name: 'com.notion/mcp', title: 'Notion', description: '搜索、读取和编辑 Notion 页面与数据库。', homepage: 'https://notion.so', icon: '', version: '1.2.0', transport: 'http', needsKey: false },
+    { name: 'io.github.github/github-mcp-server', title: 'GitHub', description: '仓库、Issue、Pull Request、代码搜索。', homepage: 'https://github.com/github/github-mcp-server', icon: '', version: '0.9.0', transport: 'http', needsKey: true },
+    { name: 'com.atlassian/atlassian-mcp-server', title: 'Atlassian', description: 'Jira 与 Confluence：查询和更新工单、搜索文档。', homepage: 'https://atlassian.com', icon: '', version: '1.0.0', transport: 'sse', needsKey: false },
+    { name: 'com.stripe/mcp', title: 'Stripe', description: '查询付款、客户与订阅。', homepage: 'https://stripe.com', icon: '', version: '0.3.1', transport: 'http', needsKey: true },
   ]
   const conversations = new Map<string, Conversation>()
   const messages = new Map<string, UiMessage[]>()
@@ -2584,6 +2592,49 @@ const mockMigrationHistory: Record<string, unknown>[] = []
       case 'mcp.list':
         await sleep(200)
         return mcpVendors
+      // 员工自己添加的连接器（开发预览：存在内存里，同时出现在连接器列表）
+      case 'mcp.mine.list':
+        return { enabled: true, max: 20, items: myConnectors }
+      case 'mcp.mine.save': {
+        const body = p.connector as UserConnectorInput
+        if (!/^https:\/\//.test(body.url) && !/^http:\/\/(localhost|10\.|192\.168\.)/.test(body.url)) return { ok: false, message: '公网上的服务必须用 https://，http 会把你的密钥明文传出去' }
+        const id = (p.id as string) || `my-${(body.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'server').slice(0, 28)}-${Math.random().toString(16).slice(2, 6)}`
+        const item: UserConnector = { ...body, id, createdAt: now(), updatedAt: now() }
+        const i = myConnectors.findIndex((x) => x.id === id)
+        if (i >= 0) myConnectors[i] = item
+        else myConnectors.push(item)
+        const vendor = mcpVendor(id, body.name, body.description ?? '', {
+          sourceType: 'user', category: body.category ?? '', homepage: body.homepage ?? '', icon: body.icon ?? '', auth: body.auth, transport: body.transport,
+          fields: body.fields.map((f) => ({ ...f, placeholder: f.placeholder ?? '', help: f.help ?? '', preset: false, hasValue: false, value: '' })),
+          needsInput: body.fields.filter((f) => f.required).map((f) => f.key),
+        })
+        const j = mcpVendors.findIndex((x) => x.id === id)
+        if (j >= 0) mcpVendors[j] = vendor
+        else mcpVendors.push(vendor)
+        return { ok: true, message: '', connector: item }
+      }
+      case 'mcp.mine.delete': {
+        const i = myConnectors.findIndex((x) => x.id === p.id)
+        if (i >= 0) myConnectors.splice(i, 1)
+        const j = mcpVendors.findIndex((x) => x.id === p.id)
+        if (j >= 0) mcpVendors.splice(j, 1)
+        return { ok: true, message: '' }
+      }
+      case 'mcp.mine.search': {
+        await sleep(500)
+        const q = String(p.q ?? '').toLowerCase()
+        return mockRegistry.filter((r) => !q || `${r.name} ${r.title} ${r.description}`.toLowerCase().includes(q))
+      }
+      case 'mcp.mine.registry': {
+        await sleep(400)
+        const r = mockRegistry.find((x) => x.name === p.name)!
+        return {
+          name: r.title, description: r.description, homepage: r.homepage, icon: '', transport: r.transport,
+          url: `https://mcp.${r.name.split('/')[0].split('.').reverse().join('.')}/${r.transport === 'sse' ? 'sse' : 'mcp'}`,
+          headers: r.needsKey ? { Authorization: 'Bearer ${API_KEY}' } : {}, auth: r.needsKey ? 'fields' : 'none',
+          fields: r.needsKey ? [{ key: 'API_KEY', label: 'API Key', secret: true, required: true }] : [], source: 'registry', registryName: r.name,
+        }
+      }
       case 'mcp.connect': {
         const v = mcpVendors.find((x) => x.id === p.id)!
         const filled = Object.values((p.values ?? {}) as Record<string, string>).some((x) => x)

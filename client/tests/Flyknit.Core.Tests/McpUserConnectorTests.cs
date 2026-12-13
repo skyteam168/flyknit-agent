@@ -35,7 +35,7 @@ public class McpUserConnectorTests
         Assert.False(write.Rememberable);
         // 「本次对话都允许」、AI 审核员都跳不过
         Assert.True(write.AlwaysAsk);
-        Assert.False(ActionReview.Eligible(write));
+        Assert.False(ActionReview.Eligible("mcp__my-linear-ab12__create_issue", write));
 
         // 公司下发的同一种工具：照旧能「以后自动执行」
         var company = Tool(false, false, userAdded: false).Assess(NoArgs, Ctx());
@@ -103,7 +103,7 @@ public class McpUserConnectorTests
 
     private static BridgeArgs Args(string json) => new(JsonDocument.Parse(json).RootElement);
 
-    private static string Json(object? o) => JsonSerializer.Serialize(o);
+    private static string Json(object? o) => JsonSerializer.Serialize(o, new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
 
     [Fact]
     public async Task WhenITHasNotTurnedItOnNothingIsSent()
@@ -154,5 +154,28 @@ public class McpUserConnectorTests
         var r = await feature.HandleAsync("mcp.mine.save", Args("""{"connector":{"name":"X","url":"https://x.example/mcp"}}"""), default);
         Assert.Contains("像是直接写了密钥", Json(r));
         Assert.DoesNotContain("refresh", fake.Calls);
+    }
+
+    [Fact]
+    public void FieldNamesAreConvertedButHeaderNamesAreLeftAlone()
+    {
+        var node = JsonNode.Parse("""{"enabled":true,"items":[{"id":"my-a-1b2c","registry_name":"a.b/c","created_at":"x","headers":{"X_Api_Token":"${T}","Authorization":"Bearer ${K}"}}]}""")!;
+        var ui = McpUserConnectorFeature.ToUi(node);
+        var item = ui["items"]![0]!.AsObject();
+        Assert.Equal("a.b/c", item["registryName"]!.GetValue<string>());
+        Assert.False(item.ContainsKey("registry_name"));
+        Assert.True(item["headers"]!.AsObject().ContainsKey("X_Api_Token"));
+
+        var search = McpUserConnectorFeature.ToUi(JsonNode.Parse("""[{"name":"a.b/c","needs_key":true}]""")!);
+        Assert.True(search[0]!["needsKey"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public async Task SaveSendsServerFieldNames()
+    {
+        var (feature, fake) = Make(allowed: true);
+        await feature.HandleAsync("mcp.mine.save", Args("""{"connector":{"name":"X","url":"https://x.example/mcp","registryName":"a.b/c"}}"""), default);
+        Assert.Equal("a.b/c", fake.LastBody!["registry_name"]!.GetValue<string>());
+        Assert.False(fake.LastBody.ContainsKey("registryName"));
     }
 }

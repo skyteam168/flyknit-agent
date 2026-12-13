@@ -521,8 +521,8 @@ export interface McpVendor {
   icon: string
   publisher: string
   category: string
-  /** global（IT 在后台建的）/ plugin（插件带来的） */
-  sourceType?: 'global' | 'plugin' | string
+  /** global（IT 在后台建的）/ plugin（插件带来的）/ user（员工自己添加的） */
+  sourceType?: 'global' | 'plugin' | 'user' | string
   plugin?: string
   sourcePluginVersion?: string
   homepage: string
@@ -542,6 +542,47 @@ export interface McpVendor {
   /** 有这个连接器的日志 */
   hasLog?: boolean
   tools: McpTool[]
+}
+
+/** 员工自己添加的连接器（docs/user-connectors.md）：只收在线服务，密钥只写成 ${KEY} 占位符 */
+export interface UserConnectorInput {
+  name: string
+  description?: string
+  icon?: string
+  category?: string
+  homepage?: string
+  transport: 'http' | 'sse' | string
+  url: string
+  headers: Record<string, string>
+  auth: 'none' | 'fields' | 'oauth' | string
+  fields: { key: string; label: string; secret: boolean; required: boolean; placeholder?: string; help?: string }[]
+  source?: 'manual' | 'registry' | string
+  registryName?: string
+}
+
+export interface UserConnector extends UserConnectorInput {
+  id: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface UserConnectorList {
+  /** IT 给这台电脑打开了「自己添加连接器」没有 */
+  enabled: boolean
+  max: number
+  items: UserConnector[]
+}
+
+/** MCP 官方目录里的一项（只列有在线地址的） */
+export interface McpRegistryItem {
+  name: string
+  title: string
+  description: string
+  homepage: string
+  icon: string
+  version: string
+  transport: string
+  needsKey: boolean
 }
 
 /** 安装前的检查结果 */
