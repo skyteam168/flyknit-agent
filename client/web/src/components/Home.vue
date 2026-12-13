@@ -425,6 +425,11 @@ async function pick(key: string) {
   min-height: 0;
   overflow-y: auto;
   display: flex;
+  /* 首页不显示滚动条（滚轮、触控板、键盘照样能滚）：渐变背景上一根灰条很扎眼 */
+  scrollbar-width: none;
+}
+.home-page::-webkit-scrollbar {
+  display: none;
 }
 .hero {
   position: relative;
