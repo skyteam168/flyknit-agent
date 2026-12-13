@@ -25,7 +25,7 @@ import {
   Users,
   X,
 } from '@lucide/vue'
-import { closeRightPanel, rightPanelWide, setPanelWidth, setPreviewWidth, setRightRatio, setRightSplit, setRightTab2, state } from '../store'
+import { closeRightPanel, MainMinWidth, rightPanelWide, setPanelWidth, setPreviewWidth, setRightRatio, setRightSplit, setRightTab2, state } from '../store'
 import RightPaneBody from './RightPaneBody.vue'
 import Popover from './Popover.vue'
 import { backgroundCount } from '../background'
@@ -150,13 +150,19 @@ function startEdge(e: PointerEvent) {
   ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
   e.preventDefault()
 }
+/** 拖到多宽为止：面板所在这一行的宽度减去给主区留的最小宽度（再宽主区就挤变形了） */
+function edgeMax(el: HTMLElement) {
+  const row = el.closest('.right')?.parentElement?.getBoundingClientRect().width ?? window.innerWidth
+  return row - MainMinWidth
+}
 function onEdge(e: PointerEvent) {
   if (!draggingEdge.value) return
+  const el = e.currentTarget as HTMLElement
   if (bottom.value) setBottomHeight(window.innerHeight - e.clientY)
   else if (panels.dock === 'left') {
-    const box = (e.currentTarget as HTMLElement).parentElement?.getBoundingClientRect()
-    setWidth(e.clientX - (box?.left ?? 0))
-  } else setWidth(window.innerWidth - e.clientX)
+    const box = el.parentElement?.getBoundingClientRect()
+    setWidth(Math.min(e.clientX - (box?.left ?? 0), edgeMax(el)))
+  } else setWidth(Math.min(window.innerWidth - e.clientX, edgeMax(el)))
 }
 function endEdge(e: PointerEvent) {
   draggingEdge.value = false
@@ -170,13 +176,13 @@ function onEdgeKey(e: KeyboardEvent) {
   }
   const grow = panels.dock === 'left' ? 'ArrowRight' : 'ArrowLeft'
   const shrink = panels.dock === 'left' ? 'ArrowLeft' : 'ArrowRight'
-  if (e.key === grow) setWidth(width.value + 32)
+  if (e.key === grow) setWidth(Math.min(width.value + 32, edgeMax(e.currentTarget as HTMLElement)))
   else if (e.key === shrink) setWidth(width.value - 32)
 }
 
 const size = computed(() => {
   if (state.rightMax) return undefined
-  return bottom.value ? { height: panels.bottomHeight + 'px' } : { width: width.value + 'px' }
+  return bottom.value ? { height: panels.bottomHeight + 'px' } : { width: width.value + 'px', '--main-min': MainMinWidth + 'px' }
 })
 </script>
 
@@ -362,6 +368,8 @@ const size = computed(() => {
 }
 .right.sized {
   min-width: 320px;
+  /* 停在左右两边：给主区留够宽（--main-min），窗口缩小时面板跟着让，不挤首页 / 聊天区 */
+  max-width: min(70vw, calc(100% - var(--main-min, 560px)));
   border-left: 1px solid var(--line);
   background: var(--cloth);
 }
