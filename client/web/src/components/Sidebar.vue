@@ -62,7 +62,7 @@ import { openLibrary } from '../library'
 import { openTeams } from '../features/teams/store'
 import NoticeBell from '../features/notices/NoticeBell.vue'
 import NavCustomize from '../features/navmenu/NavCustomize.vue'
-import { navLayout, navUi, type NavId } from '../features/navmenu/store'
+import { groupNav, navLayout, navUi, type NavId } from '../features/navmenu/store'
 import type { Component } from 'vue'
 import { notices } from '../features/notices/store'
 import { addWorkspace, deleteConversation, draftMode, moveToWorkspace, newConversation, newConversationIn, openConnectors, openExperts, openPath, openPlugins, openSchedules, openSkills, openTask, openTasks, purgeConversation, refreshList, removeWorkspace, renameConversation, reorderConversations, reorderWorkspaces, restoreConversation, runStatus, selectedWorkspace, state, toast, togglePin } from '../store'
@@ -159,6 +159,7 @@ const navItems = computed<Record<NavId, NavItem>>(() => ({
 }))
 const mainNav = computed(() => navLayout.main.filter((id) => !navItems.value[id].hidden))
 const moreNav = computed(() => navLayout.more.filter((id) => !navItems.value[id].hidden))
+const mainGroups = computed(() => groupNav(mainNav.value))
 function runNav(id: NavId) {
   navItems.value[id].run()
   // 打开的是弹窗（记忆、用量）不算离开当前页面；其余的在窄窗口里收起抽屉
@@ -530,8 +531,11 @@ function openSearchPalette() {
 <template>
   <aside class="sidebar">
     <header class="brand">
-      <KnitMark :size="24" />
-      <strong :title="`v${state.app?.version ?? ''}`">{{ t('app.short') }}</strong>
+      <KnitMark :size="28" />
+      <span class="brand-text">
+        <strong :title="`v${state.app?.version ?? ''}`">{{ t('app.short') }}</strong>
+        <small>{{ t('app.tagline') }}</small>
+      </span>
       <span
         class="conn"
         :class="{ off: !state.app?.connected }"
@@ -553,7 +557,9 @@ function openSearchPalette() {
       </button>
 
       <nav class="nav">
-        <template v-for="id in mainNav" :key="id">
+        <template v-for="g in mainGroups" :key="g.group">
+        <p class="nav-group">{{ t(`ui.nav.group.${g.group}`) }}</p>
+        <template v-for="id in g.ids" :key="id">
           <!-- 带「+」的（项目）：悬停时右边一个「+」直接新建 -->
           <div v-if="navItems[id].add" class="nav-row" :class="{ on: navItems[id].on }">
             <button type="button" :class="{ on: navItems[id].on }" @click="runNav(id)">
@@ -567,6 +573,7 @@ function openSearchPalette() {
             <component :is="navItems[id].icon" :size="16" /> {{ navItems[id].label }}
             <span v-if="navItems[id].badge" class="nav-badge" :class="{ warn: navItems[id].badge!.warn }">{{ navItems[id].badge!.text }}</span>
           </button>
+        </template>
         </template>
         <button
           ref="moreBtn"
@@ -899,17 +906,30 @@ function openSearchPalette() {
   flex-direction: column;
   height: 100%;
   min-width: 0;
-  background: var(--cloth-sunk);
+  background: var(--side);
   border-right: 1px solid var(--line);
 }
 .brand {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 52px;
+  height: 56px;
   padding: 0 18px;
   app-region: drag;
   -webkit-app-region: drag;
+}
+.brand-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.25;
+}
+.brand-text small {
+  font-size: calc(11px * var(--font-scale));
+  color: var(--ink-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .brand strong {
   font-size: calc(15.5px * var(--font-scale));
@@ -1026,6 +1046,39 @@ function openSearchPalette() {
 .new-task.on {
   background: color-mix(in srgb, var(--ink) 7%, transparent);
 }
+/* 「新建任务」（企业版样式）：品牌蓝实心按钮，侧栏里最醒目的一个 */
+.new-task:not(.search-row) {
+  margin: 0 12px 8px;
+  height: 36px;
+  justify-content: center;
+  background: var(--action);
+  color: var(--action-ink);
+  box-shadow: 0 2px 6px -2px color-mix(in srgb, var(--action) 55%, transparent);
+}
+.new-task:not(.search-row):hover,
+.new-task:not(.search-row).on {
+  background: var(--action-hover);
+}
+.new-task:not(.search-row) kbd {
+  position: absolute;
+  right: 14px;
+  color: color-mix(in srgb, var(--action-ink) 70%, transparent);
+}
+.new-task:not(.search-row) {
+  position: relative;
+}
+/* 搜索：做成输入框的样子（白底细边框），一眼看出能搜 */
+.new-task.search-row {
+  margin: 0 12px 6px;
+  height: 32px;
+  border: 1px solid var(--line);
+  background: var(--cloth);
+  color: var(--ink-faint);
+}
+.new-task.search-row:hover {
+  border-color: var(--line-strong);
+  background: var(--cloth);
+}
 /* 快捷键提示悬停时才出现（各家都不常驻显示）；搜索那一行常驻（Claude 的做法，提醒有 Ctrl+K） */
 .new-task:hover kbd,
 .new-task:focus-visible kbd,
@@ -1049,13 +1102,26 @@ function openSearchPalette() {
   /* 菜单之间留一点缝：鼠标经过的和选中的背景不会连成一片 */
   gap: 1px;
   padding: 0 10px;
+  /* 窗口矮（笔记本 125% / 150% 缩放）时菜单自己滚动，不再把标志、新建按钮和下面的对话列表挤扁 */
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+.nav > * {
+  flex: none;
+}
+.brand,
+.new-task,
+.ws-head {
+  flex: none;
 }
 /* 菜单项（参照千问 / WorkBuddy / Claude 桌面端）：13.5px 常规字重、34px 行高、16px 图标，选中才加粗 */
 .nav button {
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 34px;
+  /* 分组以后多了两行小标题，菜单项从 34 收到 32，下面的对话列表不至于被挤没 */
+  height: 32px;
   padding: 0 12px;
   border-radius: 8px;
   font-size: calc(13.5px * var(--font-scale));
@@ -1074,9 +1140,27 @@ function openSearchPalette() {
   color: var(--ink);
 }
 .nav button.on {
-  background: color-mix(in srgb, var(--ink) 8%, transparent);
-  color: var(--ink);
+  background: var(--indigo-wash);
+  color: var(--indigo);
   font-weight: 500;
+}
+/* 窗口很矮时收起分组标题和标语，把地方让给菜单和对话 */
+@media (max-height: 700px) {
+  .nav-group,
+  .brand-text small {
+    display: none;
+  }
+}
+/* 分组小标题：工作 / AI 能力 */
+.nav-group {
+  margin: 8px 12px 2px;
+  font-size: var(--t-xs);
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--ink-faint);
+}
+.nav-group:first-child {
+  margin-top: 2px;
 }
 .nav button:hover {
   background: color-mix(in srgb, var(--ink) 6%, transparent);
@@ -1084,7 +1168,8 @@ function openSearchPalette() {
 }
 /* 选中的那一项悬停时更深一点（以前反而变浅，和旁边悬停的分不清） */
 .nav button.on:hover {
-  background: color-mix(in srgb, var(--ink) 11%, transparent);
+  background: color-mix(in srgb, var(--indigo) 16%, transparent);
+  color: var(--indigo);
 }
 /* 「项目」一行：右边悬停才出现的「+」 */
 .nav-row {
@@ -1116,6 +1201,8 @@ function openSearchPalette() {
 }
 .list {
   flex: 1;
+  /* 再矮也留出两三行对话 */
+  min-height: 96px;
   overflow-y: auto;
   padding: 0 10px 12px;
 }
