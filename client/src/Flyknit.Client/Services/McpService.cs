@@ -609,7 +609,8 @@ public sealed class McpService : IDisposable
         // 管理员标的只读按最新拉到的连接器配置现查：改了标注不用重连
         var tools = connection.Tools.Select(t => (ITool)new McpTool(id, vendor.Name, t, connection.CallAsync,
             () => Vendors().FirstOrDefault(v => v.Id == id)?.ReadonlyTools.Contains(t.Name, StringComparer.Ordinal) == true,
-            () => Vendors().FirstOrDefault(v => v.Id == id)?.TaskApproval == true)).ToList();
+            () => Vendors().FirstOrDefault(v => v.Id == id)?.TaskApproval == true,
+            userAdded: vendor.IsUserAdded)).ToList();
         _tools.Replace(t => t is McpTool m && m.ServerId == id, tools);
         Changed?.Invoke(id);
     }

@@ -19,19 +19,23 @@ public sealed class McpTool : ITool, IParallelTool
     private readonly Func<string, JsonNode?, CancellationToken, Task<McpCallResult>> _call;
     private readonly Func<bool>? _markedReadOnly;
     private readonly Func<bool>? _taskApproval;
+    private readonly bool _userAdded;
 
     /// <param name="taskApproval">管理员给这个连接器勾了「本任务内同意一次」没有（每次判定时现查）。</param>
     /// <param name="markedReadOnly">管理员在后台把这个工具标成只读了没有（docs/approval-p0.md 第 6 节）。
     /// 每次判定时现查：管理员改了标注，员工端下次拉到连接器配置就生效，不用重连。</param>
+    /// <param name="userAdded">员工自己添加的连接器（docs/user-connectors.md）：没经过 IT 审核，写入类操作每次都问、
+    /// 不给「以后自动执行」；IT 的只读标注、「本任务内同意一次」对它不生效（服务端本来也不下发）。</param>
     public McpTool(string serverId, string serverName, McpToolInfo info, Func<string, JsonNode?, CancellationToken, Task<McpCallResult>> call,
-        Func<bool>? markedReadOnly = null, Func<bool>? taskApproval = null)
+        Func<bool>? markedReadOnly = null, Func<bool>? taskApproval = null, bool userAdded = false)
     {
-        _taskApproval = taskApproval;
+        _userAdded = userAdded;
+        _taskApproval = userAdded ? null : taskApproval;
         ServerId = serverId;
         ServerName = serverName;
         Info = info;
         _call = call;
-        _markedReadOnly = markedReadOnly;
+        _markedReadOnly = userAdded ? null : markedReadOnly;
         Name = McpNames.ToolName(serverId, info.Name);
         var text = info.Description.Length > 1000 ? info.Description[..1000] + "…" : info.Description;
         Description = $"[{serverName}] {(text.Length > 0 ? text : info.Title.Length > 0 ? info.Title : info.Name)}";
@@ -40,6 +44,7 @@ public sealed class McpTool : ITool, IParallelTool
     public string ServerId { get; }
     public string ServerName { get; }
     public McpToolInfo Info { get; }
+    public bool UserAdded => _userAdded;
 
     public string Name { get; }
     public string Description { get; }
@@ -85,9 +90,15 @@ public sealed class McpTool : ITool, IParallelTool
                 };
             }
             // 可能删改对方数据：每次都问，不给「以后自动执行」
-            return PolicyDecision.Confirm(reason) with { Effect = CommandEffect.Destructive };
+            return PolicyDecision.Confirm(reason) with { Effect = CommandEffect.Destructive, AlwaysAsk = _userAdded };
         }
         var label = Info.Title.Length > 0 ? Info.Title : Info.Name;
+        if (_userAdded)
+        {
+            // 员工自己加的第三方服务：每次都问，不记成规则
+            // （AlwaysAsk：本次对话都允许、以后自动、AI 审核员都跳不过）
+            return PolicyDecision.Confirm($"{reason}（你自己添加的连接器，每次都会问）") with { Effect = CommandEffect.Write, AlwaysAsk = true };
+        }
         return PolicyDecision.Confirm(reason) with
         {
             Effect = CommandEffect.Write,

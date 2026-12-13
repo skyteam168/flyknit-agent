@@ -99,6 +99,9 @@ public sealed class SecuritySettings
     /// <summary>后台勾了「本任务内同意一次」的连接器，会删改数据的操作在本任务内同意一次即可（McpTool.Assess）。默认关。</summary>
     public const string McpTaskApproval = "mcp_task_approval";
 
+    /// <summary>员工自己添加连接器（只收在线服务，见 docs/user-connectors.md）。默认关闭；放行和检查在服务端，客户端只用来显不显示入口。</summary>
+    public const string UserConnectors = "user_connectors";
+
     /// <summary>AI 专用文件夹：员工标过的工作区里普通操作不再逐个确认（见 TrustedFolders）。默认关闭。</summary>
     public const string TrustedFolders = "trusted_folders";
 
