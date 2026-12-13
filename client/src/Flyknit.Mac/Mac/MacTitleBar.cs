@@ -132,12 +132,19 @@ internal static unsafe class MacTitleBar
         bar.Height = height;
         bar.Y = windowFrame.Height - height;
         ObjC.SendRect(container, ObjC.Sel("setFrame:"), bar);
+        ObjC.SendBool(container, ObjC.Sel("setHidden:"), false);
         var spacing = ObjC.SendReturnRect(mini, ObjC.Sel("frame")).X - closeFrame.X;
+        if (spacing <= 0)
+        {
+            spacing = 20;
+        }
         var i = 0;
         foreach (var button in new[] { close, mini, zoom })
         {
-            var frame = ObjC.SendReturnRect(button, ObjC.Sel("frame"));
-            ObjC.SendPoint(button, ObjC.Sel("setFrameOrigin:"), new ObjC.NSPoint { X = ButtonsX + i * spacing, Y = frame.Y });
+            // 高度也自己定（贴在加高后的容器底边）：窗口失去焦点时 AppKit 按 28px 的标题栏重算按钮的 y，
+            // 沿用它的 y 会把按钮挤出容器、被裁掉——切到别的程序后红绿灯整个不见了
+            ObjC.SendPoint(button, ObjC.Sel("setFrameOrigin:"), new ObjC.NSPoint { X = ButtonsX + i * spacing, Y = 0 });
+            ObjC.SendBool(button, ObjC.Sel("setHidden:"), false);
             i++;
         }
     }
@@ -150,6 +157,7 @@ internal static unsafe class MacTitleBar
         }
         var cls = ObjC.objc_allocateClassPair(ObjC.Class("NSObject"), "FlyknitTitleBarTarget", IntPtr.Zero);
         ObjC.class_addMethod(cls, ObjC.Sel("flyknitRelayout:"), (IntPtr)(delegate* unmanaged<IntPtr, IntPtr, IntPtr, void>)&OnRelayout, "v@:@");
+        ObjC.class_addMethod(cls, ObjC.Sel("flyknitRelayoutLater:"), (IntPtr)(delegate* unmanaged<IntPtr, IntPtr, IntPtr, void>)&OnRelayoutLater, "v@:@");
         ObjC.class_addMethod(cls, ObjC.Sel("flyknitEnterFull:"), (IntPtr)(delegate* unmanaged<IntPtr, IntPtr, IntPtr, void>)&OnEnterFull, "v@:@");
         ObjC.class_addMethod(cls, ObjC.Sel("flyknitExitFull:"), (IntPtr)(delegate* unmanaged<IntPtr, IntPtr, IntPtr, void>)&OnExitFull, "v@:@");
         ObjC.objc_registerClassPair(cls);
@@ -159,6 +167,22 @@ internal static unsafe class MacTitleBar
 
     [UnmanagedCallersOnly]
     private static void OnRelayout(IntPtr self, IntPtr sel, IntPtr notification)
+    {
+        try
+        {
+            PlaceButtons();
+            // 通知先到、AppKit 自己的重新排布在这之后才做（切焦点时尤其如此）：下一轮再摆一次，摆在它后面
+            ObjC.Send(ObjC.Class("NSObject"), ObjC.Sel("cancelPreviousPerformRequestsWithTarget:"), _target);
+            ObjC.SendSelObjDouble(_target, ObjC.Sel("performSelector:withObject:afterDelay:"), ObjC.Sel("flyknitRelayoutLater:"), IntPtr.Zero, 0.0);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("摆放红绿灯出错", ex);
+        }
+    }
+
+    [UnmanagedCallersOnly]
+    private static void OnRelayoutLater(IntPtr self, IntPtr sel, IntPtr arg)
     {
         try
         {
