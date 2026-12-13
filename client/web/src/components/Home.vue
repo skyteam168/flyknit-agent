@@ -215,8 +215,9 @@ async function pick(key: string) {
     </section>
 
     <section v-else class="hero">
-      <div class="mark">
-        <KnitMark :size="72" />
+      <!-- 外层不能叫 mark：KnitMark 的图片自己就叫 mark，会被这里的样式一起套上 -->
+      <div class="mascot">
+        <KnitMark :size="104" />
       </div>
       <h1>{{ daily ? greeting : t('ui.home.title') }}</h1>
       <p class="sub">{{ daily ? t('ui.homeScenes.subtitle') : t('ui.home.subtitle') }}</p>
@@ -306,28 +307,35 @@ async function pick(key: string) {
   flex: 1;
   overflow-y: auto;
   display: flex;
+  /* 欢迎区的浅蓝光晕（企业版样式）：画在滚动区域顶部，跟着内容一起滚走；颜色取品牌色，暗色主题自动变暗 */
+  background:
+    radial-gradient(ellipse 70% 340px at 50% 0, color-mix(in srgb, var(--indigo) 13%, transparent), transparent),
+    radial-gradient(ellipse 30% 240px at 88% 40px, color-mix(in srgb, var(--indigo) 9%, transparent), transparent),
+    radial-gradient(ellipse 26% 220px at 10% 120px, color-mix(in srgb, #7c5cff 6%, transparent), transparent);
+  background-repeat: no-repeat;
+  background-attachment: local;
 }
 .hero {
   width: 100%;
-  max-width: 880px;
+  max-width: 920px;
   margin: auto;
   padding: 40px 32px 32px;
   display: flex;
   flex-direction: column;
   align-items: center;
 }
-.mark {
+.mascot {
   display: grid;
   place-items: center;
-  width: 104px;
-  height: 104px;
-  border-radius: 30px;
-  background: radial-gradient(circle at 50% 40%, var(--indigo-wash), transparent 70%);
+  width: 136px;
+  height: 136px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--cloth) 85%, transparent) 0, transparent 68%);
 }
 h1 {
-  margin: 14px 0 6px;
-  font-size: var(--t-2xl);
-  font-weight: 600;
+  margin: 10px 0 8px;
+  font-size: calc(32px * var(--font-scale));
+  font-weight: 700;
   letter-spacing: -0.02em;
   line-height: 1.25;
   text-align: center;
@@ -347,18 +355,20 @@ h1 {
   max-width: 100%;
   overflow-x: auto;
   scrollbar-width: none;
-  gap: 4px;
+  /* 企业版样式：一个个独立的胶囊按钮，选中的蓝底白字 */
+  gap: 8px;
   padding: 4px;
-  border-radius: 999px;
-  background: var(--chip);
 }
 .modes button {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  height: 42px;
-  padding: 0 20px 0 8px;
+  gap: 6px;
+  height: 40px;
+  padding: 0 18px 0 8px;
   border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--cloth);
+  box-shadow: 0 1px 2px rgba(31, 45, 61, 0.04);
   color: var(--ink-soft);
   font-weight: 500;
   /* 窄窗口（对话浮窗 420px）里文字不能被挤成一字一行 */
@@ -367,24 +377,24 @@ h1 {
 }
 .modes button:hover {
   color: var(--ink);
+  border-color: var(--line-strong);
 }
 .dot {
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   border-radius: 50%;
-  background: var(--cloth);
-  color: var(--ink);
+  color: var(--indigo);
 }
 .modes button.on {
-  background: var(--seg);
-  color: var(--seg-ink);
-  box-shadow: var(--seg-shadow);
+  border-color: var(--action);
+  background: var(--action);
+  color: var(--action-ink);
+  box-shadow: 0 4px 12px -4px color-mix(in srgb, var(--action) 60%, transparent);
 }
 .modes button.on .dot {
-  background: var(--indigo-wash);
-  color: var(--indigo);
+  color: var(--action-ink);
 }
 .chips {
   display: flex;
@@ -397,18 +407,21 @@ h1 {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  height: 36px;
+  height: 34px;
   padding: 0 14px;
   border-radius: 999px;
-  background: var(--chip);
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--cloth) 80%, transparent);
   color: var(--ink-soft);
   font-size: var(--t-sm);
 }
 .chips button:hover {
-  color: var(--ink);
-  background: color-mix(in srgb, var(--ink) 9%, var(--chip));
+  color: var(--indigo);
+  border-color: color-mix(in srgb, var(--indigo) 35%, var(--line));
+  background: var(--cloth);
 }
 .chips button.quick {
+  border-color: transparent;
   background: var(--indigo-wash);
   color: var(--indigo);
 }
@@ -422,6 +435,7 @@ h1 {
   font-size: var(--t-xs);
 }
 .chips button.on {
+  border-color: transparent;
   background: var(--indigo-wash);
   color: var(--indigo);
 }
@@ -501,6 +515,27 @@ h1 {
 }
 .examples + :deep(.composer-wrap) {
   margin-top: 0;
+}
+/* 窗口矮（笔记本缩放后只剩六百来像素高）：吉祥物缩小、间距收紧，输入框尽量露在第一屏 */
+@media (max-height: 760px) {
+  .hero {
+    padding-top: 20px;
+  }
+  .mascot {
+    width: 88px;
+    height: 88px;
+  }
+  .mascot :deep(img) {
+    width: 68px;
+    height: 68px;
+  }
+  h1 {
+    margin-top: 4px;
+    font-size: calc(26px * var(--font-scale));
+  }
+  .chips {
+    margin: 12px 0 12px;
+  }
 }
 @media (max-width: 720px) {
   .hero {

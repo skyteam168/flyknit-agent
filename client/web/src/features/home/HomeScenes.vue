@@ -83,7 +83,7 @@ const label = (s: HomeScene) => (s.expert_id && state.experts.find((e) => e.id =
         @click="emit('pick', s)"
       >
         <span v-if="s.is_new" class="new">{{ t('ui.homeScenes.new') }}</span>
-        <SceneIcon :icon="s.icon" :tone="s.tone" />
+        <SceneIcon :icon="s.icon" :tone="s.tone" :size="19" class="big" />
         <span class="text">
           <strong>{{ sceneText(s).title }}</strong>
           <small>{{ sceneText(s).description || sceneText(s).prompt }}</small>
@@ -118,9 +118,12 @@ header {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: var(--ink-soft);
-  font-size: var(--t-sm);
-  font-weight: 600;
+  color: var(--ink);
+  font-size: var(--t-md);
+  font-weight: 650;
+}
+.heading svg {
+  color: var(--indigo);
 }
 .tabs {
   display: flex;
@@ -138,10 +141,13 @@ header {
 .tabs button:hover {
   color: var(--ink);
 }
+.tabs button {
+  background: var(--cloth);
+}
 .tabs button.on {
   border-color: transparent;
-  background: var(--ink);
-  color: var(--cloth);
+  background: var(--action);
+  color: var(--action-ink);
 }
 .more {
   display: inline-flex;
@@ -169,9 +175,10 @@ header {
   align-items: flex-start;
   gap: 12px;
   min-width: 0;
-  padding: 12px 14px;
+  padding: 14px 16px;
   border: 1px solid var(--line);
   border-radius: 14px;
+  box-shadow: 0 1px 2px rgba(31, 45, 61, 0.03);
   background: var(--cloth);
   text-align: left;
   transition:
@@ -181,7 +188,7 @@ header {
 }
 .scene:hover,
 .scene:focus-visible {
-  border-color: var(--line-strong);
+  border-color: color-mix(in srgb, var(--indigo) 35%, var(--line));
   box-shadow: var(--shadow-card);
   transform: translateY(-1px);
   outline: none;
@@ -195,8 +202,17 @@ header {
 }
 .text strong {
   padding-right: 28px;
-  font-size: var(--t-sm);
+  font-size: calc(14px * var(--font-scale));
   font-weight: 600;
+}
+.scene:hover .text strong {
+  color: var(--indigo);
+}
+/* 卡片左边的图标块放大一号（企业版样式） */
+.scene :deep(.ico.big) {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
 }
 .text small {
   display: -webkit-box;
@@ -220,8 +236,8 @@ header {
   flex: none;
   padding: 1px 7px;
   border-radius: 6px;
-  background: var(--cloth-sunk);
-  color: var(--ink-soft);
+  background: var(--indigo-wash);
+  color: var(--indigo);
 }
 .need {
   overflow: hidden;
