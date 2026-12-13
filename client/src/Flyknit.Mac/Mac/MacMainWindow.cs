@@ -14,7 +14,7 @@ namespace Flyknit.Client.Mac;
 
 /// <summary>
 /// Mac 版主窗口：Photino（系统自带的 WKWebView）装同一套 wwwroot 界面，同一个 WebBridge、同一个 AgentHost。
-/// 和 Windows 版的差别都在这一层：窗口用系统标题栏（红绿灯），悬浮球和它的任务面板是原生面板（MacFloatingBall、MacTaskPanel）；
+/// 和 Windows 版的差别都在这一层：窗口用透明的系统标题栏（红绿灯落在界面上，见 MacTitleBar），悬浮球和它的任务面板是原生面板（MacFloatingBall、MacTaskPanel）；
 /// 托盘换成菜单栏图标，关窗只是藏起来（任务、定时任务、手机派来的活照常跑），从菜单栏「退出」才真的退出。
 /// </summary>
 public sealed class MacMainWindow : IWindowActions
@@ -290,6 +290,8 @@ public sealed class MacMainWindow : IWindowActions
     {
         _keeper.Attach("FlyknitBuddy");
         MacDrops.Install(_keeper.Window);
+        // 标题栏透明、红绿灯落在界面上（以前深色模式下是一条黑色横条）
+        MacTitleBar.Install(_keeper.Window);
         // 分享链接：被链接拉起时事件在 run 之后才到，这里（run 之前）就要登记
         MacUrlHandler.Install(id => DeliverShare(id, 40));
         // 已经登录了还双击开通文件（IT 又发了一次）：不用再开通，拿出窗口说一声
@@ -902,7 +904,7 @@ public sealed class MacMainWindow : IWindowActions
 
     public void SetBackground(string color)
     {
-        // 系统标题栏，界面底色由页面自己画；不需要宿主跟着变
+        // 标题栏透明、内容顶到最上面，底色全由页面自己画；不需要宿主跟着变
     }
 
     public bool ToggleTopmost()
@@ -1037,7 +1039,8 @@ public sealed class MacMainWindow : IWindowActions
 
     public void StartDrag()
     {
-        // 系统标题栏自己能拖
+        // 标题栏透明后网页盖住了它：页面在拖动区域按下鼠标时请这里拖（见 MacTitleBar）
+        Dispatcher.BeginInvoke(MacTitleBar.Drag);
     }
 
     public void RefreshHotkey() => Dispatcher.BeginInvoke(RegisterHotKey);
