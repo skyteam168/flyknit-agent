@@ -17,7 +17,7 @@ internal static class MacAiPointer
     // 光标尖在窗口里的位置（离左上角留出波纹的地方）
     private const double TipX = 16;
     private const double TipY = 16;
-    private static readonly (byte R, byte G, byte B) Indigo = (0x4F, 0x46, 0xE5);
+    private static readonly (byte R, byte G, byte B) Indigo = (0x1E, 0x66, 0xFD);
 
     private static IntPtr _panel;
     private static IntPtr _ring;
@@ -170,7 +170,7 @@ internal static class MacAiPointer
         ObjC.Send(_ring, ObjC.Sel("setPath:"), circle);
         CGPathRelease(circle);
         ObjC.Send(_ring, ObjC.Sel("setFillColor:"), IntPtr.Zero);
-        ObjC.Send(_ring, ObjC.Sel("setStrokeColor:"), ObjC.CgColor(0x63, 0x66, 0xF1));
+        ObjC.Send(_ring, ObjC.Sel("setStrokeColor:"), ObjC.CgColor(0x3B, 0x82, 0xFF));
         ObjC.SendDouble(_ring, ObjC.Sel("setLineWidth:"), 2);
         ObjC.SendFloat(_ring, ObjC.Sel("setOpacity:"), 0);
         ObjC.Send(root, ObjC.Sel("addSublayer:"), _ring);

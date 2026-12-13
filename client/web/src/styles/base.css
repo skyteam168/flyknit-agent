@@ -17,12 +17,12 @@
   --pill: #20242b;          /* 选中的模式胶囊 */
   --pill-ink: #ffffff;
   /* 主操作按钮（新建、连接、分享…）：品牌蓝 */
-  --action: #2878d0;
+  --action: #1e66fd;
   --action-ink: #ffffff;
-  --action-hover: #1f68ba;
-  --indigo: #2878d0;        /* 品牌色（变量名沿用旧的，全局几百处在用） */
-  --indigo-hover: #1f68ba;
-  --indigo-wash: #eaf3fc;
+  --action-hover: #1655e0;
+  --indigo: #1e66fd;        /* 品牌色（变量名沿用旧的，全局几百处在用） */
+  --indigo-hover: #1655e0;
+  --indigo-wash: #ebf2ff;
   --thread: #0e9a8e;        /* 完成状态 */
   --thread-wash: #e2f4f2;
   --amber: #b86e00;         /* 需确认 */
@@ -32,7 +32,7 @@
   --shadow-card: 0 1px 2px rgba(31, 45, 61, 0.04), 0 4px 16px -4px rgba(31, 45, 61, 0.08);
   --shadow-pop: 0 12px 32px -8px rgba(31, 45, 61, 0.2), 0 2px 6px rgba(31, 45, 61, 0.08);
   /* 首页欢迎区的浅蓝渐变 */
-  --hero-wash: linear-gradient(135deg, #e8f1fc 0%, #f1f6fd 45%, #f7f8fa 100%);
+  --hero-wash: linear-gradient(135deg, #e6efff 0%, #f0f5ff 45%, #f7f8fa 100%);
 
   --font: 'Be Vietnam Pro', 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', system-ui, sans-serif;
   --font-code: 'Cascadia Code', 'Cascadia Mono', Consolas, 'Microsoft YaHei UI', monospace;
@@ -74,19 +74,19 @@
   --line-strong: #3a3f49;
   --pill: #e9ebef;
   --pill-ink: #121418;
-  --action: #3a8ae0;
+  --action: #2f74ff;
   --action-ink: #ffffff;
-  --action-hover: #529aea;
-  --indigo: #6aa8ee;
-  --indigo-hover: #86b9f2;
-  --indigo-wash: #1a2a3e;
+  --action-hover: #4a87ff;
+  --indigo: #6b9bff;
+  --indigo-hover: #88afff;
+  --indigo-wash: #172440;
   --thread: #3cc4b6;
   --thread-wash: #173430;
   --amber: #f0a43a;
   --amber-wash: #3a2a12;
   --red: #f0766d;
   --red-wash: #3d1c1a;
-  --hero-wash: linear-gradient(135deg, #17243a 0%, #151b26 50%, #121418 100%);
+  --hero-wash: linear-gradient(135deg, #16223c 0%, #151a27 50%, #121418 100%);
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.3), 0 6px 20px -6px rgba(0, 0, 0, 0.5);
   --shadow-pop: 0 16px 40px -8px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.4);
   --seg: var(--cloth);
@@ -444,7 +444,7 @@ a.ref-link[data-state='draft'] {
 html.home-on .main {
   background:
     radial-gradient(ellipse 34% 300px at 80% 120px, color-mix(in srgb, var(--cloth) 75%, transparent), transparent 70%),
-    radial-gradient(ellipse 45% 380px at 100% 0, color-mix(in srgb, #8b7cf6 16%, transparent), transparent),
+    radial-gradient(ellipse 45% 380px at 100% 0, color-mix(in srgb, #5b8cff 16%, transparent), transparent),
     radial-gradient(ellipse 40% 320px at 0 0, color-mix(in srgb, var(--indigo) 12%, transparent), transparent),
     linear-gradient(180deg, color-mix(in srgb, var(--indigo) 17%, var(--loom)) 0, color-mix(in srgb, var(--indigo) 10%, var(--loom)) 240px, color-mix(in srgb, var(--indigo) 3%, var(--loom)) 460px, var(--loom) 640px);
   background-repeat: no-repeat;

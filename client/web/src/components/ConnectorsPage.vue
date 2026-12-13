@@ -74,7 +74,7 @@ const connectedCount = computed(() => state.mcp.filter((v) => v.enabled).length)
 const attentionCount = computed(() => state.mcp.filter(failedOf).length)
 
 /** 分类的颜色：按名字算一个固定色（同一个分类每次都一样） */
-const HUES = ['#2878d0', '#12a37a', '#f08c1a', '#7c5cff', '#0ea5c6', '#e5486b', '#c58b12', '#4f63d9']
+const HUES = ['#1e66fd', '#12a37a', '#f08c1a', '#7c5cff', '#0ea5c6', '#e5486b', '#c58b12', '#4f63d9']
 function hueOf(name: string) {
   let h = 0
   for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0

@@ -66,13 +66,13 @@ public static class BrowserScripts
               .p{position:fixed;left:0;top:0;transition:transform .32s cubic-bezier(.2,.7,.3,1),opacity .4s;will-change:transform}
               .p svg{filter:drop-shadow(0 2px 3px rgba(0,0,0,.35))}
               .b{position:absolute;left:22px;top:20px;white-space:nowrap;max-width:280px;overflow:hidden;text-overflow:ellipsis;
-                 padding:3px 9px;border-radius:999px;background:#4f46e5;color:#fff;font:600 12px/1.4 system-ui,'Microsoft YaHei',sans-serif}
-              .r{position:absolute;left:-14px;top:-14px;width:28px;height:28px;border-radius:50%;border:2px solid #6366f1;opacity:0}
+                 padding:3px 9px;border-radius:999px;background:#1e66fd;color:#fff;font:600 12px/1.4 system-ui,'Microsoft YaHei',sans-serif}
+              .r{position:absolute;left:-14px;top:-14px;width:28px;height:28px;border-radius:50%;border:2px solid #3b82ff;opacity:0}
               .r.go{animation:fkr .6s ease-out}
-              .f{position:fixed;border:2px solid #6366f1;border-radius:6px;box-shadow:0 0 0 4px rgba(99,102,241,.18);opacity:0;transition:opacity .3s}
+              .f{position:fixed;border:2px solid #3b82ff;border-radius:6px;box-shadow:0 0 0 4px rgba(30,102,253,.18);opacity:0;transition:opacity .3s}
               @keyframes fkr{from{transform:scale(.4);opacity:.9}to{transform:scale(1.8);opacity:0}}
             </style><div class="f"></div><div class="p"><div class="r"></div>
-              <svg width="22" height="26" viewBox="0 0 22 26"><path d="M2 2 L2 21 L7.5 16 L11 24 L14.5 22.5 L11 15 L19 15 Z" fill="#4f46e5" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg>
+              <svg width="22" height="26" viewBox="0 0 22 26"><path d="M2 2 L2 21 L7.5 16 L11 24 L14.5 22.5 L11 15 L19 15 Z" fill="#1e66fd" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg>
               <div class="b"></div></div>`;
             (document.body || document.documentElement).appendChild(host);
             const p0 = host.shadowRoot.querySelector('.p');

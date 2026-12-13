@@ -19,9 +19,9 @@ namespace Flyknit.Client.Windows;
 /// </summary>
 public sealed class AiPointer : Window
 {
-    private static readonly Color Indigo = Color.FromRgb(0x4F, 0x46, 0xE5);
+    private static readonly Color Indigo = Color.FromRgb(0x1E, 0x66, 0xFD);
     private readonly TextBlock _label = new() { Foreground = Brushes.White, FontSize = 12, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 280 };
-    private readonly Ellipse _ring = new() { Width = 28, Height = 28, Stroke = new SolidColorBrush(Color.FromRgb(0x63, 0x66, 0xF1)), StrokeThickness = 2, Opacity = 0, RenderTransformOrigin = new Point(0.5, 0.5) };
+    private readonly Ellipse _ring = new() { Width = 28, Height = 28, Stroke = new SolidColorBrush(Color.FromRgb(0x3B, 0x82, 0xFF)), StrokeThickness = 2, Opacity = 0, RenderTransformOrigin = new Point(0.5, 0.5) };
     private readonly DispatcherTimer _glide = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(15) };
     private readonly DispatcherTimer _fade = new() { Interval = TimeSpan.FromSeconds(3.5) };
     // 光标尖在窗口里的位置（窗口左上角往里留出波纹的地方）

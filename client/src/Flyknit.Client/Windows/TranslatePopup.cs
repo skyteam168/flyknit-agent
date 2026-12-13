@@ -569,8 +569,8 @@ public sealed class TranslatePopup : Window
         {
             var dark = theme == "dark" || (theme != "light" && SystemUsesDarkTheme());
             return dark
-                ? new Palette(Hex("#1F2329"), Hex("#2A2F37"), Hex("#383E48"), Hex("#E8EAED"), Hex("#9AA1AC"), Hex("#5568E0"), Hex("#6878E8"))
-                : new Palette(Hex("#FFFFFF"), Hex("#F3F5F8"), Hex("#E2E6EC"), Hex("#1A2433"), Hex("#6B7480"), Hex("#3446C9"), Hex("#2B3BB0"));
+                ? new Palette(Hex("#1F2329"), Hex("#2A2F37"), Hex("#383E48"), Hex("#E8EAED"), Hex("#9AA1AC"), Hex("#2F74FF"), Hex("#4A87FF"))
+                : new Palette(Hex("#FFFFFF"), Hex("#F3F5F8"), Hex("#E2E6EC"), Hex("#1A2433"), Hex("#6B7480"), Hex("#1E66FD"), Hex("#1655E0"));
         }
 
         private static bool SystemUsesDarkTheme()

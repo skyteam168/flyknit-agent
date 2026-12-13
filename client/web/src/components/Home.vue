@@ -198,7 +198,7 @@ async function startCoding() {
 }
 
 /** 快捷入口卡片的颜色：蓝、绿、紫、橙、青、玫红轮着用（图标块和悬停边框） */
-const HUES = ['#2878d0', '#12a37a', '#7c5cff', '#f08c1a', '#0ea5c6', '#e5486b']
+const HUES = ['#1e66fd', '#12a37a', '#7c5cff', '#f08c1a', '#0ea5c6', '#e5486b']
 const hueOf = (i: number) => HUES[i % HUES.length]
 /** 一排几张：4 的倍数排 4 列，其余（一般是 6 张）排 3 列，两排一样多 */
 const quickCols = computed(() => {

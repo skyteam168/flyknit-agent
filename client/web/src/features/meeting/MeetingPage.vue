@@ -756,34 +756,34 @@ onMounted(() => {
   font-size: var(--t-sm);
 }
 
-/* 大卡片：自带一套配色。浅色是淡紫蓝玻璃；深色跟客户端暗色主题走（中性灰底、选中用浅色胶囊、开关用 --indigo），不用鲜艳的紫色 */
+/* 大卡片：自带一套配色。浅色是淡蓝玻璃（跟客户端主色同一个蓝）；深色跟客户端暗色主题走（中性灰底、选中用浅色胶囊、开关用 --indigo），不用鲜艳的紫色 */
 .hero {
-  --hero-a1: #4f5df5;
-  --hero-a2: #8b5cf6;
-  --hero-grad: linear-gradient(110deg, #4f5df5, #7c5cf6 60%, #9b5cf6);
-  --hero-bg: radial-gradient(120% 90% at 0% 100%, rgb(99 102 241 / 0.12), transparent 55%),
-    linear-gradient(160deg, #fbfbff, #f3f4ff 55%, #f6f1ff);
+  --hero-a1: #1e66fd;
+  --hero-a2: #3b8bff;
+  --hero-grad: linear-gradient(110deg, #1e66fd, #2f7bff 60%, #3b8bff);
+  --hero-bg: radial-gradient(120% 90% at 0% 100%, rgb(30 102 253 / 0.1), transparent 55%),
+    linear-gradient(160deg, #fbfcff, #f1f6ff 55%, #eef4ff);
   --hero-panel: rgb(255 255 255 / 0.72);
   --hero-panel-hover: #fff;
-  --hero-line: rgb(79 93 245 / 0.14);
-  --hero-line-strong: rgb(79 93 245 / 0.28);
+  --hero-line: rgb(30 102 253 / 0.14);
+  --hero-line-strong: rgb(30 102 253 / 0.28);
   --hero-ink: var(--ink);
   --hero-soft: var(--ink-soft);
   --hero-faint: var(--ink-faint);
-  --hero-tile: rgb(79 93 245 / 0.08);
-  --hero-metal-1: #9aa3c7;
-  --hero-metal-2: #e4e7f5;
+  --hero-tile: rgb(30 102 253 / 0.08);
+  --hero-metal-1: #9aaccc;
+  --hero-metal-2: #e3eaf6;
   --hero-mesh: rgb(255 255 255 / 0.45);
-  --hero-shadow: 0 24px 60px -30px rgb(79 93 245 / 0.45);
+  --hero-shadow: 0 24px 60px -30px rgb(30 102 253 / 0.45);
   /* 选中的胶囊、勾、标题前的小竖条、徽标 */
   --hero-fill: var(--hero-grad);
   --hero-fill-ink: #fff;
   --hero-fill-glow: 0 8px 20px -10px var(--hero-a1);
   --hero-switch: var(--hero-grad);
-  --hero-start: linear-gradient(100deg, #7c5cf6, #4f6df5 55%, #3b9cf6);
+  --hero-start: linear-gradient(100deg, #1e66fd, #2f7bff 55%, #3b9cf6);
   --hero-start-ink: #fff;
-  --hero-start-shadow: 0 14px 30px -12px rgb(79 93 245 / 0.75);
-  --hero-start-shadow-hover: 0 18px 36px -12px rgb(79 93 245 / 0.85);
+  --hero-start-shadow: 0 14px 30px -12px rgb(30 102 253 / 0.75);
+  --hero-start-shadow-hover: 0 18px 36px -12px rgb(30 102 253 / 0.85);
   container-type: inline-size;
   position: relative;
   overflow: hidden;
