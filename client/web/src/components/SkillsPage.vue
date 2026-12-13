@@ -15,7 +15,10 @@ import {
   Link2,
   Loader2,
   MessageSquarePlus,
+  MoreHorizontal,
+  Package,
   PackageOpen,
+  Star,
   Plus,
   Puzzle,
   RefreshCw,
@@ -26,6 +29,7 @@ import {
   Upload,
   X,
 } from '@lucide/vue'
+import FilterSelect from './FilterSelect.vue'
 import { bridge } from '../bridge'
 import { fail, loadSkills, state, toast } from '../store'
 import type { LibrarySkill, SkillInfo, SkillSuite } from '../types'
@@ -34,7 +38,8 @@ import { CATEGORY_KEYS, CATEGORY_STYLE, SUITE_ICONS, SUITE_THEMES, categoryOf, d
 const emit = defineEmits<{ use: [name: string] }>()
 const { t } = useI18n()
 
-type View = 'market' | 'mine'
+// updates：广场里有新版本的（就是原来卡片上「可更新」的那些，单独一页方便一次看全）
+type View = 'market' | 'mine' | 'updates'
 const view = ref<View>('market')
 const query = ref('')
 const category = ref<'all' | CategoryKey>('all')
@@ -88,13 +93,69 @@ function toItem(name: string): Item | null {
 
 const marketItems = computed(() => (library.value ?? []).map((s) => toItem(s.name)!).filter(Boolean))
 const mineItems = computed(() => state.skills.map((s) => toItem(s.name)!).filter(Boolean))
-const pool = computed(() => (view.value === 'market' ? marketItems.value : mineItems.value))
+const updateItems = computed(() => marketItems.value.filter((it) => it.lib?.updatable))
+const pool = computed(() => (view.value === 'market' ? marketItems.value : view.value === 'updates' ? updateItems.value : mineItems.value))
+
+// ---------- 广场的排序 / 来源 / 状态筛选（企业版样式右上角三个下拉）。'' 是默认 ----------
+const sortBy = ref<'' | 'name' | 'installed'>('')
+const source = ref<'' | 'builtin' | 'company' | 'community'>('')
+const status = ref<'' | 'installed' | 'notInstalled' | 'updatable'>('')
+/** 来源按技能从哪来分：内置（随程序带的）/ 公司（IT 上传的）/ 社区（从网上仓库导入的） */
+function sourceOf(it: Item): 'builtin' | 'company' | 'community' {
+  const o = it.lib?.origin || it.mine?.origin || ''
+  if (o === '内置') return 'builtin'
+  if (/^https?:\/\//i.test(o)) return 'community'
+  return 'company'
+}
+const matchesFilters = (it: Item) =>
+  (!source.value || sourceOf(it) === source.value) &&
+  (!status.value ||
+    (status.value === 'installed' && isInstalled(it.name)) ||
+    (status.value === 'notInstalled' && !isInstalled(it.name)) ||
+    (status.value === 'updatable' && !!it.lib?.updatable))
+const sortOptions = computed(() => [
+  { value: '', label: t('ui.skills.market.sort.recommended') },
+  { value: 'name', label: t('ui.skills.market.sort.name') },
+  { value: 'installed', label: t('ui.skills.market.sort.installed') },
+])
+const sourceOptions = computed(() => [
+  { value: '', label: t('ui.skills.market.source.all') },
+  { value: 'builtin', label: t('ui.skills.market.source.builtin') },
+  { value: 'company', label: t('ui.skills.market.source.company') },
+  { value: 'community', label: t('ui.skills.market.source.community') },
+])
+const statusOptions = computed(() => [
+  { value: '', label: t('ui.skills.market.status.all') },
+  { value: 'installed', label: t('ui.skills.market.status.installed') },
+  { value: 'notInstalled', label: t('ui.skills.market.status.notInstalled') },
+  { value: 'updatable', label: t('ui.skills.market.status.updatable') },
+])
+
+// ---------- 点「查看套件」：下面的列表只看这个套件里的技能，顶上一条可以一键全装 ----------
+const suiteFilter = ref<string | null>(null)
+const activeSuite = computed(() => suites.value.find((x) => x.id === suiteFilter.value) ?? null)
+const suitesExpanded = ref(false)
+const shownSuites = computed(() => (suitesExpanded.value ? suites.value : suites.value.slice(0, 4)))
+function viewSuite(id: string) {
+  suiteFilter.value = id
+  category.value = 'all'
+  nextTick(() => document.querySelector('.skills-list-anchor')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+}
 
 const needle = computed(() => query.value.trim().toLowerCase())
 const matchesQuery = (it: Item) =>
   !needle.value || [it.name, it.title, it.description, it.author].some((x) => x.toLowerCase().includes(needle.value))
-const searched = computed(() => pool.value.filter(matchesQuery))
-const visible = computed(() => searched.value.filter((it) => category.value === 'all' || it.category === category.value))
+const searched = computed(() =>
+  pool.value.filter(
+    (it) => matchesQuery(it) && (view.value === 'mine' || matchesFilters(it)) && (!activeSuite.value || activeSuite.value.skills.includes(it.name)),
+  ),
+)
+const visible = computed(() => {
+  const list = searched.value.filter((it) => category.value === 'all' || it.category === category.value)
+  if (sortBy.value === 'name') return [...list].sort((a, b) => a.title.localeCompare(b.title))
+  if (sortBy.value === 'installed') return [...list].sort((a, b) => Number(isInstalled(b.name)) - Number(isInstalled(a.name)))
+  return list
+})
 
 /** 分类栏：只列有技能的分类，数字跟着搜索变 */
 const chips = computed(() => {
@@ -114,8 +175,10 @@ const groups = computed(() => {
     .filter((g) => g.items.length)
 })
 
-const showSuites = computed(() => view.value === 'market' && !needle.value && category.value === 'all' && suites.value.length > 0)
-const filtering = computed(() => !!needle.value || category.value !== 'all')
+const showSuites = computed(
+  () => view.value === 'market' && !needle.value && category.value === 'all' && !suiteFilter.value && !source.value && !status.value && suites.value.length > 0,
+)
+const filtering = computed(() => !!needle.value || category.value !== 'all' || !!source.value || !!status.value || !!suiteFilter.value)
 
 function suiteState(s: SkillSuite) {
   const done = s.skills.filter(isInstalled).length
@@ -268,11 +331,15 @@ function sourceLabel(s: SkillInfo) {
 function clearFilters() {
   query.value = ''
   category.value = 'all'
+  source.value = ''
+  status.value = ''
+  suiteFilter.value = null
 }
 
 function switchView(v: View) {
   view.value = v
   category.value = 'all'
+  suiteFilter.value = null
 }
 
 // ---------- 分类栏滑块：跟着选中的那个移动 ----------
@@ -364,9 +431,9 @@ const cover = (s: SkillSuite) => {
       <!-- 顶部：标题、搜索、添加 -->
       <header class="top">
         <div class="title">
-          <span class="badge"><Puzzle :size="19" /></span>
+          <span class="badge"><Puzzle :size="34" fill="currentColor" stroke-width="1.2" /></span>
           <div>
-            <h2>{{ t('ui.skills.title') }}</h2>
+            <h2>{{ t('ui.skills.pageTitle') }}</h2>
             <p>{{ t('ui.skills.hint') }}</p>
           </div>
         </div>
@@ -379,7 +446,7 @@ const cover = (s: SkillSuite) => {
         </label>
         <div class="add-wrap">
           <button type="button" class="btn primary add-btn" :aria-expanded="addOpen" @click="addOpen = !addOpen">
-            <Plus :size="15" /> {{ t('ui.skills.market.add') }}
+            <Plus :size="17" /> {{ t('ui.skills.market.addSkill') }}
           </button>
           <Transition name="pop">
             <div v-if="addOpen" class="add-pop" role="dialog" :aria-label="t('ui.skills.market.addTitle')">
@@ -405,94 +472,89 @@ const cover = (s: SkillSuite) => {
         </div>
       </header>
 
-      <!-- 视图切换 + 工具按钮 -->
+      <!-- 视图切换（下划线标签）+ 刷新 -->
       <div class="subbar">
-        <div class="seg" role="tablist" :class="view">
-          <i class="seg-thumb" aria-hidden="true" />
+        <div class="tabs" role="tablist">
           <button type="button" role="tab" :aria-selected="view === 'market'" :class="{ on: view === 'market' }" @click="switchView('market')">
-            <Sparkles :size="14" /> {{ t('ui.skills.market.tabMarket') }}
+            {{ t('ui.skills.market.tabMarket') }}
           </button>
           <button type="button" role="tab" :aria-selected="view === 'mine'" :class="{ on: view === 'mine' }" @click="switchView('mine')">
-            <PackageOpen :size="14" /> {{ t('ui.skills.market.tabMine') }}
+            {{ t('ui.skills.market.tabMine') }}
             <em>{{ state.skills.length }}</em>
           </button>
+          <button type="button" role="tab" :aria-selected="view === 'updates'" :class="{ on: view === 'updates' }" @click="switchView('updates')">
+            {{ t('ui.skills.market.tabUpdates') }}
+            <em v-if="updateItems.length" class="hot">{{ updateItems.length }}</em>
+          </button>
         </div>
+        <button type="button" class="icon-btn" :title="t('ui.skills.market.refresh')" @click="refresh">
+          <RefreshCw :size="16" :class="{ spin: libraryLoading }" />
+        </button>
         <span class="spacer" />
         <button v-if="view === 'mine'" type="button" class="icon-btn" :title="t('ui.skills.openFolder')" @click="bridge.openSkillsFolder().catch(fail)">
           <FolderOpen :size="16" />
         </button>
-        <button type="button" class="icon-btn" :title="t('ui.skills.market.refresh')" @click="refresh">
-          <RefreshCw :size="15" :class="{ spin: libraryLoading }" />
-        </button>
       </div>
 
       <div class="scroll">
-        <!-- 套件 -->
+        <!-- 精选技能套件：一行四张，「查看更多」展开全部 -->
         <section v-if="showSuites" class="suites">
           <div class="sec-head">
-            <h3>{{ t('ui.skills.market.suites') }}</h3>
-            <span>{{ t('ui.skills.market.suitesHint') }}</span>
+            <h3><Star :size="17" fill="currentColor" class="star" /> {{ t('ui.skills.market.featuredSuites') }}</h3>
             <span class="spacer" />
-            <button type="button" class="nav" :disabled="!canPrev" :aria-label="t('ui.skills.market.prev')" @click="page(-1)"><ChevronLeft :size="16" /></button>
-            <button type="button" class="nav" :disabled="!canNext" :aria-label="t('ui.skills.market.next')" @click="page(1)"><ChevronRight :size="16" /></button>
+            <button v-if="suites.length > 4" type="button" class="see-more" @click="suitesExpanded = !suitesExpanded">
+              {{ suitesExpanded ? t('ui.skills.market.collapse') : t('ui.skills.market.seeMore') }} <ChevronRight :size="15" :class="{ up: suitesExpanded }" />
+            </button>
           </div>
-          <div ref="strip" class="strip" @scroll.passive="updateArrows">
-            <article
-              v-for="(s, i) in suites"
-              :key="s.id"
-              class="suite"
-              :style="{ ...cover(s), '--i': i }"
-              @mousemove="glow"
-            >
-              <div class="cover">
-                <span class="weave" aria-hidden="true" />
-                <span class="suite-icon"><component :is="SUITE_ICONS[s.icon] ?? SUITE_ICONS.package" :size="22" /></span>
-                <span class="count">{{ t('ui.skills.market.suiteCount', { n: s.skills.length }) }}</span>
-              </div>
-              <div class="suite-body">
-                <h4>{{ s.name }}</h4>
-                <p>{{ s.description }}</p>
-                <div class="members">
-                  <span
-                    v-for="n in s.skills.slice(0, 3)"
-                    :key="n"
-                    class="member"
-                    :class="{ got: isInstalled(n) }"
-                    :style="toItem(n) ? tint(toItem(n)!.category) : undefined"
-                    :title="n"
-                  >
-                    <Check v-if="isInstalled(n)" :size="11" />{{ toItem(n)?.title ?? n }}
-                  </span>
-                  <span v-if="s.skills.length > 3" class="member more">{{ t('ui.skills.market.more', { n: s.skills.length - 3 }) }}</span>
+          <div class="suite-grid">
+            <article v-for="(s, i) in shownSuites" :key="s.id" class="suite" :style="{ ...cover(s), '--i': i }">
+              <div class="suite-top">
+                <span class="suite-icon"><component :is="SUITE_ICONS[s.icon] ?? SUITE_ICONS.package" :size="26" /></span>
+                <div class="suite-body">
+                  <h4>{{ s.name }}</h4>
+                  <p :title="s.description">{{ s.description }}</p>
                 </div>
               </div>
               <footer class="suite-foot">
                 <div class="progress">
-                  <span class="bar"><i :style="{ width: `${(suiteState(s).done / suiteState(s).total) * 100}%` }" /></span>
-                  <small>{{ t('ui.skills.market.suiteProgress', { done: suiteState(s).done, n: suiteState(s).total }) }}</small>
+                  <small class="n">{{ t('ui.skills.market.suiteCount', { n: s.skills.length }) }}</small>
+                  <div class="bar-row">
+                    <span class="bar"><i :style="{ width: `${(suiteState(s).done / Math.max(1, suiteState(s).total)) * 100}%` }" /></span>
+                    <small>{{ t('ui.skills.market.suiteProgress', { done: suiteState(s).done, n: suiteState(s).total }) }}</small>
+                  </div>
                 </div>
-                <button
-                  v-if="suiteRun?.id === s.id"
-                  type="button"
-                  class="btn primary suite-btn"
-                  disabled
-                >
-                  <Loader2 :size="14" class="spin" /> {{ t('ui.skills.market.installing', { done: suiteRun.done, n: suiteRun.total }) }}
-                </button>
-                <button v-else-if="suiteState(s).complete" type="button" class="btn suite-btn done" disabled>
-                  <Check :size="14" /> {{ t('ui.skills.market.allInstalled') }}
-                </button>
-                <button v-else type="button" class="btn primary suite-btn" :disabled="!!suiteRun" @click="installSuite(s)">
-                  <CloudDownload :size="14" /> {{ t('ui.skills.market.installAll') }}
+                <button type="button" class="suite-btn" @click="viewSuite(s.id)">
+                  {{ t('ui.skills.market.viewSuite') }} <ChevronRight :size="14" />
                 </button>
               </footer>
             </article>
           </div>
         </section>
 
+        <span class="skills-list-anchor" aria-hidden="true" />
+        <!-- 正在看某个套件：名称、进度、一键全装、退出 -->
+        <div v-if="activeSuite && view === 'market'" class="suite-bar" :style="cover(activeSuite)">
+          <span class="suite-icon sm"><component :is="SUITE_ICONS[activeSuite.icon] ?? SUITE_ICONS.package" :size="18" /></span>
+          <div class="sb-text">
+            <strong>{{ activeSuite.name }}</strong>
+            <small>{{ t('ui.skills.market.suiteProgress', { done: suiteState(activeSuite).done, n: suiteState(activeSuite).total }) }}</small>
+          </div>
+          <span class="spacer" />
+          <button v-if="suiteRun?.id === activeSuite.id" type="button" class="btn primary" disabled>
+            <Loader2 :size="14" class="spin" /> {{ t('ui.skills.market.installing', { done: suiteRun.done, n: suiteRun.total }) }}
+          </button>
+          <button v-else-if="suiteState(activeSuite).complete" type="button" class="btn" disabled>
+            <Check :size="14" /> {{ t('ui.skills.market.allInstalled') }}
+          </button>
+          <button v-else type="button" class="btn primary" :disabled="!!suiteRun" @click="installSuite(activeSuite)">
+            <CloudDownload :size="14" /> {{ t('ui.skills.market.installAll') }}
+          </button>
+          <button type="button" class="icon-btn" :aria-label="t('ui.skills.market.close')" @click="suiteFilter = null"><X :size="16" /></button>
+        </div>
+
         <!-- 分类 -->
-        <nav v-if="pool.length" ref="chipBar" class="chips" :aria-label="t('ui.skills.market.fields.category')">
-          <i class="chip-thumb" :class="{ ready: thumb.ready }" :style="{ transform: `translateX(${thumb.left}px)`, width: `${thumb.width}px` }" aria-hidden="true" />
+        <div v-if="pool.length" class="filter-row">
+        <nav ref="chipBar" class="chips" :aria-label="t('ui.skills.market.fields.category')">
           <button
             :ref="(el) => el && chipEls.set('all', el as HTMLElement)"
             type="button"
@@ -512,12 +574,18 @@ const cover = (s: SkillSuite) => {
             :style="tint(c.key)"
             @click="category = c.key"
           >
-            <i class="dot" />{{ t(`ui.skills.market.categories.${c.key}`) }} <em>{{ c.n }}</em>
+            {{ t(`ui.skills.market.categories.${c.key}`) }}
           </button>
         </nav>
+        <div v-if="view !== 'mine'" class="selects">
+          <FilterSelect v-model="sortBy" :options="sortOptions" :width="150" />
+          <FilterSelect v-model="source" :options="sourceOptions" :width="150" />
+          <FilterSelect v-model="status" :options="statusOptions" :width="150" />
+        </div>
+        </div>
 
-        <!-- 技能广场 -->
-        <template v-if="view === 'market'">
+        <!-- 技能广场 / 更新 -->
+        <template v-if="view !== 'mine'">
           <div v-if="libraryLoading && !library?.length" class="grid">
             <div v-for="i in 6" :key="i" class="card skeleton" aria-hidden="true">
               <span class="sk tile" />
@@ -534,6 +602,10 @@ const cover = (s: SkillSuite) => {
           <div v-else-if="library && library.length === 0" class="empty">
             <span class="empty-ill"><PackageOpen :size="24" /></span>
             <p>{{ t('ui.skills.libraryEmpty') }}</p>
+          </div>
+          <div v-else-if="view === 'updates' && !updateItems.length" class="empty">
+            <span class="empty-ill"><Check :size="24" /></span>
+            <p>{{ t('ui.skills.market.upToDate') }}</p>
           </div>
           <div v-else-if="!visible.length && filtering" class="empty">
             <span class="empty-ill"><Search :size="24" /></span>
@@ -552,37 +624,37 @@ const cover = (s: SkillSuite) => {
               @keydown.enter.self="detailName = it.name"
             >
               <div class="card-top">
-                <span class="tile"><component :is="CATEGORY_STYLE[it.category].icon" :size="20" /></span>
+                <span class="tile"><component :is="CATEGORY_STYLE[it.category].icon" :size="26" /></span>
                 <div class="names">
                   <strong :title="it.title">{{ it.title }}</strong>
-                  <code v-if="it.title !== it.name">{{ it.name }}</code>
-                  <span v-else class="cat-name">{{ t(`ui.skills.market.categories.${it.category}`) }}</span>
+                  <code>{{ it.name }}</code>
+                  <p class="desc" :title="it.description">{{ it.description }}</p>
                 </div>
               </div>
-              <p class="desc">{{ it.description }}</p>
               <div class="card-foot">
                 <span class="tags">
+                  <span class="meta src"><Package :size="14" /> {{ t(`ui.skills.market.source.${sourceOf(it)}`) }}</span>
+                  <span v-if="it.version" class="meta">v{{ it.version }}</span>
+                  <span class="tag cat">{{ t(`ui.skills.market.categories.${it.category}`) }}</span>
                   <span v-if="it.lib?.required" class="tag amber">{{ t('ui.skills.required') }}</span>
-                  <span v-if="it.lib?.origin === '内置'" class="tag indigo">{{ t('ui.skills.market.builtin') }}</span>
-                  <span v-if="it.lib?.updatable" class="tag teal">{{ t('ui.skills.market.updatable') }}</span>
-                  <span v-if="it.author" class="meta">{{ it.author }}</span>
+                </span>
+                <span v-if="isInstalled(it.name) && !it.lib?.updatable && !installing.has(it.name)" class="got-pill" :class="{ pop: justInstalled.has(it.name) }">
+                  <Check :size="14" /> {{ t('ui.skills.installedShort') }}
                 </span>
                 <button
+                  v-else
                   type="button"
                   class="get"
-                  :class="{
-                    busy: installing.has(it.name),
-                    got: isInstalled(it.name) && !it.lib?.updatable,
-                    upd: it.lib?.updatable,
-                    pop: justInstalled.has(it.name),
-                  }"
-                  :disabled="installing.has(it.name) || (isInstalled(it.name) && !it.lib?.updatable) || !!suiteRun"
-                  :aria-label="it.lib?.updatable ? t('ui.skills.update') : isInstalled(it.name) ? t('ui.skills.installedShort') : t('ui.skills.install')"
+                  :class="{ busy: installing.has(it.name), upd: it.lib?.updatable }"
+                  :disabled="installing.has(it.name) || !!suiteRun"
+                  :aria-label="it.lib?.updatable ? t('ui.skills.update') : t('ui.skills.install')"
                   @click.stop="installFromLibrary(it.name)"
                 >
                   <Loader2 v-if="installing.has(it.name)" :size="14" class="spin" />
-                  <Check v-else-if="isInstalled(it.name) && !it.lib?.updatable" :size="15" />
                   <template v-else>{{ it.lib?.updatable ? t('ui.skills.update') : t('ui.skills.install') }}</template>
+                </button>
+                <button type="button" class="more-btn" :title="t('ui.skills.market.details')" :aria-label="t('ui.skills.market.details')" @click.stop="detailName = it.name">
+                  <MoreHorizontal :size="16" />
                 </button>
               </div>
             </article>
@@ -623,20 +695,20 @@ const cover = (s: SkillSuite) => {
                 @keydown.enter.self="detailName = it.name"
               >
                 <div class="card-top">
-                  <span class="tile"><component :is="CATEGORY_STYLE[it.category].icon" :size="20" /></span>
+                  <span class="tile"><component :is="CATEGORY_STYLE[it.category].icon" :size="26" /></span>
                   <div class="names">
                     <strong :title="it.title">{{ it.title }}</strong>
-                    <code v-if="it.title !== it.name">{{ it.name }}</code>
-                    <span v-else class="cat-name">{{ t(`ui.skills.market.categories.${it.category}`) }}</span>
+                    <code>{{ it.name }}</code>
+                    <p class="desc" :title="it.description">{{ it.description }}</p>
                   </div>
                 </div>
-                <p class="desc">{{ it.description }}</p>
                 <div class="card-foot">
                   <span class="tags">
                     <span v-if="it.mine!.required" class="tag amber">{{ t('ui.skills.required') }}</span>
                     <span v-if="it.lib?.updatable" class="tag teal">{{ t('ui.skills.market.updatable') }}</span>
                     <span v-if="!it.mine!.enabled" class="tag">{{ t('ui.skills.market.disabled') }}</span>
                     <span v-if="it.version" class="meta">v{{ it.version }}</span>
+                    <span class="tag cat">{{ t(`ui.skills.market.categories.${it.category}`) }}</span>
                   </span>
                   <button
                     type="button"
@@ -779,7 +851,10 @@ const cover = (s: SkillSuite) => {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  background: var(--loom);
+  /* 顶部一层浅蓝光晕，和首页的欢迎区一致（企业版样式） */
+  background:
+    radial-gradient(ellipse 55% 220px at 70% 0, color-mix(in srgb, var(--indigo) 10%, transparent), transparent),
+    var(--loom);
   overflow: hidden;
 }
 .page {
@@ -787,7 +862,7 @@ const cover = (s: SkillSuite) => {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: 18px 28px 0;
+  padding: 24px 32px 0;
 }
 .spacer {
   flex: 1;
@@ -797,35 +872,37 @@ const cover = (s: SkillSuite) => {
 .top {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 14px;
 }
 .title {
   flex: 1;
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 18px;
 }
 .badge {
   display: grid;
   place-items: center;
   flex: none;
-  width: 38px;
-  height: 38px;
-  border-radius: 12px;
-  background: linear-gradient(135deg, var(--indigo), color-mix(in srgb, var(--indigo) 55%, var(--thread)));
-  color: #fff;
-  box-shadow: 0 4px 12px color-mix(in srgb, var(--indigo) 30%, transparent);
+  width: 68px;
+  height: 68px;
+  border-radius: 20px;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--indigo) 12%, var(--cloth)), color-mix(in srgb, var(--indigo) 22%, var(--cloth)));
+  color: var(--indigo);
+  box-shadow: 0 6px 18px -8px color-mix(in srgb, var(--indigo) 45%, transparent);
 }
 h2 {
   margin: 0;
-  font-size: var(--t-lg);
-  font-weight: 650;
+  font-size: calc(28px * var(--font-scale));
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
 }
 .title p {
-  margin: 2px 0 0;
-  font-size: var(--t-xs);
-  color: var(--ink-faint);
+  margin: 6px 0 0;
+  font-size: var(--t-md);
+  color: var(--ink-soft);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -833,24 +910,23 @@ h2 {
 .search {
   display: flex;
   align-items: center;
-  gap: 8px;
-  width: 260px;
-  height: 36px;
-  padding: 0 10px 0 12px;
+  gap: 10px;
+  width: 320px;
+  height: 44px;
+  padding: 0 12px 0 16px;
   border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--cloth-sunk);
+  border-radius: 12px;
+  background: var(--cloth);
   color: var(--ink-faint);
+  box-shadow: 0 1px 2px rgba(31, 45, 61, 0.04);
   transition:
     width 220ms cubic-bezier(0.2, 0.8, 0.2, 1),
     border-color 150ms,
-    background 150ms,
     box-shadow 150ms;
 }
 .search:focus-within {
-  width: 320px;
+  width: 360px;
   border-color: var(--indigo);
-  background: var(--cloth);
   box-shadow: 0 0 0 3px var(--indigo-wash);
 }
 .search input {
@@ -875,9 +951,14 @@ h2 {
   position: relative;
 }
 .add-btn {
-  height: 36px;
-  border-radius: 999px;
-  padding: 0 16px 0 12px;
+  height: 44px;
+  border-radius: 10px;
+  padding: 0 20px 0 16px;
+  font-size: var(--t-md);
+  font-weight: 600;
+  background: var(--action);
+  border-color: var(--action);
+  box-shadow: 0 4px 12px -4px color-mix(in srgb, var(--action) 60%, transparent);
 }
 .add-pop {
   position: absolute;
@@ -973,164 +1054,225 @@ h2 {
   margin-top: 2px;
 }
 
-/* ---------- 视图切换 ---------- */
+/* ---------- 视图切换：下划线标签 ---------- */
 .subbar {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin: 16px 0 6px;
+  gap: 10px;
+  margin: 22px 0 0;
+  border-bottom: 1px solid var(--line);
 }
-.seg {
-  position: relative;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  padding: 3px;
-  border-radius: 12px;
-  background: var(--seg);
+.tabs {
+  display: flex;
+  gap: 8px;
 }
-.seg button {
+.tabs button {
   position: relative;
-  z-index: 1;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
   gap: 6px;
-  height: 30px;
-  padding: 0 16px;
-  border-radius: 9px;
+  height: 44px;
+  padding: 0 12px;
   color: var(--ink-soft);
-  font-size: var(--t-sm);
+  font-size: calc(15px * var(--font-scale));
+  font-weight: 500;
   white-space: nowrap;
-  transition: color 160ms;
 }
-.seg button.on {
-  color: var(--seg-ink);
-  font-weight: 550;
+.tabs button:hover {
+  color: var(--ink);
 }
-.seg em {
-  min-width: 18px;
-  padding: 0 5px;
-  border-radius: 8px;
+.tabs button.on {
+  color: var(--indigo);
+  font-weight: 650;
+}
+.tabs button.on::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: -1px;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: var(--indigo);
+}
+.tabs em {
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 9px;
   background: var(--chip);
   font-style: normal;
   font-size: calc(11px * var(--font-scale));
-  color: var(--ink-faint);
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--ink-soft);
+  text-align: center;
 }
-.seg-thumb {
-  position: absolute;
-  top: 3px;
-  bottom: 3px;
-  left: 3px;
-  width: calc(50% - 3px);
-  border-radius: 9px;
-  background: var(--cloth);
-  box-shadow: var(--seg-shadow);
-  transition: transform 260ms cubic-bezier(0.3, 1.2, 0.4, 1);
-}
-.seg.mine .seg-thumb {
-  transform: translateX(100%);
+.tabs em.hot {
+  background: var(--red);
+  color: #fff;
 }
 
 .scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  margin: 0 -28px;
-  padding: 6px 28px 28px;
+  margin: 0 -32px;
+  padding: 18px 32px 28px;
 }
 
-/* ---------- 套件 ---------- */
+/* ---------- 精选技能套件 ---------- */
 .sec-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 10px;
-  margin: 8px 0 10px;
+  margin: 0 0 12px;
 }
 .sec-head h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   margin: 0;
-  font-size: var(--t-md);
-  font-weight: 650;
+  font-size: calc(16px * var(--font-scale));
+  font-weight: 700;
 }
-.sec-head > span:not(.spacer) {
-  font-size: var(--t-xs);
-  color: var(--ink-faint);
+.star {
+  color: var(--indigo);
 }
-.nav {
-  align-self: center;
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border: 1px solid var(--line);
-  border-radius: 50%;
+.see-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
   color: var(--ink-soft);
-  background: var(--cloth);
-  transition:
-    opacity 150ms,
-    background 150ms;
+  font-size: var(--t-sm);
 }
-.nav:hover:not(:disabled) {
-  background: var(--chip);
+.see-more:hover {
+  color: var(--indigo);
 }
-.nav:disabled {
-  opacity: 0.35;
-  cursor: default;
+.see-more .up {
+  transform: rotate(-90deg);
 }
-.strip {
-  display: flex;
+.suite-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
   gap: 14px;
-  overflow-x: auto;
-  scroll-snap-type: x mandatory;
-  padding: 4px 2px 14px;
-  margin: 0 -2px;
-  scrollbar-width: none;
-}
-.strip::-webkit-scrollbar {
-  display: none;
 }
 .suite {
-  --mx: 50%;
-  --my: 0px;
-  position: relative;
-  flex: 0 0 300px;
   display: flex;
   flex-direction: column;
-  scroll-snap-align: start;
+  gap: 14px;
+  min-width: 0;
+  padding: 18px 18px 16px;
   border: 1px solid var(--line);
-  border-radius: 18px;
+  border-radius: 16px;
   background: var(--cloth);
-  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(31, 45, 61, 0.04);
   animation: rise 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
   animation-delay: calc(var(--i) * 60ms);
   transition:
-    transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1),
-    box-shadow 220ms,
-    border-color 220ms;
+    transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 200ms,
+    border-color 200ms;
 }
 .suite:hover {
-  transform: translateY(-3px);
-  border-color: color-mix(in srgb, var(--c1) 40%, var(--line));
-  box-shadow: 0 12px 28px -12px color-mix(in srgb, var(--c1) 55%, transparent);
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--c1) 35%, var(--line));
+  box-shadow: 0 12px 26px -14px color-mix(in srgb, var(--c1) 55%, transparent);
 }
-.cover {
-  position: relative;
-  height: 92px;
-  background: linear-gradient(120deg, var(--c1), var(--c2));
+.suite-top {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+.suite-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--c1) 14%, var(--cloth)), color-mix(in srgb, var(--c2) 24%, var(--cloth)));
+  color: var(--c1);
+}
+.suite-icon.sm {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+}
+.suite-body {
+  min-width: 0;
+}
+.suite-body h4 {
+  margin: 0 0 4px;
+  font-size: calc(16px * var(--font-scale));
+  font-weight: 700;
+}
+.suite-body p {
+  margin: 0;
+  overflow: hidden;
+  color: var(--ink-soft);
+  font-size: var(--t-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.suite-foot {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+}
+.progress {
+  flex: 1;
+  min-width: 0;
+}
+.progress .n {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--ink-soft);
+  font-size: var(--t-xs);
+}
+.bar-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.progress .bar {
+  flex: 1;
+  max-width: 96px;
+  height: 5px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
   overflow: hidden;
 }
-/* 光斑跟着鼠标走 */
-.cover::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(160px circle at var(--mx) var(--my), rgba(255, 255, 255, 0.28), transparent 70%);
-  opacity: 0;
-  transition: opacity 200ms;
+.progress .bar i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: linear-gradient(90deg, var(--c1), var(--c2));
 }
-.suite:hover .cover::after {
-  opacity: 1;
+.progress small:not(.n) {
+  color: var(--ink-faint);
+  font-size: calc(11px * var(--font-scale));
+  white-space: nowrap;
 }
-/* 封面纹理：经纬交织的「织物」——Flyknit 是飞织，这是我们自己的视觉母题 */
+.suite-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  height: 32px;
+  padding: 0 10px 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--cloth);
+  color: var(--indigo);
+  font-size: var(--t-sm);
+  font-weight: 600;
+}
+.suite-btn:hover {
+  border-color: var(--indigo);
+  background: var(--indigo-wash);
+}
+/* 详情抽屉封面的织纹 */
 .weave {
   position: absolute;
   inset: -20px;
@@ -1139,200 +1281,105 @@ h2 {
     repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.9) 0 2px, transparent 2px 12px),
     repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.5) 0 2px, transparent 2px 12px);
   mask-image: linear-gradient(100deg, transparent 20%, #000 75%);
-  transition: transform 600ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.suite:hover .weave {
-  transform: translateX(10px);
+.skills-list-anchor {
+  display: block;
+  scroll-margin-top: 8px;
 }
-.suite-icon {
-  position: absolute;
-  left: 16px;
-  bottom: 14px;
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
+.suite-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--c1) 30%, var(--line));
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.22);
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  backdrop-filter: blur(6px);
-  color: #fff;
-  transition: transform 300ms cubic-bezier(0.3, 1.4, 0.5, 1);
+  background: color-mix(in srgb, var(--c1) 6%, var(--cloth));
 }
-.suite:hover .suite-icon {
-  transform: rotate(-6deg) scale(1.06);
-}
-.count {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  padding: 2px 9px;
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.22);
-  color: #fff;
-  font-size: calc(11px * var(--font-scale));
-}
-.suite-body {
-  flex: 1;
-  padding: 12px 16px 6px;
-}
-.suite-body h4 {
-  margin: 0 0 4px;
-  font-size: var(--t-md);
-  font-weight: 650;
-}
-.suite-body p {
-  margin: 0;
-  min-height: 2.9em;
-  font-size: var(--t-xs);
-  color: var(--ink-faint);
-  line-height: 1.45;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.members {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-  margin-top: 10px;
-}
-.member {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  max-width: 120px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--hue, var(--ink-faint)) 10%, transparent);
-  color: color-mix(in srgb, var(--hue, var(--ink-faint)) 80%, var(--ink));
-  font-size: calc(11px * var(--font-scale));
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.member.more {
-  background: var(--chip);
-  color: var(--ink-faint);
-}
-.suite-foot {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 16px 14px;
-}
-.progress {
-  flex: 1;
-  min-width: 0;
+.sb-text {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  line-height: 1.3;
 }
-.progress .bar {
-  height: 4px;
-  border-radius: 2px;
-  background: var(--chip);
-  overflow: hidden;
+.sb-text strong {
+  font-size: var(--t-md);
 }
-.progress .bar i {
-  display: block;
-  height: 100%;
-  border-radius: 2px;
-  background: linear-gradient(90deg, var(--c1), var(--c2));
-  transition: width 500ms cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-.progress small {
-  font-size: calc(11px * var(--font-scale));
+.sb-text small {
   color: var(--ink-faint);
-}
-.suite-btn {
-  height: 30px;
-  border-radius: 999px;
-  white-space: nowrap;
-}
-.suite-btn.primary {
-  background: linear-gradient(120deg, var(--c1), var(--c2));
-  border-color: transparent;
-}
-.suite-btn.done {
-  color: var(--thread);
-  background: var(--thread-wash);
-  border-color: transparent;
-  opacity: 1;
+  font-size: var(--t-xs);
 }
 
-/* ---------- 分类 ---------- */
-.chips {
-  position: relative;
+/* ---------- 分类 + 排序 / 来源 / 状态 ---------- */
+.filter-row {
   display: flex;
-  gap: 4px;
-  margin: 10px 0 14px;
-  padding: 4px;
-  border-radius: 14px;
-  background: var(--cloth-sunk);
+  align-items: center;
+  gap: 12px;
+  margin: 22px 0 16px;
+}
+.selects {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  margin-left: auto;
+}
+.selects :deep(.trigger) {
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--cloth);
+  color: var(--ink);
+  font-size: var(--t-sm);
+}
+.chips {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
-  width: fit-content;
-  max-width: 100%;
 }
 .chips::-webkit-scrollbar {
   display: none;
 }
-.chip-thumb {
-  position: absolute;
-  top: 4px;
-  bottom: 4px;
-  left: 0;
-  border-radius: 10px;
-  background: var(--cloth);
-  box-shadow: var(--seg-shadow);
-  opacity: 0;
-}
-.chip-thumb.ready {
-  opacity: 1;
-  transition:
-    transform 280ms cubic-bezier(0.3, 1.15, 0.4, 1),
-    width 280ms cubic-bezier(0.3, 1.15, 0.4, 1);
-}
 .chip {
-  position: relative;
-  z-index: 1;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 30px;
-  padding: 0 12px;
-  border-radius: 10px;
-  color: var(--ink-soft);
+  flex: none;
+  height: 36px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--cloth);
+  color: var(--ink);
   font-size: var(--t-sm);
   white-space: nowrap;
-  transition: color 150ms;
+  transition:
+    color 150ms,
+    background 150ms,
+    border-color 150ms;
 }
 .chip:hover {
-  color: var(--ink);
+  border-color: color-mix(in srgb, var(--indigo) 40%, var(--line));
+  color: var(--indigo);
 }
 .chip.on {
-  color: var(--ink);
-  font-weight: 550;
-}
-.chip .dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--hue);
+  border-color: var(--action);
+  background: var(--action);
+  color: var(--action-ink);
+  font-weight: 600;
 }
 .chip em {
   font-style: normal;
-  font-size: calc(11px * var(--font-scale));
-  color: var(--ink-faint);
+  font-size: calc(12px * var(--font-scale));
+  opacity: 0.85;
 }
 
 /* ---------- 卡片网格 ---------- */
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  gap: 14px;
 }
 .group + .group {
   margin-top: 18px;
@@ -1356,11 +1403,12 @@ h2 {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 16px;
+  gap: 14px;
+  padding: 18px 18px 14px;
   border: 1px solid var(--line);
   border-radius: 16px;
   background: var(--cloth);
+  box-shadow: 0 1px 2px rgba(31, 45, 61, 0.04);
   cursor: pointer;
   outline: none;
   animation: rise 380ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
@@ -1382,8 +1430,10 @@ h2 {
   background: var(--hue);
   transform: scaleX(0.18);
   transform-origin: left;
-  opacity: 0.7;
-  transition: transform 300ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  opacity: 0;
+  transition:
+    transform 300ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity 200ms;
 }
 .card:hover,
 .card:focus-visible {
@@ -1394,6 +1444,7 @@ h2 {
 .card:hover::before,
 .card:focus-visible::before {
   transform: scaleX(1);
+  opacity: 0.7;
 }
 .card.off .card-top,
 .card.off .desc {
@@ -1401,18 +1452,18 @@ h2 {
 }
 .card-top {
   display: flex;
-  align-items: center;
-  gap: 12px;
+  align-items: flex-start;
+  gap: 16px;
   min-width: 0;
 }
 .tile {
   display: grid;
   place-items: center;
   flex: none;
-  width: 42px;
-  height: 42px;
-  border-radius: 13px;
-  background: color-mix(in srgb, var(--hue) 13%, transparent);
+  width: 60px;
+  height: 60px;
+  border-radius: 16px;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--hue) 10%, transparent), color-mix(in srgb, var(--hue) 20%, transparent));
   color: var(--hue);
   transition: transform 260ms cubic-bezier(0.3, 1.4, 0.5, 1);
 }
@@ -1424,14 +1475,16 @@ h2 {
   transform: scale(1.06) rotate(-4deg);
 }
 .names {
+  flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 2px;
+  padding-top: 2px;
 }
 .names strong {
-  font-size: var(--t-md);
-  font-weight: 600;
+  font-size: calc(15.5px * var(--font-scale));
+  font-weight: 650;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1446,6 +1499,11 @@ h2 {
 }
 .names code {
   font-family: var(--font-code);
+}
+.names .desc {
+  margin-top: 4px;
+  min-height: 0;
+  -webkit-line-clamp: 1;
 }
 .desc {
   flex: 1;
@@ -1463,18 +1521,20 @@ h2 {
   display: flex;
   align-items: center;
   gap: 8px;
+  margin-top: auto;
 }
 .tags {
   flex: 1;
   min-width: 0;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 5px;
+  gap: 12px;
   overflow: hidden;
+  white-space: nowrap;
 }
 .tag {
-  padding: 1px 7px;
+  padding: 2px 8px;
   border-radius: 6px;
   background: var(--chip);
   color: var(--ink-faint);
@@ -1497,9 +1557,14 @@ h2 {
   background: color-mix(in srgb, var(--hue) 13%, transparent);
   color: var(--hue);
 }
+.meta.src {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
 .meta {
-  font-size: calc(11px * var(--font-scale));
-  color: var(--ink-faint);
+  font-size: var(--t-xs);
+  color: var(--ink-soft);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1510,13 +1575,14 @@ h2 {
   flex: none;
   display: inline-grid;
   place-items: center;
-  min-width: 56px;
-  height: 28px;
-  padding: 0 14px;
+  min-width: 60px;
+  height: 30px;
+  padding: 0 16px;
   border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--indigo) 45%, transparent);
+  border: 1px solid color-mix(in srgb, var(--indigo) 55%, transparent);
+  background: var(--cloth);
   color: var(--indigo);
-  font-size: var(--t-xs);
+  font-size: var(--t-sm);
   font-weight: 600;
   transition:
     background 160ms,
@@ -1551,6 +1617,36 @@ h2 {
 }
 .get.pop {
   animation: check-pop 520ms cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+/* 已安装：浅绿底对勾 + 文字 */
+.got-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--thread-wash);
+  color: var(--thread);
+  font-size: var(--t-sm);
+  font-weight: 600;
+}
+.got-pill.pop {
+  animation: check-pop 520ms cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+.more-btn {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  color: var(--ink-faint);
+}
+.more-btn:hover {
+  background: var(--cloth-sunk);
+  color: var(--ink);
 }
 
 /* 开关 */
