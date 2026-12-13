@@ -43,7 +43,7 @@ import ActivityPanel from '../features/home/ActivityPanel.vue'
 import HomeStatusBar from '../features/home/HomeStatusBar.vue'
 import SceneIcon from '../features/home/SceneIcon.vue'
 import HeroArt from '../features/home/HeroArt.vue'
-import { home, prefs, quickScenes, reportUse, sceneText } from '../features/home/store'
+import { home, homeView, prefs, quickScenes, reportUse, sceneText } from '../features/home/store'
 import type { HomeScene } from '../types'
 import ExpertAvatar from './ExpertAvatar.vue'
 import { addWorkspace, callExpert, currentExpert, draftMode, openExperts, selectedWorkspace, setMode, setTranslate, state } from '../store'
@@ -82,8 +82,14 @@ onMounted(() => {
 })
 onBeforeUnmount(() => shellObserver?.disconnect())
 // 首页时标题栏透明、背景一直铺到窗口顶上（样式在 styles/base.css 的 html.home-on）
-onMounted(() => document.documentElement.classList.add('home-on'))
-onBeforeUnmount(() => document.documentElement.classList.remove('home-on'))
+onMounted(() => {
+  document.documentElement.classList.add('home-on')
+  homeView.shown = true
+})
+onBeforeUnmount(() => {
+  document.documentElement.classList.remove('home-on')
+  homeView.shown = false
+})
 
 const composer = ref<InstanceType<typeof Composer>>()
 defineExpose({

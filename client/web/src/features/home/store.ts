@@ -13,6 +13,9 @@ import type { HomeScene, HomeSceneText, SlashCommand } from '../../types'
  * - 「我做哪类工作」是本机偏好，只用来给「为你推荐」排序，不是部门（部门由 IT 定、在服务端）；
  * - 新手引导只在第一次打开（本机没记过）且有卡片时出现，可以跳过。
  */
+/** 首页现在是否显示着（Home 挂载时置 true）：标题栏据此显示版本标识 */
+export const homeView = reactive({ shown: false })
+
 export const home = reactive({
   enabled: false,
   scenes: [] as HomeScene[],

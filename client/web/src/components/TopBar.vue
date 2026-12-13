@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import EditionBadge from '../features/home/EditionBadge.vue'
+import { homeView } from '../features/home/store'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import CodeModeButton from '../features/code/CodeModeButton.vue'
 import { ideActive } from '../features/code/store'
@@ -141,6 +143,8 @@ const panelTitle = computed(() => {
       <PanelRight :size="16" />
     </button>
 
+    <!-- 首页：版本标识（企业版 / 以后的个人版） -->
+    <EditionBadge v-if="homeView.shown" />
     <div class="window">
       <button type="button" class="icon-btn" :class="{ active: topmost }" :title="t('topbar.pinWindow')" @click="pin"><Pin :size="16" /></button>
       <button type="button" class="icon-btn" :title="t('topbar.minimize')" @click="bridge.minimizeWindow().catch(fail)"><Minus :size="17" /></button>

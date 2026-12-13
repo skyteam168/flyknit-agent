@@ -563,14 +563,14 @@ function openSearchPalette() {
           <!-- 带「+」的（项目）：悬停时右边一个「+」直接新建 -->
           <div v-if="navItems[id].add" class="nav-row" :class="{ on: navItems[id].on }">
             <button type="button" :class="{ on: navItems[id].on }" @click="runNav(id)">
-              <component :is="navItems[id].icon" :size="16" /> {{ navItems[id].label }}
+              <component :is="navItems[id].icon" :size="18" :stroke-width="1.9" /> {{ navItems[id].label }}
             </button>
             <button type="button" class="nav-add" :title="navItems[id].add!.title" :aria-label="navItems[id].add!.title" @click="(navItems[id].add!.run(), emit('navigate'))">
               <Plus :size="15" />
             </button>
           </div>
           <button v-else type="button" :class="{ on: navItems[id].on }" @click="runNav(id)">
-            <component :is="navItems[id].icon" :size="16" /> {{ navItems[id].label }}
+            <component :is="navItems[id].icon" :size="18" :stroke-width="1.9" /> {{ navItems[id].label }}
             <span v-if="navItems[id].badge" class="nav-badge" :class="{ warn: navItems[id].badge!.warn }">{{ navItems[id].badge!.text }}</span>
           </button>
         </template>
@@ -586,7 +586,7 @@ function openSearchPalette() {
           @mouseleave="hideMoreSoon"
           @click="toggleMore"
         >
-          <LayoutGrid :size="16" /> {{ t('ui.nav.more') }}
+          <LayoutGrid :size="18" :stroke-width="1.9" /> {{ t('ui.nav.more') }}
           <ChevronRight :size="15" class="end" />
         </button>
       </nav>
@@ -1115,21 +1115,27 @@ function openSearchPalette() {
 .ws-head {
   flex: none;
 }
-/* 菜单项（参照千问 / WorkBuddy / Claude 桌面端）：13.5px 常规字重、34px 行高、16px 图标，选中才加粗 */
+/* 菜单项（企业版样式）：14.5px 中等字重、18px 图标，比下面工作区的会话标题（13px 常规）明显大一号、重一档，
+   一眼分得清「这是功能入口」还是「这是一条对话」；选中再加粗一档 */
 .nav button {
   display: flex;
   align-items: center;
-  gap: 10px;
-  /* 分组以后多了两行小标题，菜单项从 34 收到 32，下面的对话列表不至于被挤没 */
-  height: 32px;
+  gap: 11px;
+  height: 36px;
   padding: 0 12px;
-  border-radius: 8px;
-  font-size: calc(13.5px * var(--font-scale));
+  border-radius: 9px;
+  font-size: calc(14.5px * var(--font-scale));
+  font-weight: 550;
+  letter-spacing: 0.01em;
   /* 菜单文字默认就是主文字色（深色主题是白色），和千问 / WorkBuddy / Claude 一致；灰色只留给分组标题、时间这类次要信息 */
   color: var(--ink);
 }
 .nav button svg {
   flex: none;
+  color: color-mix(in srgb, var(--ink) 82%, transparent);
+}
+.nav button.on svg {
+  color: var(--indigo);
 }
 .more-nav .end {
   margin-left: auto;
@@ -1142,13 +1148,16 @@ function openSearchPalette() {
 .nav button.on {
   background: var(--indigo-wash);
   color: var(--indigo);
-  font-weight: 500;
+  font-weight: 650;
 }
-/* 窗口很矮时收起分组标题和标语，把地方让给菜单和对话 */
+/* 窗口很矮时收起分组标题和标语、菜单行高收回 32，把地方让给菜单和对话 */
 @media (max-height: 700px) {
   .nav-group,
   .brand-text small {
     display: none;
+  }
+  .nav button {
+    height: 32px;
   }
 }
 /* 分组小标题：工作 / AI 能力 */

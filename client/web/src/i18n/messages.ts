@@ -1196,6 +1196,7 @@ const zh = {
       create: '新建项目',
       pickAndCreate: '选择文件夹并新建',
     },
+    edition: { enterprise: '企业版', personal: '个人版', enterpriseHint: '企业版：连接公司服务器，由 IT 统一管理模型、权限和安全设置', personalHint: '个人版' },
     home: {
       quick: '快捷入口',
       hot: '热门推荐',
@@ -4716,6 +4717,7 @@ const vi: Messages = {
       create: 'Tạo dự án',
       pickAndCreate: 'Chọn thư mục và tạo',
     },
+    edition: { enterprise: 'Doanh nghiệp', personal: 'Cá nhân', enterpriseHint: 'Bản doanh nghiệp: kết nối máy chủ công ty, IT quản lý mô hình, quyền và cài đặt bảo mật', personalHint: 'Bản cá nhân' },
     home: {
       quick: 'Lối tắt',
       hot: 'Gợi ý nổi bật',
@@ -8241,6 +8243,7 @@ const en: Messages = {
       create: 'Create project',
       pickAndCreate: 'Pick folder and create',
     },
+    edition: { enterprise: 'Enterprise', personal: 'Personal', enterpriseHint: 'Enterprise edition: connected to your company server, with models, permissions and security managed by IT', personalHint: 'Personal edition' },
     home: {
       quick: 'Quick start',
       hot: 'Popular picks',
