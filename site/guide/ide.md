@@ -18,6 +18,8 @@ FlyknitBuddy 可以作为 AI 助手接进 **VS Code、Zed、JetBrains（IntelliJ
 where flyknit
 ```
 
+Mac 上是 `/Applications/FlyknitBuddy.app/Contents/MacOS/flyknit`（装过 [flyknit 命令](/guide/terminal) 后也可以填 `/usr/local/bin/flyknit`），不确定时在终端里运行 `which flyknit`。下面的设置里 `command` 填这个路径，Mac 路径不用改写 `\`。
+
 **3. 在用户设置里加上 FlyknitBuddy**
 
 按 `Ctrl+Shift+P` → 输入「Open User Settings (JSON)」，加一段（路径换成第 2 步看到的，`\` 要写成 `\\`）：

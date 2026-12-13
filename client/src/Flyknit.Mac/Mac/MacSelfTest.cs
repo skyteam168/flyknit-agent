@@ -67,6 +67,9 @@ internal static class MacSelfTest
             Check(main.HotKeyRegistered, "全局快捷键没注册上");
             Check(MacMenus.HasAction("copy:") && MacMenus.HasAction("paste:"), "菜单栏没有「编辑」菜单（⌘C / ⌘V 用不了）");
             Check(MacMenus.HasAction("terminate:"), "菜单栏没有「退出」");
+            // 命令行 flyknit 跟着程序一起装在 .app 里（CI 另外通过链接真跑了一次 flyknit --version）
+            Check(MacCliInstaller.Bundled, "程序里没带 flyknit 命令");
+            Log.Info($"自检：flyknit 命令 程序里={MacCliInstaller.Bundled}，已链到 {MacCliInstaller.LinkPath}={MacCliInstaller.Installed}");
             // 界面快捷键不能被菜单栏先吃掉（Photino 自带浏览器那套 ⌘[ ⌘] ⌘R ⌘F）；⌘C / ⌘V 还在菜单里
             foreach (var key in new[] { "Meta+[", "Meta+]", "Meta+F", "Meta+R", "Meta+Backspace", "Meta+N", "Meta+K", "Meta+B", "Meta+L" })
             {

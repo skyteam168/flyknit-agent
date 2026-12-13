@@ -17,6 +17,8 @@ for rid in osx-arm64 osx-x64; do
   case "$rid" in osx-arm64) platform=macos-arm64 ;; osx-x64) platform=macos-x64 ;; esac
   work="$(mktemp -d)"
   dotnet publish "$here" -c Release -r "$rid" --self-contained true -p:Version="$version" -o "$work/publish"
+  # 命令行 flyknit 一起装进 .app（菜单栏「安装 flyknit 命令」链到 /usr/local/bin）
+  dotnet publish "$client/src/Flyknit.Cli" -c Release -r "$rid" --self-contained true -p:Version="$version" -o "$work/publish"
   "$here/pack-app.sh" "$work/publish" "$work/app" "$version"
   zip="$out/FlyknitBuddy-$version-$platform.zip"
   rm -f "$zip"

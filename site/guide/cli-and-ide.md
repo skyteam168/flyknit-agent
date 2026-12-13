@@ -1,6 +1,6 @@
 # 命令行脚本与 CI
 
-IT 在安全中心打开「**命令行 / IDE 接入**」后，`flyknit.exe` 有三种用法，用的都是这台电脑上 FlyknitBuddy 的登录，权限、确认、额度、审计都一样：
+IT 在安全中心打开「**命令行 / IDE 接入**」后，`flyknit.exe`（Mac 上是 `flyknit`，安装方法见 [终端对话](/guide/terminal)）有三种用法，用的都是这台电脑上 FlyknitBuddy 的登录，权限、确认、额度、审计都一样：
 
 | 用法 | 适合 | 说明 |
 | --- | --- | --- |
