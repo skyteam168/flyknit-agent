@@ -21,6 +21,7 @@ import {
   Mail,
   MessageSquare,
   Paperclip,
+  PanelRightOpen,
   Presentation,
   ScrollText,
   Wrench,
@@ -35,6 +36,9 @@ import TodayCards from '../features/home/TodayCards.vue'
 import WeeklyCard from '../features/insights/WeeklyCard.vue'
 import FileSuggestions from '../features/home/FileSuggestions.vue'
 import Onboarding from '../features/home/Onboarding.vue'
+// 首页右侧「任务动态」和底部状态条（企业版样式，只用真实数据）
+import ActivityPanel from '../features/home/ActivityPanel.vue'
+import HomeStatusBar from '../features/home/HomeStatusBar.vue'
 import SceneIcon from '../features/home/SceneIcon.vue'
 import { home, prefs, quickScenes, reportUse, sceneText } from '../features/home/store'
 import type { HomeScene } from '../types'
@@ -45,6 +49,36 @@ import { enterIde } from '../features/code/store'
 import type { Mode } from '../types'
 
 const { t } = useI18n()
+
+// ---------- 右侧「任务动态」：首页够宽（中间还能留 780px）才出现；收起 / 展开记在本机 ----------
+const ActivityKey = 'flyknit.home.activity'
+const shell = ref<HTMLElement>()
+const shellWidth = ref(0)
+const activityOpen = ref(readActivityOpen())
+function readActivityOpen() {
+  try {
+    return localStorage.getItem(ActivityKey) !== '0'
+  } catch {
+    return true
+  }
+}
+function setActivityOpen(v: boolean) {
+  activityOpen.value = v
+  try {
+    localStorage.setItem(ActivityKey, v ? '1' : '0')
+  } catch {
+    // 存不了只在这次打开期间有效
+  }
+}
+const activityFits = computed(() => shellWidth.value >= 1080)
+let shellObserver: ResizeObserver | undefined
+onMounted(() => {
+  if (!shell.value) return
+  shellObserver = new ResizeObserver(([e]) => (shellWidth.value = e.contentRect.width))
+  shellObserver.observe(shell.value)
+})
+onBeforeUnmount(() => shellObserver?.disconnect())
+
 const composer = ref<InstanceType<typeof Composer>>()
 defineExpose({
   useSkill: (name: string) => composer.value?.useSkill(name),
@@ -183,6 +217,18 @@ async function pick(key: string) {
 </script>
 
 <template>
+  <div ref="shell" class="home-shell">
+  <div class="home-col">
+  <button
+    v-if="activityFits && !activityOpen && !currentExpert"
+    type="button"
+    class="activity-open icon-btn"
+    :title="t('ui.activity.expand')"
+    :aria-label="t('ui.activity.expand')"
+    @click="setActivityOpen(true)"
+  >
+    <PanelRightOpen :size="16" />
+  </button>
   <div class="home-page">
     <!-- 呼叫专家：专家的名片和示例问题 -->
     <section v-if="currentExpert" class="hero expert">
@@ -300,11 +346,38 @@ async function pick(key: string) {
     </section>
     <Onboarding v-if="home.onboarding && !currentExpert" @done="(s) => s && pickScene(s)" />
   </div>
+  <HomeStatusBar />
+  </div>
+  <ActivityPanel v-if="activityFits && activityOpen && !currentExpert" @close="setActivityOpen(false)" />
+  </div>
 </template>
 
 <style scoped>
+.home-shell {
+  flex: 1;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+.home-col {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.activity-open {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  z-index: 2;
+  background: var(--cloth);
+  border: 1px solid var(--line);
+}
 .home-page {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   display: flex;
   /* 欢迎区的浅蓝光晕（企业版样式）：画在滚动区域顶部，跟着内容一起滚走；颜色取品牌色，暗色主题自动变暗 */
