@@ -779,6 +779,75 @@ class McpClientVendorOut(BaseModel):
     updated_at: datetime
 
 
+class UserConnectorIn(BaseModel):
+    """员工自己添加的连接器（docs/user-connectors.md）：只收在线服务，密钥只能写成 ${KEY} 占位符。"""
+
+    name: str = Field(min_length=1, max_length=100)
+    description: str = Field(default="", max_length=300)
+    icon: str = Field(default="", max_length=2000)
+    category: str = Field(default="", max_length=50)
+    homepage: str = Field(default="", max_length=500)
+    transport: str = "http"
+    url: str = Field(min_length=1, max_length=1000)
+    headers: dict[str, str] = {}
+    auth: str = "none"
+    fields: list[McpField] = []
+    source: str = "manual"
+    registry_name: str = Field(default="", max_length=200)
+
+
+class UserConnectorOut(BaseModel):
+    id: str
+    name: str
+    description: str = ""
+    icon: str = ""
+    category: str = ""
+    homepage: str = ""
+    transport: str = "http"
+    url: str = ""
+    headers: dict[str, str] = {}
+    auth: str = "none"
+    fields: list[McpField] = []
+    source: str = "manual"
+    registry_name: str = ""
+    created_at: datetime
+    updated_at: datetime
+
+
+class UserConnectorListOut(BaseModel):
+    #: IT 给这台电脑打开了没有：没打开时 items 为空，界面不显示「添加连接器」
+    enabled: bool
+    max: int
+    items: list[UserConnectorOut] = []
+
+
+class UserConnectorAdminOut(UserConnectorOut):
+    device_id: int
+    machine_name: str = ""
+    user_name: str = ""
+    department: str = ""
+
+
+class UserConnectorAdoptIn(BaseModel):
+    #: 收进公司目录后的标识（工具名前缀）；不填用去掉 my- 和随机尾巴的名字
+    id: str = ""
+
+
+class RegistryItemOut(BaseModel):
+    name: str
+    title: str
+    description: str = ""
+    homepage: str = ""
+    icon: str = ""
+    version: str = ""
+    transport: str = "http"
+    needs_key: bool = False
+
+
+class RegistryDraftIn(BaseModel):
+    name: str = Field(min_length=3, max_length=200)
+
+
 class McpImportIn(BaseModel):
     #: 一段配置、一行命令，或者一个链接 / 注册表里的服务名
     text: str = Field(min_length=1, max_length=50000)
