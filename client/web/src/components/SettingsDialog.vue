@@ -169,13 +169,26 @@ async function clearAll() {
 
 // ---------- 字号 ----------
 const FontSteps = [0.85, 0.925, 1, 1.1, 1.25]
-const fontIndex = computed({
-  get: () => {
-    const i = FontSteps.indexOf(FontSteps.reduce((a, b) => (Math.abs(b - state.fontScale) < Math.abs(a - state.fontScale) ? b : a)))
-    return i < 0 ? 2 : i
-  },
-  set: (i: number) => void setFontScale(FontSteps[i]),
+const savedFontIndex = computed(() => {
+  const i = FontSteps.indexOf(FontSteps.reduce((a, b) => (Math.abs(b - state.fontScale) < Math.abs(a - state.fontScale) ? b : a)))
+  return i < 0 ? 2 : i
 })
+// 拖动时只动滑块，松手（或按方向键、点刻度）才真正换字号。
+// 以前每过一格就立刻换：整个界面连同这个滑块一起放大缩小，滑块在鼠标底下移位，
+// 加上要等宿主回话，滑块先被弹回旧位置——拖不动，或者一下跳一大截
+const fontDraft = ref<number | null>(null)
+const fontIndex = computed(() => fontDraft.value ?? savedFontIndex.value)
+function previewFont(e: Event) {
+  fontDraft.value = Number((e.target as HTMLInputElement).value)
+}
+async function commitFont(i: number) {
+  fontDraft.value = i
+  try {
+    if (i !== savedFontIndex.value) await setFontScale(FontSteps[i])
+  } finally {
+    fontDraft.value = null
+  }
+}
 
 // ---------- 开机自启 ----------
 const autoStart = ref(false)
@@ -396,7 +409,31 @@ const SOUND_CUES = ['done', 'attention', 'failed'] as const
               </span>
               <div class="font-row">
                 <span class="tick">{{ t('settings.fontSmall') }}</span>
-                <input v-model.number="fontIndex" type="range" min="0" max="4" step="1" :aria-label="t('settings.fontSize')" />
+                <div class="font-track">
+                  <input
+                    :value="fontIndex"
+                    type="range"
+                    min="0"
+                    :max="FontSteps.length - 1"
+                    step="1"
+                    :aria-label="t('settings.fontSize')"
+                    :aria-valuetext="`${Math.round(FontSteps[fontIndex] * 100)}%`"
+                    @input="previewFont"
+                    @change="commitFont(Number(($event.target as HTMLInputElement).value))"
+                  />
+                  <!-- 每一档一个刻度，点一下直接换到那一档；当前档高亮 -->
+                  <div class="font-stops">
+                    <button
+                      v-for="(scale, i) in FontSteps"
+                      :key="scale"
+                      type="button"
+                      :class="{ on: i === fontIndex }"
+                      @click="commitFont(i)"
+                    >
+                      {{ Math.round(scale * 100) }}%
+                    </button>
+                  </div>
+                </div>
                 <span class="tick">{{ t('settings.fontLarge') }}</span>
               </div>
             </div>
@@ -958,9 +995,47 @@ label.row {
   gap: 12px;
   align-items: center;
 }
-.font-row input[type='range'] {
+.font-row {
+  align-items: flex-start;
+}
+.font-row > .tick {
+  line-height: 20px;
+}
+.font-track {
   flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.font-track input[type='range'] {
+  width: 100%;
+  height: 20px;
+  margin: 0;
+  cursor: pointer;
   accent-color: var(--accent, var(--indigo));
+}
+/* 刻度和滑块的每一档对齐：两头各缩进半个滑块宽（约 8px） */
+.font-stops {
+  display: flex;
+  justify-content: space-between;
+  margin: 0 -10px;
+}
+.font-stops button {
+  width: 36px;
+  padding: 2px 0;
+  border-radius: 6px;
+  font-size: var(--t-xs);
+  color: var(--ink-faint);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.font-stops button:hover {
+  color: var(--ink);
+  background: var(--chip);
+}
+.font-stops button.on {
+  color: var(--indigo);
+  font-weight: 600;
 }
 .tick {
   color: var(--ink-faint);
