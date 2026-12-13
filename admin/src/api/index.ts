@@ -70,6 +70,7 @@ import type { ObservabilityConfig, ObservabilityIn, EvalRunDetail, EvalRunSummar
   SkillDraft,
   SkillSource,
   McpDraft,
+  UserConnectorAdmin,
   McpTestResult,
   McpVendor,
   McpVendorIn,
@@ -178,6 +179,10 @@ export const api = {
     patch<McpVendor>(`/mcp/vendors/${encodeURIComponent(id)}`, body),
   deleteMcpVendor: (id: string) => del(`/mcp/vendors/${encodeURIComponent(id)}`),
   parseMcpConfig: (text: string) => post<McpDraft[]>('/mcp/parse', { text }),
+  userConnectors: () => get<UserConnectorAdmin[]>('/mcp/user-connectors'),
+  deleteUserConnector: (id: string) => del(`/mcp/user-connectors/${encodeURIComponent(id)}`),
+  adoptUserConnector: (id: string, newId: string) =>
+    post<McpVendor>(`/mcp/user-connectors/${encodeURIComponent(id)}/adopt`, { id: newId }),
   testMcpVendor: (id: string, values: Record<string, string>) => post<McpTestResult>(`/mcp/vendors/${encodeURIComponent(id)}/test`, { values }),
 
   // 员工端版本（自动更新）

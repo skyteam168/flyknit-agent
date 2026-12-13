@@ -1354,3 +1354,26 @@ export interface HomeSceneMeta {
   tones: string[]
   templates: { id: string; category: string; title: string }[]
 }
+
+/** 员工自己添加的连接器（安全中心 user_connectors 打开的电脑才能加），后台只能看、删、收进公司目录 */
+export interface UserConnectorAdmin {
+  id: string
+  name: string
+  description: string
+  icon: string
+  category: string
+  homepage: string
+  transport: 'http' | 'sse'
+  url: string
+  headers: Record<string, string>
+  auth: 'none' | 'fields' | 'oauth'
+  fields: McpField[]
+  source: 'manual' | 'registry'
+  registry_name: string
+  created_at: string
+  updated_at: string
+  device_id: number
+  machine_name: string
+  user_name: string
+  department: string
+}

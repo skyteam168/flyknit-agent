@@ -625,7 +625,7 @@ MCP 地址、介绍页（从页面里找 mcpServers 配置、`claude mcp add`、
 ### 插件 MCP（PluginMcpResolver）
 
 插件 MCP 只是连接器的一个新来源，员工端仍然只认 `GET /api/v1/client/mcp/vendors`，**不读本机 `~/.claude/plugins`**
-（CLAUDE.md 第 6 条：员工不能自建 MCP）。链路：
+（CLAUDE.md 第 6 条：连接器只来自服务端；员工自己添加的也是存在服务端再下发，见 `docs/user-connectors.md`）。链路：
 
 ```
 插件 zip → plugin_package.parse → plugin_mcp_resolver.resolve（PluginMcpDefinition）

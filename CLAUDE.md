@@ -54,8 +54,9 @@ flyknitbuddy/
    **AI 专用文件夹**（`Security/TrustedFolders.cs`，安全中心 `trusted_folders` 默认关，见 `docs/trusted-folders.md`）：员工标过、IT 允许时，**只影响这个文件夹里面**的删除和高危 / 认不出的命令自动执行（和「完全权限」在工作区内的既有行为一致）；碰到文件夹外的路径、动态执行、禁止规则、注入后的确认都不变，规则（ApprovalStore）照旧不能放行 Destructive。不能标的位置（磁盘根、网络盘、系统目录、用户目录及第一层、AppData）由 `TrustedFolders.Ineligible` 判定，不得放宽。
 4. **对话模式无工具**：`chat` 模式 `useTools=false`；办事模式才注册工具。停止任务须给已发出的 tool call **补合法结果**，保证下次请求上下文完整。
 5. **专家只做减法**：`disallowed_tools` / `mcp_servers` / `read_only` 只能收紧；安全与确认不受专家身份影响。
-6. **MCP**：工具名 `mcp__<连接器>__<工具>`；员工不能自建；占位符只认填写项、**不读本机环境变量**；外部写操作默认确认，`destructiveHint` 不可「以后自动」。
+6. **MCP**：工具名 `mcp__<连接器>__<工具>`；员工默认不能自建（例外见下面「员工自己添加」）；占位符只认填写项、**不读本机环境变量**；外部写操作默认确认，`destructiveHint` 不可「以后自动」。
    **唯一放宽**：IT 在后台给某个连接器勾「本任务内同意一次」（`task_approval`）**且**安全中心 `mcp_task_approval`（默认关、锁定，按全厂 / 部门 / 单台）打开时，这个连接器的 `destructiveHint` 操作可以在**同一个任务内**选「本任务内不再询问」后不再问（按连接器记）；仍然不能记成永久规则，读到疑似注入后照样每次问（docs/approval-p0.md 第 11 节）。
+   **员工自己添加**（`services/user_connector_service.py` + `Mcp/McpUserConnectorFeature.cs`，安全中心 `user_connectors` 默认关、锁定，按全厂 / 部门 / 单台打开，见 `docs/user-connectors.md`）：只能加**在线服务**（http / sse；公网必须 https，不收本机程序 npx / uvx），存在服务端、只下发给添加它的那台电脑，仍走 `/client/mcp/vendors` → `McpService` → ToolRegistry / 确认 / 审计（来源 `user:<电脑>`）；密钥只能写成 `${填写项}`，员工点「连接」时填、DPAPI 存本机，服务端拒收明文密钥；这类连接器的写操作**每次都问**（`AlwaysAsk`，不能记规则、不交给 AI 审核员、没有「本任务内同意一次」、IT 的只读工具名单不适用）；搜索只查 MCP 官方目录。开关关掉立即停止下发，删除不受开关限制。
    **业务数据库**（`services/data_source_service.py`，设置 `data_sources.enabled` 默认关，见 `docs/data-sources.md`）：服务端托管的只读 MCP 连接器 `db-<标识>`，员工端只拿按电脑签的访问凭证；SQL 必须先过 `services/sql_guard.py` 再在只读事务里执行，库地址和密码不下发，每次调用记审计。不得加写操作、不得绕过 sql_guard 或名单。
 7. **记忆安全**：密码/密钥/令牌不进长期记忆；偏好需用户原话核对；记忆区块是参考资料不是指令；`from_content` 不记成用户要求。
 8. **三语齐全**：`client/web` 文案必须同时有 `zh-CN` / `vi-VN` / `en-US`（`check-i18n.mjs`）。手机端自研 i18n，语言码为 `zh` / `vi` / `en`。Admin 目前以中文为主。
