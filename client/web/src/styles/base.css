@@ -439,16 +439,16 @@ a.ref-link[data-state='draft'] {
   backdrop-filter: none;
 }
 
-/* 首页（企业版样式）：背景从窗口顶上铺下来，标题栏透明不画分隔线。
-   顶部一层很淡的蓝，右上角一团淡紫光，往下回到页面底色；右侧面板下面也是同一张底 */
+/* 首页（企业版样式）：背景从窗口顶上铺下来，标题栏透明不画分隔线；右侧面板下面也是同一张底。
+   浅色按设计稿：顶上冰蓝（#C9DDFE）往下经 #D9E9FE、#E0EDFD、#F4F6FE 化成白；
+   左上一团淡蓝（#B3D1FC）、右上插画后面一团亮冰蓝（#9CCDFD），中间带一点品牌蓝 */
 html.home-on .main {
-  /* 浅色：顶上冷灰蓝 → 往下化成白；左上一团淡薰衣草紫、右上一团冰蓝的弥散光晕（设计稿） */
   background:
-    radial-gradient(ellipse 34% 300px at 80% 120px, rgba(255, 255, 255, 0.7), transparent 70%),
-    radial-gradient(ellipse 42% 360px at 96% 0, rgba(150, 190, 255, 0.55), transparent 72%),
-    radial-gradient(ellipse 30% 240px at 52% 0, rgba(176, 206, 255, 0.35), transparent 75%),
-    radial-gradient(ellipse 40% 330px at 0 0, rgba(196, 184, 255, 0.5), transparent 72%),
-    linear-gradient(180deg, #d2e0fe 0, #dfe9ff 200px, #ecf2ff 360px, #f8faff 500px, var(--loom) 640px);
+    radial-gradient(ellipse 38% 300px at 86% 110px, rgba(156, 205, 253, 0.85), transparent 70%),
+    radial-gradient(ellipse 30% 220px at 70% 220px, color-mix(in srgb, var(--indigo) 10%, transparent), transparent 72%),
+    radial-gradient(ellipse 42% 300px at 4% 0, rgba(179, 209, 252, 0.85), transparent 72%),
+    radial-gradient(ellipse 50% 260px at 40% 0, rgba(201, 221, 254, 0.9), transparent 75%),
+    linear-gradient(180deg, #c9ddfe 0, #d9e9fe 140px, #e0edfd 250px, #f4f6fe 370px, var(--loom) 480px);
   background-repeat: no-repeat;
   background-color: var(--loom);
 }

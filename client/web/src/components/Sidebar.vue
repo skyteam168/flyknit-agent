@@ -1062,23 +1062,26 @@ function openSearchPalette() {
 .new-task.on {
   background: color-mix(in srgb, var(--ink) 7%, transparent);
 }
-/* 「新建任务」（企业版样式）：品牌蓝实心按钮，侧栏里最醒目的一个 */
+/* 「新建任务」：白底蓝字，在灰色侧栏上浮起来、一眼看出是按钮；
+   不用实心蓝，免得和首页的「办事」、发送按钮还有蓝色渐变抢眼（实心蓝留给最主要的操作） */
 .new-task:not(.search-row) {
   margin: 0 12px 8px;
   height: 36px;
   justify-content: center;
-  background: var(--action);
-  color: var(--action-ink);
-  box-shadow: 0 2px 6px -2px color-mix(in srgb, var(--action) 55%, transparent);
+  border: 1px solid color-mix(in srgb, var(--indigo) 18%, var(--line));
+  background: var(--cloth);
+  color: var(--indigo);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--indigo) 8%, transparent);
 }
 .new-task:not(.search-row):hover,
 .new-task:not(.search-row).on {
-  background: var(--action-hover);
+  border-color: color-mix(in srgb, var(--indigo) 35%, var(--line));
+  background: color-mix(in srgb, var(--indigo) 5%, var(--cloth));
 }
 .new-task:not(.search-row) kbd {
   position: absolute;
   right: 14px;
-  color: color-mix(in srgb, var(--action-ink) 70%, transparent);
+  color: color-mix(in srgb, var(--indigo) 60%, transparent);
 }
 .new-task:not(.search-row) {
   position: relative;

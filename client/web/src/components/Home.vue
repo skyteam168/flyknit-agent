@@ -250,20 +250,30 @@ async function pick(key: string) {
   >
     <PanelRightOpen :size="16" />
   </button>
-  <!-- 背景上半透明的丝绸波浪：从左下往右上，层叠处带模糊和白色高光（不随内容滚动） -->
-  <svg class="home-sky" viewBox="0 0 1200 420" preserveAspectRatio="none" aria-hidden="true">
+  <!-- 背景上的流体波浪：几条半透明的白色 / 淡蓝丝带从左下流向右上，带模糊和白色高光（不随内容滚动） -->
+  <svg class="home-sky" viewBox="0 0 1000 470" preserveAspectRatio="none" aria-hidden="true">
     <defs>
       <linearGradient id="home-silk" x1="0" y1="1" x2="1" y2="0">
         <stop offset="0" class="silk-a" />
-        <stop offset="0.55" class="silk-b" />
+        <stop offset="0.5" class="silk-b" />
+        <stop offset="1" class="silk-c" />
+      </linearGradient>
+      <linearGradient id="home-tint" x1="0" y1="1" x2="1" y2="0">
+        <stop offset="0" class="tint-a" />
+        <stop offset="0.6" class="tint-b" />
+        <stop offset="1" class="tint-c" />
+      </linearGradient>
+      <linearGradient id="home-gleam" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0" class="silk-a" />
+        <stop offset="0.45" class="gleam-b" />
         <stop offset="1" class="silk-c" />
       </linearGradient>
     </defs>
-    <path d="M -60 330 C 260 170, 640 150, 1260 30 L 1260 110 C 700 210, 330 240, -60 410 Z" class="silk" />
-    <path d="M -60 380 C 320 240, 720 230, 1260 120 L 1260 170 C 760 270, 380 290, -60 430 Z" class="silk deep" />
-    <path d="M -40 300 C 260 140, 620 120, 1240 40" class="line" />
-    <path d="M -40 360 C 320 210, 700 200, 1240 120" class="line soft" />
-    <path d="M -40 330 C 300 190, 660 170, 1240 80" class="line faint" />
+    <path d="M -40 360 C 220 300, 420 330, 620 250 S 900 110, 1040 60 L 1040 150 C 900 200, 760 300, 600 340 S 200 420, -40 450 Z" class="tint" />
+    <path d="M -40 330 C 240 260, 440 300, 640 220 S 900 90, 1040 40 L 1040 110 C 880 160, 760 260, 620 300 S 220 380, -40 400 Z" class="silk" />
+    <path d="M -40 400 C 260 340, 480 370, 680 300 S 920 190, 1040 160 L 1040 220 C 900 250, 740 340, 640 370 S 260 450, -40 470 Z" class="silk deep" />
+    <path d="M -40 318 C 240 250, 440 290, 640 210 S 900 82, 1040 34" class="gleam" />
+    <path d="M -40 384 C 260 322, 480 352, 680 284 S 920 176, 1040 146" class="gleam thin" />
   </svg>
   <div class="home-page">
     <!-- 呼叫专家：专家的名片和示例问题 -->
@@ -465,42 +475,56 @@ async function pick(key: string) {
   position: absolute;
   inset: 0 0 auto;
   width: 100%;
-  height: 420px;
+  height: 470px;
   pointer-events: none;
+}
+.home-sky .tint {
+  fill: url(#home-tint);
+  filter: blur(8px);
 }
 .home-sky .silk {
   fill: url(#home-silk);
-  filter: blur(10px);
+  filter: blur(5px);
 }
 .home-sky .silk.deep {
-  opacity: 0.7;
-  filter: blur(16px);
+  opacity: 0.8;
+  filter: blur(10px);
 }
 .home-sky .silk-a {
   stop-color: var(--cloth);
-  stop-opacity: 0.1;
+  stop-opacity: 0.15;
 }
 .home-sky .silk-b {
   stop-color: var(--cloth);
-  stop-opacity: 0.55;
+  stop-opacity: 0.95;
 }
 .home-sky .silk-c {
   stop-color: var(--cloth);
-  stop-opacity: 0.2;
+  stop-opacity: 0.25;
 }
-.home-sky .line {
+.home-sky .gleam-b {
+  stop-color: var(--cloth);
+  stop-opacity: 0.95;
+}
+.home-sky .tint-a {
+  stop-color: var(--indigo);
+  stop-opacity: 0;
+}
+.home-sky .tint-b {
+  stop-color: var(--indigo);
+  stop-opacity: 0.24;
+}
+.home-sky .tint-c {
+  stop-color: #9ccdfd;
+  stop-opacity: 0.35;
+}
+.home-sky .gleam {
   fill: none;
-  stroke: color-mix(in srgb, var(--cloth) 85%, transparent);
+  stroke: url(#home-gleam);
   stroke-width: 2;
 }
-.home-sky .line.soft {
-  stroke: color-mix(in srgb, var(--cloth) 50%, transparent);
-  stroke-width: 26;
-  filter: blur(6px);
-}
-.home-sky .line.faint {
-  stroke: color-mix(in srgb, var(--cloth) 60%, transparent);
-  stroke-width: 1;
+.home-sky .gleam.thin {
+  stroke-width: 1.2;
 }
 .home-page {
   position: relative;
