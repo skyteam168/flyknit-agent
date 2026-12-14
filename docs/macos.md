@@ -224,7 +224,9 @@ client/src/Flyknit.Mac/publish-mac.sh 0.3.0
 | `APPLE_ID` / `APPLE_APP_PASSWORD` / `APPLE_TEAM_ID` | 用 App 专用密码公证时填这三个 |
 | `APPLE_API_KEY_P8` / `APPLE_API_KEY_ID` / `APPLE_API_ISSUER` | 或者用 API 密钥公证：`.p8` 文件的全部内容、Key ID、Issuer ID |
 
-CI 把证书导入一个临时钥匙串，打完包删掉；证书、密码都不进日志。没配 Secrets（或从别人 fork 来的 PR 拿不到）照旧临时签名，不会失败。
+CI 把证书导入一个临时钥匙串，打完包删掉；证书、密码都不进日志。打包日志里看「签名身份：Developer ID Application: …」「packed …（正式签名：…）」「公证通过」三行确认生效。
+
+注意：签名时 Contents/MacOS 下每个文件都要签（.NET 的 .dll、配置、界面文件和主程序在一起，系统都当代码看，漏一个就报 `code object is not signed at all`）。可执行程序带运行时权限和苹果时间戳；其他文件不带时间戳（几百个文件逐个连苹果服务器太慢）。强化运行时下 CI 的启动检查和自检照样通过（首次验证：run #653）。没配 Secrets（或从别人 fork 来的 PR 拿不到）照旧临时签名，不会失败。
 
 **自动升级**（`Mac/Services/UpdateService.cs`，对外和 Windows 的一样，界面不用改）：
   - **发版**：在 Mac 上跑 `client/src/Flyknit.Mac/publish-mac.sh 版本号`，Apple 芯片、Intel 各出一个 `FlyknitBuddy-版本号-macos-arm64.zip` / `-macos-x64.zip`。在后台「员工端版本」上传时选系统（文件名带芯片的会自动选好），上传和发布照样分两步。后台核对 zip 里有 `FlyknitBuddy.app`、Info.plist 的版本号和填的一样。
