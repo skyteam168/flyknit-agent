@@ -151,9 +151,43 @@ jobs:
         run: |
           npm ci
           npm run build
-      - name: Publish and pack the Mac app (Apple silicon + Intel)
+      # 正式签名：仓库 Secrets 里放了公司的 Developer ID 证书就导入一个临时钥匙串、用它签名并交苹果公证；
+      # 没放（或从别人 fork 来的 PR 拿不到 Secrets）就照旧临时签名。需要的 Secrets 见 docs/macos.md「正式签名与公证」
+      - name: Import the Developer ID certificate (when configured)
+        env:
+          MAC_CERT_P12_BASE64: ${{ secrets.MAC_CERT_P12_BASE64 }}
+          MAC_CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
         run: |
           set -e
+          if [ -z "$MAC_CERT_P12_BASE64" ]; then echo "没有配置签名证书，用临时签名"; exit 0; fi
+          keychain="$RUNNER_TEMP/flyknit-signing.keychain-db"
+          kcpass="$(uuidgen)"
+          echo "$MAC_CERT_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$kcpass" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$kcpass" "$keychain"
+          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$MAC_CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$kcpass" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/cert.p12"
+          identity="$(security find-identity -v -p codesigning "$keychain" | grep -o '"Developer ID Application: [^"]*"' | head -1 | tr -d '"')"
+          if [ -z "$identity" ]; then echo "证书里没有「Developer ID Application」身份：导出 .p12 时要连私钥一起导出" >&2; exit 1; fi
+          echo "签名身份：$identity"
+          echo "MAC_SIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
+      - name: Publish and pack the Mac app (Apple silicon + Intel)
+        env:
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -e
+          if [ -n "$APPLE_API_KEY_P8" ]; then
+            echo "$APPLE_API_KEY_P8" > "$RUNNER_TEMP/notary.p8"
+            export APPLE_API_KEY_PATH="$RUNNER_TEMP/notary.p8"
+          fi
           # 每次打包版本号加一（0.1.<第几次运行>）：员工装的是哪一版，在「设置 → 关于」和日志里看得出来；
           # 上传到后台时版本号填这个就行（后台会核对 Info.plist 里的版本）
           version="0.1.${{ github.run_number }}"
@@ -163,6 +197,8 @@ jobs:
             # 命令行 flyknit 和程序装在一起（.app/Contents/MacOS/flyknit），员工在菜单栏点「安装 flyknit 命令」链到 /usr/local/bin
             dotnet publish client/src/Flyknit.Cli -c Release -r $rid --self-contained true -o publish/$rid -p:Version=$version
             client/src/Flyknit.Mac/pack-app.sh publish/$rid artifacts/app-$rid $version
+            # 正式签名了就交苹果公证（没配置公证账号时脚本自己跳过）
+            if [ -n "${MAC_SIGN_IDENTITY:-}" ]; then client/src/Flyknit.Mac/notarize-mac.sh artifacts/app-$rid/FlyknitBuddy.app; fi
             # 文件名和 publish-mac.sh 一样（FlyknitBuddy-版本-macos-arm64.zip）：后台上传时按文件名自动选好系统
             (cd artifacts/app-$rid && ditto -c -k --keepParent FlyknitBuddy.app "../FlyknitBuddy-$version-${rid/osx/macos}.zip")
           done
@@ -196,6 +232,11 @@ jobs:
           ls -la "$HOME/Library/Application Support/Flyknit/logs/" || true
           [ -n "$log" ] && tail -n 120 "$log"
           [ -n "$log" ] && grep -q "Mac 自检通过" "$log"
+      - name: Remove the signing keychain
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/flyknit-signing.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/notary.p8"
       - uses: actions/upload-artifact@v4
         continue-on-error: true
         with:

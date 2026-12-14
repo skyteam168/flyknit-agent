@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  正式签名（Developer ID）时打开「强化运行时」（公证必须），这里列出运行时要放开的几项（pack-app.sh 用）。
+  临时签名（ad-hoc）不用这个文件。只放开程序真的要用的：
+-->
+<plist version="1.0">
+<dict>
+  <!-- .NET 运行时要即时编译（JIT），强化运行时默认不许 -->
+  <key>com.apple.security.cs.allow-jit</key><true/>
+  <key>com.apple.security.cs.allow-unsigned-executable-memory</key><true/>
+  <!-- 麦克风：语音输入、语音对话、录音纪要、唤醒词。强化运行时下没有这一项，系统不给麦克风 -->
+  <key>com.apple.security.device.audio-input</key><true/>
+  <!-- 让 Keynote / Pages / Numbers 打开、转换文件（AppleScript），访达里显示文件 -->
+  <key>com.apple.security.automation.apple-events</key><true/>
+</dict>
+</plist>

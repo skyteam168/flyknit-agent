@@ -1,8 +1,10 @@
 #!/bin/bash
 # 把 dotnet publish 的输出装成 FlyknitBuddy.app（在 Mac 上跑：要用系统自带的 sips / iconutil / codesign）。
 # 用法：pack-app.sh <publish 目录> <输出目录> <版本号>
-# 现在是临时签名（ad-hoc）：Apple 芯片的 Mac 能运行，但从网上下载的会被 Gatekeeper 拦，
-# 正式发给员工要用公司的 Developer ID 签名 + 公证（docs/macos.md）。
+# 签名：
+# - 设了 MAC_SIGN_IDENTITY（钥匙串里的证书名，如 "Developer ID Application: 公司名 (TEAMID)"）就用公司证书正式签名，
+#   打开强化运行时（公证必须），权限按 FlyknitBuddy.entitlements；签好后再交给 notarize-mac.sh 公证。
+# - 没设就是临时签名（ad-hoc）：Apple 芯片的 Mac 能运行，但从网上下载的会被 Gatekeeper 拦（docs/macos.md）。
 set -euo pipefail
 src="$1"; out="$2"; version="${3:-0.1.0}"
 app="$out/FlyknitBuddy.app"
@@ -142,5 +144,24 @@ cat > "$app/Contents/Resources/en.lproj/ServicesMenu.strings" <<'STRINGS'
 "在这里用 FlyknitBuddy 办事" = "Work here with FlyknitBuddy";
 STRINGS
 
-codesign --force --deep --sign - "$app"
-echo "packed $app"
+if [ -n "${MAC_SIGN_IDENTITY:-}" ]; then
+  here="$(cd "$(dirname "$0")" && pwd)"
+  entitlements="$here/FlyknitBuddy.entitlements"
+  # 由里到外签：先签包里每个可执行文件和动态库（.NET 运行时、Photino、命令行 flyknit），最后签整个 .app。
+  # 不用 --deep 签（苹果不推荐，嵌套的东西签不对公证会退回）
+  while IFS= read -r -d '' f; do
+    if file -b "$f" | grep -q "Mach-O"; then
+      if [ -x "$f" ] && ! file -b "$f" | grep -q "dynamically linked shared library\|bundle"; then
+        codesign --force --timestamp --options runtime --entitlements "$entitlements" --sign "$MAC_SIGN_IDENTITY" "$f"
+      else
+        codesign --force --timestamp --options runtime --sign "$MAC_SIGN_IDENTITY" "$f"
+      fi
+    fi
+  done < <(find "$app/Contents/MacOS" -type f -print0)
+  codesign --force --timestamp --options runtime --entitlements "$entitlements" --sign "$MAC_SIGN_IDENTITY" "$app"
+  codesign --verify --deep --strict --verbose=2 "$app"
+  echo "packed $app（正式签名：$MAC_SIGN_IDENTITY）"
+else
+  codesign --force --deep --sign - "$app"
+  echo "packed $app（临时签名）"
+fi
