@@ -23,7 +23,9 @@ else
 fi
 
 # 临时签名的 .app 交上去必然被退回，先挡住
-if ! codesign -dv "$app" 2>&1 | grep -q "Authority=Developer ID Application"; then
+# 证书名在 -dvv（第二级详细输出）里才有；先存下来再查，免得 pipefail 下 grep 提前退出把 codesign 也算失败
+sig="$(codesign -dvv "$app" 2>&1 || true)"
+if ! printf '%s\n' "$sig" | grep -q "Authority=Developer ID Application"; then
   echo "这个 .app 不是 Developer ID 签名的，不能公证（打包时设 MAC_SIGN_IDENTITY）" >&2
   exit 1
 fi
