@@ -160,8 +160,8 @@ if [ -n "${MAC_SIGN_IDENTITY:-}" ]; then
   done < <(find "$app/Contents/MacOS" -type f -print0)
   codesign --force --timestamp --options runtime --entitlements "$entitlements" --sign "$MAC_SIGN_IDENTITY" "$app"
   codesign --verify --deep --strict --verbose=2 "$app"
-  echo "packed $app（正式签名：$MAC_SIGN_IDENTITY）"
+  echo "packed ${app}（正式签名：${MAC_SIGN_IDENTITY}）"
 else
   codesign --force --deep --sign - "$app"
-  echo "packed $app（临时签名）"
+  echo "packed ${app}（临时签名）"
 fi
