@@ -193,6 +193,19 @@ IT 批量装可以在终端里去掉下载标记，员工就不用自己点了�
    - App 专用密码：appleid.apple.com → 登录与安全 → App 专用密码，生成一个；Team ID 在 developer.apple.com → Membership 里看。
    - 或 API 密钥：appstoreconnect.apple.com → 用户和访问 → 集成 → App Store Connect API，新建一个（权限选 Developer），下载 `.p8`（只能下一次），记下 Key ID 和 Issuer ID。
 
+**没有 Mac，用 Windows 准备证书**（只能交给 GitHub 打包；`publish-mac.sh` 只能在 Mac 上跑）：在一个单独的文件夹（不要放在代码目录里）右键「Open Git Bash here」：
+```bash
+openssl genrsa -out flyknit.key 2048
+openssl req -new -key flyknit.key -out flyknit.csr -subj "/emailAddress=邮箱/CN=公司名/C=CN"
+# 网页上建 Developer ID Application（G2 Sub-CA）证书，上传 flyknit.csr，下载 developerID_application.cer；
+# 再从 apple.com/certificateauthority 下载「Developer ID - G2」（DeveloperIDG2CA.cer），放进同一个文件夹
+openssl x509 -inform DER -in developerID_application.cer -out cert.pem
+openssl x509 -inform DER -in DeveloperIDG2CA.cer -out ca.pem
+openssl pkcs12 -export -inkey flyknit.key -in cert.pem -certfile ca.pem -out flyknit.p12 \
+  -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1   # 新版 OpenSSL 默认的加密方式 Mac 钥匙串可能读不了
+```
+再在 PowerShell 里 `[Convert]::ToBase64String([IO.File]::ReadAllBytes("flyknit.p12")) | Set-Clipboard`，粘贴到 `MAC_CERT_P12_BASE64`。`flyknit.key` 是私钥，备份到安全的地方。只有开发者账号的「账户持有人」能建 Developer ID 证书。
+
 **在自己的 Mac 上打包**
 ```bash
 # 证书已在钥匙串里；公证账号存进钥匙串（只做一次，按提示输入 Apple ID、Team ID、App 专用密码）
