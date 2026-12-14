@@ -4,6 +4,7 @@ import { onBeforeUnmount, onMounted } from 'vue'
 import { ChevronLeft, ChevronRight, ExternalLink, X } from '@lucide/vue'
 import { stepGallery } from '../imageGallery'
 import { asOutputFile, launchFile, state } from '../store'
+import { isMacHost } from '../shortcuts'
 
 /**
  * 大图查看器：首页输入框里还没发出去的图片、窄窗口（没有右侧分屏）时点图片附件，在这里看原图。
@@ -11,6 +12,8 @@ import { asOutputFile, launchFile, state } from '../store'
  * 一组图片（对话里 AI 看过的图，imageGallery.ts）：左右箭头、← → 键翻页，顶上显示「第 i 项，共 n 项」。
  */
 const { t } = useI18n()
+// Mac 外壳：窗口左上角的红绿灯盖在页面上（全屏时收进系统顶栏），文件名往右让开
+const macLights = isMacHost()
 
 function close() {
   state.imageView = null
@@ -34,7 +37,7 @@ function openOutside() {
 
 <template>
   <div v-if="state.imageView" class="viewer" role="dialog" aria-modal="true" :aria-label="state.imageView.name" @mousedown.self="close">
-    <div class="bar">
+    <div class="bar" :class="{ 'mac-lights': macLights && !state.fullscreen }">
       <span class="name" :title="state.imageView.path || state.imageView.name">{{ state.imageView.name }}</span>
       <span v-if="state.imageView.items && state.imageView.items.length > 1" class="count">
         {{ t('ui.imageView.count', { i: (state.imageView.index ?? 0) + 1, n: state.imageView.items.length }) }}
@@ -80,6 +83,9 @@ function openOutside() {
   align-items: center;
   gap: 8px;
   color: #fff;
+}
+.bar.mac-lights {
+  left: 92px;
 }
 .name {
   flex: 1;
