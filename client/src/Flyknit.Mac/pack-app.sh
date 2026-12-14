@@ -147,15 +147,21 @@ STRINGS
 if [ -n "${MAC_SIGN_IDENTITY:-}" ]; then
   here="$(cd "$(dirname "$0")" && pwd)"
   entitlements="$here/FlyknitBuddy.entitlements"
-  # 由里到外签：先签包里每个可执行文件和动态库（.NET 运行时、Photino、命令行 flyknit），最后签整个 .app。
+  # 由里到外签：先签 Contents/MacOS 下除主程序以外的每个文件，最后签整个 .app（同时签主程序）。
+  # .NET 程序的 .dll、.json、界面文件都和主程序放在一起，系统把这个目录里的东西都当代码看，
+  # 没签的会报「code object is not signed at all」；不是 Mach-O 的文件签名写在扩展属性里（ditto 打 zip 会保留）。
   # 不用 --deep 签（苹果不推荐，嵌套的东西签不对公证会退回）
+  main="$app/Contents/MacOS/FlyknitBuddy"
   while IFS= read -r -d '' f; do
-    if file -b "$f" | grep -q "Mach-O"; then
-      if [ -x "$f" ] && ! file -b "$f" | grep -q "dynamically linked shared library\|bundle"; then
-        codesign --force --timestamp --options runtime --entitlements "$entitlements" --sign "$MAC_SIGN_IDENTITY" "$f"
-      else
-        codesign --force --timestamp --options runtime --sign "$MAC_SIGN_IDENTITY" "$f"
-      fi
+    [ "$f" = "$main" ] && continue
+    if file -b "$f" | grep -q "Mach-O" && file -b "$f" | grep -q "executable"; then
+      # 另一个可执行程序（命令行 flyknit、createdump）：也是 .NET，要同样的运行时权限
+      codesign --force --timestamp --options runtime --entitlements "$entitlements" --sign "$MAC_SIGN_IDENTITY" "$f"
+    elif file -b "$f" | grep -q "Mach-O"; then
+      codesign --force --timestamp --options runtime --sign "$MAC_SIGN_IDENTITY" "$f"
+    else
+      # .dll、界面文件这些不是可执行代码：不要苹果的时间戳（几百个文件逐个连苹果服务器太慢），公证只要求可执行代码带
+      codesign --force --sign "$MAC_SIGN_IDENTITY" "$f"
     fi
   done < <(find "$app/Contents/MacOS" -type f -print0)
   codesign --force --timestamp --options runtime --entitlements "$entitlements" --sign "$MAC_SIGN_IDENTITY" "$app"
