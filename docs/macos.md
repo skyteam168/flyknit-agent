@@ -167,7 +167,7 @@ Mac 端在 `claude/macos-client` 分支上单独开发。Windows 端（`main`）
 **第一版里 Mac 上没有 / 用不了的**（界面上按已有逻辑显示为不可用，或者点了没效果）
 - 系统通知只有横幅，没有「允许 / 拒绝」按钮，点通知也不会回到任务；确认要回窗口里点。
 
-**打包**：CI 的 `client-macos` 任务构建聊天界面，版本号是 `0.1.<第几次运行>`（每次打包加一，看得出员工装的是哪一版），zip 名和 `publish-mac.sh` 一样（`FlyknitBuddy-版本-macos-arm64.zip`，后台上传时自动选好系统），发布 Apple 芯片和 Intel 两份，用 `pack-app.sh` 装成 `FlyknitBuddy.app`（临时签名），启动 20 秒确认没崩、日志没有错误，然后上传 zip。目前没有 Apple 开发者账号，先用临时签名（ad-hoc）发。
+**打包**：CI 的 `client-macos` 任务构建聊天界面，版本号是 `0.1.<第几次运行>`（每次打包加一，看得出员工装的是哪一版），zip 名和 `publish-mac.sh` 一样（`FlyknitBuddy-版本-macos-arm64.zip`，后台上传时自动选好系统），发布 Apple 芯片和 Intel 两份，用 `pack-app.sh` 装成 `FlyknitBuddy.app`，启动 20 秒确认没崩、日志没有错误，然后上传 zip。仓库 Secrets 里配了公司的 Developer ID 证书就正式签名并公证，没配就临时签名（ad-hoc），见下面「正式签名与公证」。
 
 **临时签名版怎么装**（从网上、聊天软件、邮件下载的都会被 Gatekeeper 拦，提示「无法验证开发者」）：
 1. 解压 zip，把 `FlyknitBuddy.app` 拖进「应用程序」。
@@ -177,7 +177,56 @@ Mac 端在 `claude/macos-client` 分支上单独开发。Windows 端（`main`）
 
 IT 批量装可以在终端里去掉下载标记，员工就不用自己点了：`xattr -dr com.apple.quarantine /Applications/FlyknitBuddy.app`。
 
-临时签名的限制：每次升级都要员工（或 IT）重新放行；系统通知不能带按钮；以后接 MDM 统一下发、自动升级，都需要 Developer ID 签名并公证。有了开发者账号以后，`pack-app.sh` 换成正式证书签名，再加一步公证（`notarytool`）就行，其他不用改。
+临时签名的限制：每次升级都要员工（或 IT）重新放行；系统通知不能带按钮；以后接 MDM 统一下发、自动升级，都需要 Developer ID 签名并公证。
+
+**正式签名与公证**（有苹果开发者账号时；`pack-app.sh` + `notarize-mac.sh` + `FlyknitBuddy.entitlements`）
+
+签了名、公证过的包，员工下载后双击就能打开，不再提示「无法验证开发者」；升级后辅助功能、屏幕录制这些授权也不用重新打开。
+
+- 签名：设了 `MAC_SIGN_IDENTITY`（钥匙串里的证书名）时，`pack-app.sh` 由里到外给包里每个可执行文件、动态库签名，最后签整个 .app，打开强化运行时（公证必须）。强化运行时要放开的几项在 `FlyknitBuddy.entitlements`：.NET 的即时编译、麦克风、让 Keynote / Pages / Numbers 转换文件；不多放。没设就照旧临时签名。
+- 公证：`notarize-mac.sh` 把 .app 交给苹果（`notarytool submit --wait`），通过后用 `stapler` 把结果钉在 .app 上（员工离线也能打开），再用 `spctl` 核对一遍；没通过就打出苹果给的原因并失败。公证账号三选一：钥匙串里存的账号（`MAC_NOTARY_PROFILE`）、App Store Connect API 密钥（`APPLE_API_KEY_PATH` + `APPLE_API_KEY_ID` + `APPLE_API_ISSUER`）、Apple ID + App 专用密码（`APPLE_ID` + `APPLE_APP_PASSWORD` + `APPLE_TEAM_ID`）；都没设就只签名不公证。
+
+**第一步：准备证书**（一次就行，在一台 Mac 上做）
+1. 登录 developer.apple.com → Certificates → 「+」→ 选 **Developer ID Application**（不是 Apple Development / Mac App Distribution），按提示用「钥匙串访问 → 证书助理 → 从证书颁发机构请求证书」生成请求文件上传，下载证书双击装进钥匙串。
+2. 在「钥匙串访问 → 我的证书」里找到「Developer ID Application: 公司名 (TEAMID)」，右键「导出」成 `.p12`（要连私钥一起导出，设一个导出密码）。
+3. 公证账号（任选一种）：
+   - App 专用密码：appleid.apple.com → 登录与安全 → App 专用密码，生成一个；Team ID 在 developer.apple.com → Membership 里看。
+   - 或 API 密钥：appstoreconnect.apple.com → 用户和访问 → 集成 → App Store Connect API，新建一个（权限选 Developer），下载 `.p8`（只能下一次），记下 Key ID 和 Issuer ID。
+
+**没有 Mac，用 Windows 准备证书**（只能交给 GitHub 打包；`publish-mac.sh` 只能在 Mac 上跑）：在一个单独的文件夹（不要放在代码目录里）右键「Open Git Bash here」：
+```bash
+openssl genrsa -out flyknit.key 2048
+openssl req -new -key flyknit.key -out flyknit.csr -subj "/emailAddress=邮箱/CN=公司名/C=CN"
+# 网页上建 Developer ID Application（G2 Sub-CA）证书，上传 flyknit.csr，下载 developerID_application.cer；
+# 再从 apple.com/certificateauthority 下载「Developer ID - G2」（DeveloperIDG2CA.cer），放进同一个文件夹
+openssl x509 -inform DER -in developerID_application.cer -out cert.pem
+openssl x509 -inform DER -in DeveloperIDG2CA.cer -out ca.pem
+openssl pkcs12 -export -inkey flyknit.key -in cert.pem -certfile ca.pem -out flyknit.p12 \
+  -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1   # 新版 OpenSSL 默认的加密方式 Mac 钥匙串可能读不了
+```
+再在 PowerShell 里 `[Convert]::ToBase64String([IO.File]::ReadAllBytes("flyknit.p12")) | Set-Clipboard`，粘贴到 `MAC_CERT_P12_BASE64`。`flyknit.key` 是私钥，备份到安全的地方。只有开发者账号的「账户持有人」能建 Developer ID 证书。
+
+**在自己的 Mac 上打包**
+```bash
+# 证书已在钥匙串里；公证账号存进钥匙串（只做一次，按提示输入 Apple ID、Team ID、App 专用密码）
+xcrun notarytool store-credentials flyknit
+export MAC_SIGN_IDENTITY="Developer ID Application: 公司名 (TEAMID)"
+export MAC_NOTARY_PROFILE=flyknit
+client/src/Flyknit.Mac/publish-mac.sh 0.3.0
+```
+
+**让 GitHub 自动打包也正式签名**：仓库 Settings → Secrets and variables → Actions → New repository secret，加：
+
+| Secret | 内容 |
+| --- | --- |
+| `MAC_CERT_P12_BASE64` | `.p12` 文件转成的一行文字：Mac 终端 `base64 -i 证书.p12 \| pbcopy` 后粘贴 |
+| `MAC_CERT_PASSWORD` | 导出 `.p12` 时设的密码 |
+| `APPLE_ID` / `APPLE_APP_PASSWORD` / `APPLE_TEAM_ID` | 用 App 专用密码公证时填这三个 |
+| `APPLE_API_KEY_P8` / `APPLE_API_KEY_ID` / `APPLE_API_ISSUER` | 或者用 API 密钥公证：`.p8` 文件的全部内容、Key ID、Issuer ID |
+
+CI 把证书导入一个临时钥匙串，打完包删掉；证书、密码都不进日志。打包日志里看「签名身份：Developer ID Application: …」「packed …（正式签名：…）」「公证通过」三行确认生效。
+
+注意：签名时 Contents/MacOS 下每个文件都要签（.NET 的 .dll、配置、界面文件和主程序在一起，系统都当代码看，漏一个就报 `code object is not signed at all`）。可执行程序带运行时权限和苹果时间戳；其他文件不带时间戳（几百个文件逐个连苹果服务器太慢）。强化运行时下 CI 的启动检查和自检照样通过（首次验证：run #653）。没配 Secrets（或从别人 fork 来的 PR 拿不到）照旧临时签名，不会失败。
 
 **自动升级**（`Mac/Services/UpdateService.cs`，对外和 Windows 的一样，界面不用改）：
   - **发版**：在 Mac 上跑 `client/src/Flyknit.Mac/publish-mac.sh 版本号`，Apple 芯片、Intel 各出一个 `FlyknitBuddy-版本号-macos-arm64.zip` / `-macos-x64.zip`。在后台「员工端版本」上传时选系统（文件名带芯片的会自动选好），上传和发布照样分两步。后台核对 zip 里有 `FlyknitBuddy.app`、Info.plist 的版本号和填的一样。
@@ -210,7 +259,7 @@ IT 批量装可以在终端里去掉下载标记，员工就不用自己点了�
 - 密码保管箱代填在 Mac 上只在真 Mac 上点过才算数。
 
 **分发**
-- Apple 开发者账号（目前没有，先用临时签名）、Developer ID 签名、公证。
+- 正式签名、公证已经接好（见上面「正式签名与公证」），等仓库 Secrets 配好证书后在真机上确认一次。
 - pkg 安装包、MDM 下发（自动升级已经有了，见上面）。
 
 **已知限制**

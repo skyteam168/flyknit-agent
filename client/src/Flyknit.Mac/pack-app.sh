@@ -1,8 +1,10 @@
 #!/bin/bash
 # 把 dotnet publish 的输出装成 FlyknitBuddy.app（在 Mac 上跑：要用系统自带的 sips / iconutil / codesign）。
 # 用法：pack-app.sh <publish 目录> <输出目录> <版本号>
-# 现在是临时签名（ad-hoc）：Apple 芯片的 Mac 能运行，但从网上下载的会被 Gatekeeper 拦，
-# 正式发给员工要用公司的 Developer ID 签名 + 公证（docs/macos.md）。
+# 签名：
+# - 设了 MAC_SIGN_IDENTITY（钥匙串里的证书名，如 "Developer ID Application: 公司名 (TEAMID)"）就用公司证书正式签名，
+#   打开强化运行时（公证必须），权限按 FlyknitBuddy.entitlements；签好后再交给 notarize-mac.sh 公证。
+# - 没设就是临时签名（ad-hoc）：Apple 芯片的 Mac 能运行，但从网上下载的会被 Gatekeeper 拦（docs/macos.md）。
 set -euo pipefail
 src="$1"; out="$2"; version="${3:-0.1.0}"
 app="$out/FlyknitBuddy.app"
@@ -142,5 +144,30 @@ cat > "$app/Contents/Resources/en.lproj/ServicesMenu.strings" <<'STRINGS'
 "在这里用 FlyknitBuddy 办事" = "Work here with FlyknitBuddy";
 STRINGS
 
-codesign --force --deep --sign - "$app"
-echo "packed $app"
+if [ -n "${MAC_SIGN_IDENTITY:-}" ]; then
+  here="$(cd "$(dirname "$0")" && pwd)"
+  entitlements="$here/FlyknitBuddy.entitlements"
+  # 由里到外签：先签 Contents/MacOS 下除主程序以外的每个文件，最后签整个 .app（同时签主程序）。
+  # .NET 程序的 .dll、.json、界面文件都和主程序放在一起，系统把这个目录里的东西都当代码看，
+  # 没签的会报「code object is not signed at all」；不是 Mach-O 的文件签名写在扩展属性里（ditto 打 zip 会保留）。
+  # 不用 --deep 签（苹果不推荐，嵌套的东西签不对公证会退回）
+  main="$app/Contents/MacOS/FlyknitBuddy"
+  while IFS= read -r -d '' f; do
+    [ "$f" = "$main" ] && continue
+    if file -b "$f" | grep -q "Mach-O" && file -b "$f" | grep -q "executable"; then
+      # 另一个可执行程序（命令行 flyknit、createdump）：也是 .NET，要同样的运行时权限
+      codesign --force --timestamp --options runtime --entitlements "$entitlements" --sign "$MAC_SIGN_IDENTITY" "$f"
+    elif file -b "$f" | grep -q "Mach-O"; then
+      codesign --force --timestamp --options runtime --sign "$MAC_SIGN_IDENTITY" "$f"
+    else
+      # .dll、界面文件这些不是可执行代码：不要苹果的时间戳（几百个文件逐个连苹果服务器太慢），公证只要求可执行代码带
+      codesign --force --sign "$MAC_SIGN_IDENTITY" "$f"
+    fi
+  done < <(find "$app/Contents/MacOS" -type f -print0)
+  codesign --force --timestamp --options runtime --entitlements "$entitlements" --sign "$MAC_SIGN_IDENTITY" "$app"
+  codesign --verify --deep --strict --verbose=2 "$app"
+  echo "packed ${app}（正式签名：${MAC_SIGN_IDENTITY}）"
+else
+  codesign --force --deep --sign - "$app"
+  echo "packed ${app}（临时签名）"
+fi
