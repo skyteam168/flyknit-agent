@@ -34,6 +34,9 @@ internal static unsafe class MacTitleBar
 
     private static IntPtr _window;
 
+    /// <summary>正在退全屏（WillExit 到 DidExit / DidFailToExit 之间）：这段时间红绿灯藏着，不摆也不显示。</summary>
+    private static bool _exiting;
+
     /// <summary>进出系统全屏（true = 进）。全屏时红绿灯藏进系统顶栏，页面把给它们留的那一行收起来。</summary>
     public static Action<bool>? FullScreenChanged { get; set; }
     private static IntPtr _targetClass;
@@ -72,6 +75,10 @@ internal static unsafe class MacTitleBar
             // 所以进全屏等动画结束再收起那一行，退全屏一开始就把位置留出来——两头都不会和产品名叠在一起
             ObjC.Send(center, ObjC.Sel("addObserver:selector:name:object:"), _target, ObjC.Sel("flyknitEnterFull:"), ObjC.Str("NSWindowDidEnterFullScreenNotification"), window);
             ObjC.Send(center, ObjC.Sel("addObserver:selector:name:object:"), _target, ObjC.Sel("flyknitExitFull:"), ObjC.Str("NSWindowWillExitFullScreenNotification"), window);
+            // 退全屏的动画里，AppKit 把红绿灯放回窗口时页面还是全屏时的排版（给红绿灯留的那一行收着，消息和重新排版要晚一拍），
+            // 两者就叠在产品名上。Electron 的做法一样：退全屏一开始把整个按钮容器藏起来，退完再显示（这里再淡入一下）
+            ObjC.Send(center, ObjC.Sel("addObserver:selector:name:object:"), _target, ObjC.Sel("flyknitShowButtons:"), ObjC.Str("NSWindowDidExitFullScreenNotification"), window);
+            ObjC.Send(center, ObjC.Sel("addObserver:selector:name:object:"), _target, ObjC.Sel("flyknitShowButtons:"), ObjC.Str("NSWindowDidFailToExitFullScreenNotification"), window);
             PlaceButtons();
             return true;
         }
@@ -137,9 +144,9 @@ internal static unsafe class MacTitleBar
             return;
         }
         var mask = (nuint)ObjC.SendReturnNInt(_window, ObjC.Sel("styleMask"));
-        if ((mask & FullScreen) != 0)
+        if ((mask & FullScreen) != 0 || _exiting)
         {
-            // 全屏时红绿灯在系统顶栏里，不动
+            // 全屏时红绿灯在系统顶栏里，不动；退全屏的动画里藏着（动画中途的改大小通知会走到这里，不能把它们提前放出来）
             return;
         }
         var close = ObjC.SendNInt(_window, ObjC.Sel("standardWindowButton:"), 0);
@@ -191,6 +198,7 @@ internal static unsafe class MacTitleBar
         ObjC.class_addMethod(cls, ObjC.Sel("flyknitRelayoutLater:"), (IntPtr)(delegate* unmanaged<IntPtr, IntPtr, IntPtr, void>)&OnRelayoutLater, "v@:@");
         ObjC.class_addMethod(cls, ObjC.Sel("flyknitEnterFull:"), (IntPtr)(delegate* unmanaged<IntPtr, IntPtr, IntPtr, void>)&OnEnterFull, "v@:@");
         ObjC.class_addMethod(cls, ObjC.Sel("flyknitExitFull:"), (IntPtr)(delegate* unmanaged<IntPtr, IntPtr, IntPtr, void>)&OnExitFull, "v@:@");
+        ObjC.class_addMethod(cls, ObjC.Sel("flyknitShowButtons:"), (IntPtr)(delegate* unmanaged<IntPtr, IntPtr, IntPtr, void>)&OnShowButtons, "v@:@");
         ObjC.objc_registerClassPair(cls);
         _targetClass = cls;
         return cls;
@@ -203,7 +211,8 @@ internal static unsafe class MacTitleBar
         {
             PlaceButtons();
             // 通知先到、AppKit 自己的重新排布在这之后才做（切焦点时尤其如此）：下一轮再摆一次，摆在它后面
-            ObjC.Send(ObjC.Class("NSObject"), ObjC.Sel("cancelPreviousPerformRequestsWithTarget:"), _target);
+            // 只取消上一次的「再摆一次」，不能把退全屏那个 2 秒的兜底也取消了
+            ObjC.Send(ObjC.Class("NSObject"), ObjC.Sel("cancelPreviousPerformRequestsWithTarget:selector:object:"), _target, ObjC.Sel("flyknitRelayoutLater:"), IntPtr.Zero);
             ObjC.SendSelObjDouble(_target, ObjC.Sel("performSelector:withObject:afterDelay:"), ObjC.Sel("flyknitRelayoutLater:"), IntPtr.Zero, 0.0);
         }
         catch (Exception ex)
@@ -229,7 +238,76 @@ internal static unsafe class MacTitleBar
     private static void OnEnterFull(IntPtr self, IntPtr sel, IntPtr notification) => Notify(true);
 
     [UnmanagedCallersOnly]
-    private static void OnExitFull(IntPtr self, IntPtr sel, IntPtr notification) => Notify(false);
+    private static void OnExitFull(IntPtr self, IntPtr sel, IntPtr notification)
+    {
+        try
+        {
+            _exiting = true;
+            SetButtonsVisible(false, 0);
+            // 万一系统没发「退完了」（极少见），2 秒后照样放出来，不能让红绿灯一直不见
+            ObjC.SendSelObjDouble(_target, ObjC.Sel("performSelector:withObject:afterDelay:"), ObjC.Sel("flyknitShowButtons:"), IntPtr.Zero, 2.0);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("退全屏时藏红绿灯出错", ex);
+        }
+        Notify(false);
+    }
+
+    [UnmanagedCallersOnly]
+    private static void OnShowButtons(IntPtr self, IntPtr sel, IntPtr notification)
+    {
+        try
+        {
+            if (!_exiting)
+            {
+                return;
+            }
+            _exiting = false;
+            PlaceButtons();
+            SetButtonsVisible(true, 0.18);
+            // 有的系统版本退完全屏后还会再排一次标题栏：下一轮再摆一次
+            ObjC.SendSelObjDouble(_target, ObjC.Sel("performSelector:withObject:afterDelay:"), ObjC.Sel("flyknitRelayoutLater:"), IntPtr.Zero, 0.0);
+        }
+        catch (Exception ex)
+        {
+            _exiting = false;
+            Log.Warn("恢复红绿灯出错", ex);
+        }
+    }
+
+    /// <summary>
+    /// 藏 / 显示红绿灯：按钮透明度 + 外面的容器一起（只改透明度的话，AppKit 退全屏时会把容器整个换回来，按钮的透明度可能被它重设）。
+    /// seconds &gt; 0 时淡入。
+    /// </summary>
+    private static void SetButtonsVisible(bool visible, double seconds)
+    {
+        if (_window == IntPtr.Zero)
+        {
+            return;
+        }
+        var context = ObjC.Class("NSAnimationContext");
+        ObjC.Send(context, ObjC.Sel("beginGrouping"));
+        ObjC.SendDouble(ObjC.Send(context, ObjC.Sel("currentContext")), ObjC.Sel("setDuration:"), seconds);
+        for (nint i = 0; i < 3; i++)
+        {
+            var button = ObjC.SendNInt(_window, ObjC.Sel("standardWindowButton:"), i);
+            if (button == IntPtr.Zero)
+            {
+                continue;
+            }
+            if (i == 0 && !visible)
+            {
+                var container = ObjC.Send(ObjC.Send(button, ObjC.Sel("superview")), ObjC.Sel("superview"));
+                if (container != IntPtr.Zero)
+                {
+                    ObjC.SendBool(container, ObjC.Sel("setHidden:"), true);
+                }
+            }
+            ObjC.SendDouble(visible && seconds > 0 ? ObjC.Send(button, ObjC.Sel("animator")) : button, ObjC.Sel("setAlphaValue:"), visible ? 1 : 0);
+        }
+        ObjC.Send(context, ObjC.Sel("endGrouping"));
+    }
 
     private static void Notify(bool fullScreen)
     {
