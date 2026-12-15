@@ -146,8 +146,8 @@ const time = (iso: string) => {
       <p v-if="run.notes" class="notice">{{ t('ui.teamRun.panel.notesRecorded', { n: run.notes }) }}</p>
     </div>
     <div class="tabs" role="tablist">
-      <button type="button" role="tab" :aria-pressed="tab === 'members'" @click="tab = 'members'">{{ t('ui.teamRun.panel.members') }}</button>
-      <button type="button" role="tab" :aria-pressed="tab === 'board'" @click="tab = 'board'">
+      <button type="button" role="tab" :aria-selected="tab === 'members'" @click="tab = 'members'">{{ t('ui.teamRun.panel.members') }}</button>
+      <button type="button" role="tab" :aria-selected="tab === 'board'" @click="tab = 'board'">
         {{ t('ui.teamRun.panel.board') }} <span class="num">{{ run.board.length }}</span>
       </button>
     </div>
@@ -364,7 +364,7 @@ const time = (iso: string) => {
   font-size: var(--t-xs);
   cursor: pointer;
 }
-.tabs button[aria-pressed='true'] {
+.tabs button[aria-selected='true'] {
   background: var(--seg);
   color: var(--seg-ink);
   box-shadow: var(--seg-shadow);
