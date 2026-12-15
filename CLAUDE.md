@@ -159,6 +159,7 @@ flyknitbuddy/
 | 新编排能力（团队这类，改每轮办事） | 功能模块，按 `docs/extension-architecture.md`：Core 写 `IRunExtension` + 单测，界面接口用 `IBridgeModule`，web 放 `features/<功能>/` 用 `registerFeature`，服务端规则放 `services/<功能>_service.py`；**不要**在 `RunAsync`、`WebBridge` 的 switch、`store.ts` 里加功能分支 |
 | 派专家时另加限制 | `DispatchConstraints`（只会更严），不给派遣器加参数 |
 | 新整页（左侧导航打开的） | 功能模块里 `registerPage`（`client/web/src/pages.ts`），**不要**在 App.vue 里加 `v-else-if`；冒烟测试会自动把它三语各打开一遍 |
+| 新侧面板标签 | 功能模块里 `registerPanelTab`（`client/web/src/panels.ts`，例子 `features/watch`），**不要**在 RightPanel / RightPaneBody 里加分支 |
 | 新预览类型 | `Flyknit.Core/Preview` Provider |
 | 新桥接 API/事件 | `bridge.ts` + `types`；宿主侧属于某个功能的放它的 `IBridgeModule`，底座通用的才进 `WebBridge.cs` |
 | 新管理配置项 | server settings/security_settings + admin 视图 + client 拉取与生效点 |

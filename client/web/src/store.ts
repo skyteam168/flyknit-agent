@@ -1110,34 +1110,53 @@ export async function setTheme(theme: Theme) {
  */
 export const conversationViewHooks: ((id: string) => void)[] = []
 
+/**
+ * 把一个对话的消息、计划、改动、终端取到界面上（不切换当前对话）。
+ * 打开对话时用；并排看（features/watch）看别的任务时也用。
+ */
+const loading = new Map<string, Promise<void>>()
+export function ensureLoaded(id: string): Promise<void> {
+  // 同一个对话同时被打开和并排看时只取一次
+  let p = loading.get(id)
+  if (!p) {
+    p = loadOnce(id).finally(() => loading.delete(id))
+    loading.set(id, p)
+  }
+  return p
+}
+
+async function loadOnce(id: string) {
+  const s = convState(id)
+  if (s.loaded) return
+  s.loadError = ''
+  try {
+    const messages = await bridge.loadMessages(id)
+    s.messages = messages
+    // 手机办事等远程任务可能已在跑：保留进行中/待确认的工具状态，避免被历史重建冲掉确认条
+    const live = s.tools
+    const rebuilt = rebuildTools(messages)
+    for (const [callId, t] of Object.entries(live)) {
+      if (t.state === 'waiting' || t.state === 'running') rebuilt[callId] = t
+    }
+    s.tools = rebuilt
+    s.loaded = true
+    // 任务计划跟着对话保存，重新打开时还能看到做到哪一步
+    if (!s.plan.length) s.plan = await bridge.loadPlan(id).catch(() => [])
+    void loadChanges(id)
+    if (!state.terminal[id]) void loadTerminal(id)
+  } catch (e) {
+    s.loadError = errorText(e)
+  }
+}
+
 export async function openConversation(id: string, opts?: { restoreView?: boolean }) {
   state.view = 'chat'
   // 换对话时退出「铺满」：新对话先看聊天
   if (state.currentId !== id) state.rightMax = false
   state.currentId = id
   if (opts?.restoreView) for (const hook of conversationViewHooks) hook(id)
-  const s = convState(id)
-  if (!s.loaded) {
-    s.loadError = ''
-    try {
-      const messages = await bridge.loadMessages(id)
-      s.messages = messages
-      // 手机办事等远程任务可能已在跑：保留进行中/待确认的工具状态，避免被历史重建冲掉确认条
-      const live = s.tools
-      const rebuilt = rebuildTools(messages)
-      for (const [callId, t] of Object.entries(live)) {
-        if (t.state === 'waiting' || t.state === 'running') rebuilt[callId] = t
-      }
-      s.tools = rebuilt
-      s.loaded = true
-      // 任务计划跟着对话保存，重新打开时还能看到做到哪一步
-      if (!s.plan.length) s.plan = await bridge.loadPlan(id).catch(() => [])
-      void loadChanges(id)
-      if (!state.terminal[id]) void loadTerminal(id)
-    } catch (e) {
-      s.loadError = errorText(e)
-    }
-  }
+  await ensureLoaded(id)
+
   // 专家任务卡片每次打开都和宿主对一下：切走期间可能跑完了，事件也可能丢了
   void restoreSubtasks(id)
 }

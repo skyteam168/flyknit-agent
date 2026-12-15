@@ -30,7 +30,7 @@ import RightPaneBody from './RightPaneBody.vue'
 import Popover from './Popover.vue'
 import { backgroundCount } from '../background'
 import { displayKeys, keysFor } from '../shortcuts'
-import { changeCount, closeTab, OpenableTabs, openPanel, panels, panelTabs, setBottomHeight, setDock, tabAvailable, type PanelDock, type PanelTab } from '../panels'
+import { changeCount, closeTab, OpenableTabs, openPanel, panels, panelTabs, setBottomHeight, setDock, tabAvailable, tabLabelKey, panelTabDef, type BuiltinPanelTab, type PanelDock, type PanelTab } from '../panels'
 
 /**
  * 侧面板（参照 Claude Code 的面板）：文档、计划、预览、更改、浏览器、终端、文件、产出、侧边对话、后台任务、活动放在同一块地方，用标签切换。
@@ -40,7 +40,7 @@ import { changeCount, closeTab, OpenableTabs, openPanel, panels, panelTabs, setB
  */
 const { t } = useI18n()
 
-const icons: Record<PanelTab, unknown> = {
+const icons: Record<BuiltinPanelTab, unknown> = {
   team: Users,
   meeting: AudioLines,
   document: FileText,
@@ -54,6 +54,9 @@ const icons: Record<PanelTab, unknown> = {
   sidechat: MessageCircleQuestion,
   background: Activity,
   session: Info,
+}
+function iconOf(tab: PanelTab): unknown {
+  return panelTabDef(tab)?.icon ?? icons[tab as BuiltinPanelTab] ?? Info
 }
 /** 「+」菜单里每一项对应的快捷键命令（Core Settings/Shortcuts.cs） */
 const shortcutOf: Partial<Record<PanelTab, string>> = {
@@ -215,9 +218,9 @@ const size = computed(() => {
           class="tab"
           :class="{ on: tab === active, below: split && tab === active2 }"
         >
-          <button type="button" role="tab" class="tab-main" :aria-selected="tab === active" :title="t(`ui.right.${tab}`)" @click="pickTop(tab)">
-            <component :is="icons[tab]" :size="14" />
-            <span>{{ t(`ui.right.${tab}`) }}</span>
+          <button type="button" role="tab" class="tab-main" :aria-selected="tab === active" :title="t(tabLabelKey(tab))" @click="pickTop(tab)">
+            <component :is="iconOf(tab)" :size="14" />
+            <span>{{ t(tabLabelKey(tab)) }}</span>
             <span v-if="tab === 'background' && backgroundCount" class="num">{{ backgroundCount }}</span>
           </button>
           <button type="button" class="tab-x" :title="t('ui.right.closeTab')" :aria-label="t('ui.right.closeTab')" @click.stop="closeTab(tab)">
@@ -241,8 +244,8 @@ const size = computed(() => {
             :disabled="!tabAvailable(tab)"
             @click="add(tab)"
           >
-            <component :is="icons[tab]" :size="15" />
-            <span class="label">{{ t(`ui.right.${tab}`) }}</span>
+            <component :is="iconOf(tab)" :size="15" />
+            <span class="label">{{ t(tabLabelKey(tab)) }}</span>
             <span v-if="tab === 'changes' && changeCount" class="badge">{{ t('ui.right.changedFiles', { n: changeCount }) }}</span>
             <span v-if="shortcutOf[tab] && keysFor(shortcutOf[tab]!)" class="keys">{{ displayKeys(keysFor(shortcutOf[tab]!)) }}</span>
           </button>
@@ -330,11 +333,11 @@ const size = computed(() => {
             class="tab tab-main"
             :class="{ on: tab === active2 }"
             :aria-selected="tab === active2"
-            :title="t(`ui.right.${tab}`)"
+            :title="t(tabLabelKey(tab))"
             @click="setRightTab2(tab)"
           >
-            <component :is="icons[tab]" :size="14" />
-            <span>{{ t(`ui.right.${tab}`) }}</span>
+            <component :is="iconOf(tab)" :size="14" />
+            <span>{{ t(tabLabelKey(tab)) }}</span>
             <span v-if="tab === 'background' && backgroundCount" class="num">{{ backgroundCount }}</span>
           </button>
         </div>
