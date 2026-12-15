@@ -62,9 +62,12 @@ function open() {
 
 <style scoped>
 .page {
-  max-width: 880px;
-  margin: 0 auto;
-  padding: 28px 32px;
+  /* 页面自己滚（外层不滚）；内容仍居中、最宽 880，滚动条贴着窗口右边 */
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 28px max(32px, calc((100% - 880px) / 2 + 32px));
 }
 h1 {
   display: flex;
