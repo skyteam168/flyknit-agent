@@ -158,6 +158,7 @@ flyknitbuddy/
 | 新内置工具 | `Flyknit.Core/Tools` + 注册 + 测试；专家 `disallowed` 文档如需说明一并更新 |
 | 新编排能力（团队这类，改每轮办事） | 功能模块，按 `docs/extension-architecture.md`：Core 写 `IRunExtension` + 单测，界面接口用 `IBridgeModule`，web 放 `features/<功能>/` 用 `registerFeature`，服务端规则放 `services/<功能>_service.py`；**不要**在 `RunAsync`、`WebBridge` 的 switch、`store.ts` 里加功能分支 |
 | 派专家时另加限制 | `DispatchConstraints`（只会更严），不给派遣器加参数 |
+| 新整页（左侧导航打开的） | 功能模块里 `registerPage`（`client/web/src/pages.ts`），**不要**在 App.vue 里加 `v-else-if`；冒烟测试会自动把它三语各打开一遍 |
 | 新预览类型 | `Flyknit.Core/Preview` Provider |
 | 新桥接 API/事件 | `bridge.ts` + `types`；宿主侧属于某个功能的放它的 `IBridgeModule`，底座通用的才进 `WebBridge.cs` |
 | 新管理配置项 | server settings/security_settings + admin 视图 + client 拉取与生效点 |
@@ -169,7 +170,7 @@ flyknitbuddy/
 
 - 服务端：`cd server && pytest`（或项目惯用命令）。
 - 客户端核心：`dotnet test client/tests/Flyknit.Core.Tests`。
-- Web：`cd client/web && npm run build`（类型 + i18n）。
+- Web：`cd client/web && npm run build`（类型 + i18n）；改了页面再跑 `npm run smoke`（每个整页三语各开一遍：能加载、不报错、不缺文案、超出能滚）。
 - Admin：`cd admin && npm run build`。
 - 安全、命令分级、配额、派遣、手机通道：**禁止只改代码不补测**。
 - 声称「已修好」前，至少跑与改动相关的测试子集，并说明验证了什么。

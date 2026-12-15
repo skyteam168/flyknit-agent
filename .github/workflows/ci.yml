@@ -75,6 +75,21 @@ jobs:
       - run: npm ci
       - run: npm run build
 
+  web-smoke:
+    # 界面冒烟测试：模拟宿主下把左侧导航的每个整页用三种语言各打开一遍（能加载、不报错、不缺文案、超出能滚）
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: client/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run smoke
+
   client:
     runs-on: windows-latest
     steps:

@@ -6,6 +6,7 @@ import { i18n } from '../../i18n'
 import { registerAssistantIdentity, registerToolCard } from '../../toolCards'
 import TeamPlanInline from './TeamPlanInline.vue'
 import TeamReportCard from './TeamReportCard.vue'
+import { registerPage } from '../../pages'
 
 /**
  * 团队模式（docs/team-mode.md）在界面上的状态和操作：团队列表、团队任务的计划卡、成员进度、看板。
@@ -310,3 +311,6 @@ registerFeature({
     if (state.app && !state.app.teams && state.view === 'teams') state.view = 'chat'
   },
 })
+
+// 左侧导航的整页：用到时才加载（src/pages.ts）
+registerPage('teams', () => import('./TeamsPage.vue'))

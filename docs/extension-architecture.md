@@ -40,6 +40,7 @@
 | Core | 工具类别 `ToolKinds` | `Flyknit.Core/Tools/ToolKinds.cs` | 按类别（命令 / 写文件 / 浏览器 / 连接器 / 开发者工具）关掉一批工具 |
 | 宿主 | 界面桥模块 `IBridgeModule` | `Flyknit.Core/Hosting/BridgeModules.cs` | 声明自己处理哪些界面方法；`WebBridge` 先查注册表，查不到才走自己的 `switch` |
 | Web | 功能模块 `registerFeature` | `client/web/src/store.ts`、`client/web/src/features/` | 订阅一类宿主事件（按前缀）、一轮结束时收尾、应用设置变了时跟着变；状态放在模块自己的 `reactive` 里 |
+| Web | 整页 `registerPage` | `client/web/src/pages.ts` | 左侧导航打开的整页：`registerPage('<view>', () => import('./XxxPage.vue'))`，用到时才加载；App 把它放进统一外壳 `.page-host`（外壳负责滚动）。页面要把文字填进输入框 / 用技能开始，登记时写 `{ use: 'text' \| 'skill' }` 并发 `use` 事件 |
 | Core | 功能模块自己的表 `ConversationStore.ConnectionFactory` | `Flyknit.Core/Storage/ConversationStore.cs` | 功能自己的本地数据（如团队面板数据 `team_runs`）：和会话同一个库，表名带功能前缀，表由模块自己建，迁移只加不删 |
 | 服务端 | 功能服务 | `server/app/services/<功能>_service.py` | 功能规则（开关、范围、次数）集中在服务里；路由只调一个函数 |
 
