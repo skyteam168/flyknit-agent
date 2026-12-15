@@ -58,6 +58,7 @@ from ..schemas import (
     SkillImportIn,
     SkillImportResult,
     SkillOut,
+    AdminSkillOut,
     SkillPatch,
     SkillSourceIn,
     SkillSourceOut,
@@ -506,9 +507,12 @@ async def _replace(session: AsyncSession, name: str) -> None:
         await session.flush()
 
 
-@router.get("/skills", response_model=list[SkillOut])
+@router.get("/skills", response_model=list[AdminSkillOut])
 async def list_skills(session: AsyncSession = Depends(get_session)):
-    return (await session.scalars(select(SkillPackage).order_by(SkillPackage.name))).all()
+    rows = (await session.scalars(select(SkillPackage).order_by(SkillPackage.name))).all()
+    folder = _skill_dir()
+    return [AdminSkillOut.model_validate(r).model_copy(update={"file_missing": not (folder / f"{r.name}.zip").exists()})
+            for r in rows]
 
 
 @router.post("/skills/import", response_model=SkillImportResult)

@@ -86,11 +86,13 @@ async function remove(s: Suite) {
 }
 
 /** 行业套件（电商 / 外贸 / 设计 / 通用办公）：随服务端发布，IT 点了才导入；已有的技能、套件、专家、首页卡片都不覆盖 */
-interface IndustrySkill { name: string; bundled: boolean; in_library: boolean; origin: string; version: string }
+interface IndustrySkill { name: string; bundled: boolean; in_library: boolean; origin: string; version: string; file_missing?: boolean }
 interface IndustryExpert { id: string; name: string; avatar: string; tagline: string; exists: boolean; status: string }
 interface IndustryScene { id: string; title: string; exists: boolean }
 interface Industry {
   id: string; name: string; description: string; theme: string; icon: string; skills: IndustrySkill[]; installed: boolean
+  /** 技能库里有记录、但服务器上的技能包文件不在了：再导入一次会补上 */
+  needs_repair?: boolean
   expert: IndustryExpert | null; scenes?: IndustryScene[]
 }
 interface ImportResult {
@@ -108,8 +110,8 @@ const withScenes = ref(true)
 const homeOn = ref(true)
 const importing = ref(false)
 const EXPERT_STATUS: Record<string, string> = { published: '已发布', draft: '草稿', offline: '已下线' }
-/** 套件、专家、首页卡片都有了才算「全部导入过」；缺哪样都还能再导入一次只补缺的 */
-const done = (t: Industry) => t.installed && (!t.expert || t.expert.exists) && (t.scenes ?? []).every((x) => x.exists)
+/** 套件、专家、首页卡片都有了、技能包文件也都在，才算「全部导入过」；缺哪样都还能再导入一次只补缺的 */
+const done = (t: Industry) => t.installed && !t.needs_repair && (!t.expert || t.expert.exists) && (t.scenes ?? []).every((x) => x.exists)
 const allDone = computed(() => !!industry.value?.length && industry.value.every(done))
 /** 选中的套件里有带专家的才显示「行业专家」选项（通用办公没有专家） */
 const pickHasExpert = computed(() => !!industry.value?.some((t) => t.expert && pick.value.includes(t.id)))
@@ -220,14 +222,15 @@ const missing = (s: Suite) => s.skills.filter((n) => !skillNames.value.includes(
               <span class="desc">{{ t.description }}</span>
             </span>
             <el-tag v-if="done(t)" size="small" type="success" effect="plain" round>已全部导入</el-tag>
+            <el-tag v-else-if="t.needs_repair" size="small" type="danger" effect="plain" round title="技能库里有记录，但服务器上的技能包文件不在了（员工安装会失败）。再导入一次会补上">技能包文件丢失</el-tag>
             <el-tag v-else-if="t.installed" size="small" type="warning" effect="plain" round>可补充</el-tag>
           </div>
           <div class="industry-rows">
             <div class="row">
               <span class="row-label">技能 {{ t.skills.length }}</span>
               <span class="chips">
-                <span v-for="k in t.skills" :key="k.name" class="chip" :class="{ ok: k.in_library, bad: !k.bundled && !k.in_library }"
-                      :title="k.in_library ? `技能库里已有（${k.origin || '未知来源'} ${k.version}）` : k.bundled ? '导入时放进技能库' : '技能库里没有（内置技能被删过），不会放进套件'">
+                <span v-for="k in t.skills" :key="k.name" class="chip" :class="{ ok: k.in_library && !k.file_missing, bad: k.file_missing || (!k.bundled && !k.in_library) }"
+                      :title="k.file_missing ? '技能包文件不在服务器上，导入时补上' : k.in_library ? `技能库里已有（${k.origin || '未知来源'} ${k.version}）` : k.bundled ? '导入时放进技能库' : '技能库里没有（内置技能被删过），不会放进套件'">
                   {{ k.name }}
                 </span>
               </span>

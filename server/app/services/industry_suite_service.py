@@ -28,7 +28,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import Expert, ExpertVersion, HomeScene, SkillPackage, SkillSuite
 from ..schemas import ExpertFields
-from . import config_events, expert_registry, home_scene_service, skill_market
+from ..config import get_settings
+from . import config_events, expert_registry, home_scene_service, skill_library, skill_market
 from .home_scene_templates import TEMPLATES as HOME_TEMPLATES
 
 ROOT = Path(__file__).resolve().parents[1] / "industry_suites"
@@ -72,15 +73,19 @@ async def overview(session: AsyncSession) -> list[dict[str, Any]]:
     imported_scenes = set((await session.scalars(select(HomeScene.template).where(HomeScene.template != ""))).all())
     existing = {e.id: e for e in (await session.scalars(
         select(Expert).where(Expert.id.in_([e["id"] for e in experts.values()])))).all()}
+    storage = skill_library.storage_dir(Path(get_settings().data_dir))
     out = []
     for t in templates():
         skills = []
         for n in t["skills"]:
             row = rows.get(n)
             skills.append({"name": n, "bundled": _folder(n) is not None, "in_library": row is not None,
-                           "origin": row.origin if row else "", "version": row.version if row else ""})
+                           "origin": row.origin if row else "", "version": row.version if row else "",
+                           # 记录在、技能包文件不在（数据库搬了、data 目录没拷）：再导入一次会补上
+                           "file_missing": row is not None and not (storage / f"{n}.zip").exists()})
+        repair = any(x["file_missing"] and x["bundled"] for x in skills)
         out.append({"id": t["id"], "name": t["name"], "description": t["description"], "theme": t["theme"],
-                    "icon": t["icon"], "skills": skills, "installed": t["id"] in suite_ids,
+                    "icon": t["icon"], "skills": skills, "installed": t["id"] in suite_ids, "needs_repair": repair,
                     "expert": _expert_overview(experts.get(t["id"]), existing),
                     "scenes": [{"id": i, "title": home_titles[i], "exists": i in imported_scenes}
                                for i in t.get("scenes", []) if i in home_titles]})

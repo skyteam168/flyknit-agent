@@ -99,6 +99,10 @@ async def import_folder(session: AsyncSession, folder: Path, origin: str, skip: 
     """
     把一个技能文件夹导入公司技能库（不提交）：没有的新建；同来源的旧版本升级；
     别的来源（IT 上传 / 改过）或版本不更新的不动。返回导入 / 升级了的名字，没动返回 None。
+
+    例外：库里有这条记录、但服务器上的技能包文件不在了（数据库是从别的机器搬来的、data 目录没跟着拷，
+    或者换了磁盘 / 容器），员工端下载会报「技能包文件丢失」。这时不管来源和版本都用随服务端发布的这份补上，
+    否则「已经导入过」会一直挡着、怎么导入都修不好。
     """
     try:
         parsed = skill_library.parse_packages(_zip_dir(folder))[0]
@@ -109,11 +113,16 @@ async def import_folder(session: AsyncSession, folder: Path, origin: str, skip: 
         return None
     meta, _ = skill_library.split_frontmatter((folder / "SKILL.md").read_text("utf-8"))
     existing = await session.get(SkillPackage, parsed.name)
-    if existing is not None and (existing.origin != origin
-                                 or _version_tuple(existing.version) >= _version_tuple(parsed.version)):
-        return None
     storage = skill_library.storage_dir(Path(get_settings().data_dir))
-    (storage / f"{parsed.name}.zip").write_bytes(parsed.data)
+    path = storage / f"{parsed.name}.zip"
+    repair = existing is not None and not path.exists()
+    if existing is not None and not repair and (existing.origin != origin
+                                                or _version_tuple(existing.version) >= _version_tuple(parsed.version)):
+        return None
+    if repair:
+        log.warning("技能 %s 的技能包文件不在了（%s），用随服务端发布的版本补上", parsed.name, path)
+        existing.origin = origin
+    path.write_bytes(parsed.data)
     row = existing or SkillPackage(name=parsed.name, origin=origin)
     row.description, row.version, row.author = parsed.description, parsed.version, parsed.author
     row.size, row.file_count = len(parsed.data), len(parsed.files)

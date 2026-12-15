@@ -456,6 +456,12 @@ class SkillOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class AdminSkillOut(SkillOut):
+    """后台技能库列表：多一项「技能包文件在不在」（数据库搬了、data 目录没拷时会丢，员工端就下载不了）。"""
+
+    file_missing: bool = False
+
+
 class SkillImportIn(BaseModel):
     """从链接导入：GitHub 仓库/子目录页面链接，或任意技能包 zip 的下载链接。"""
 

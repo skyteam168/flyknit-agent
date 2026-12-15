@@ -104,6 +104,8 @@ export interface Skill {
   /** 分类（空 = 员工端自动归类） */
   category?: string
   updated_at: string
+  /** 服务器上的技能包文件不在了（数据库搬了、data 目录没拷）：员工端下载会失败 */
+  file_missing?: boolean
 }
 
 /** MCP 连接器里员工连接时要填的一项 */
