@@ -111,6 +111,123 @@ def plugin_roots(names: list[str]) -> list[str]:
     return sorted({n[: -len("plugin.json")].rstrip("/") for n in bare if n.count("/") == depth})
 
 
+#: 插件市场清单（Claude Code 的 marketplace 仓库）
+MARKETPLACE = ".claude-plugin/marketplace.json"
+#: 一个市场最多列多少个插件
+MAX_MARKET_ITEMS = 200
+
+
+def _clean_rel(path: str) -> str | None:
+    """marketplace.json 里的相对路径（./plugins/qc）→ plugins/qc；越出仓库的（../）、绝对路径都不认。"""
+    p = _norm(path).strip()
+    if p.startswith("/") or re.match(r"^[a-zA-Z]:", p):
+        return None
+    parts = [x for x in p.split("/") if x not in ("", ".")]
+    if any(x == ".." for x in parts):
+        return None
+    return "/".join(parts)
+
+
+def list_marketplace(data: bytes) -> dict:
+    """
+    列出一个压缩包（通常是 GitHub 上的 marketplace 仓库）里的插件，给后台「浏览插件市场」用。只读，不安装。
+
+    - 有 .claude-plugin/marketplace.json：按它列；source 是仓库里的相对目录才能直接导入，
+      指向别的仓库 / 网址的（{"source": "github", ...}）列出来但标成不能直接导入，让管理员用它自己的链接导；
+    - 没有 marketplace.json：列出压缩包里所有带清单的插件目录。
+    每一项给 subdir（导入时用），不在这里解析插件内容（导入前还会走完整的预览和检查）。
+    """
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile as exc:
+        raise PluginError("不是合法的 zip 文件") from exc
+    with zf:
+        try:
+            members = skill_library._safe_members(zf)
+        except skill_library.SkillError as exc:
+            raise PluginError(str(exc).replace("技能包", "插件包")) from exc
+        names = [_norm(m.filename) for m in members]
+        by_name = dict(zip(names, members))
+        roots = plugin_roots(names)
+        # GitHub 下载的 zip 外面包一层「仓库名-分支名/」
+        top = names[0].split("/", 1)[0] + "/" if names and all(n.startswith(names[0].split("/", 1)[0] + "/") for n in names) else ""
+
+        def read_json(name: str) -> dict:
+            try:
+                v = json.loads(zf.read(by_name[name]).decode("utf-8", "replace"))
+            except (json.JSONDecodeError, KeyError):
+                return {}
+            return v if isinstance(v, dict) else {}
+
+        def manifest_of(root: str) -> dict:
+            prefix = f"{root}/" if root else ""
+            for m in MANIFESTS:
+                if prefix + m in by_name:
+                    return read_json(prefix + m)
+            return {}
+
+        market_file = next((n for n in names if n in (MARKETPLACE, top + MARKETPLACE)), None)
+        items: list[dict] = []
+        name = owner = ""
+        if market_file:
+            market = read_json(market_file)
+            if not market:
+                raise PluginError(f"{MARKETPLACE} 不是合法的 JSON 对象")
+            name = str(market.get("name") or "")[:100]
+            o = market.get("owner")
+            owner = str(o.get("name", "") if isinstance(o, dict) else o or "")[:100]
+            meta = market.get("metadata") if isinstance(market.get("metadata"), dict) else {}
+            plugin_root = _clean_rel(str(meta.get("pluginRoot") or "")) or ""
+            for entry in (market.get("plugins") or [])[:MAX_MARKET_ITEMS]:
+                if not isinstance(entry, dict):
+                    continue
+                item = {
+                    "name": str(entry.get("name") or "")[:100],
+                    "description": str(entry.get("description") or "")[:500],
+                    "version": str(entry.get("version") or "")[:50],
+                    "category": str(entry.get("category") or "")[:50],
+                    "subdir": "", "supported": False, "reason": "",
+                }
+                src = entry.get("source")
+                rel = _clean_rel(src) if isinstance(src, str) else None
+                if isinstance(src, str) and rel is None:
+                    item["reason"] = "路径不在这个仓库里"
+                elif rel is None:
+                    item["reason"] = "插件在别的仓库或网址，请用它自己的链接导入"
+                else:
+                    found = None
+                    for c in [rel] + ([f"{plugin_root}/{rel}".strip("/")] if plugin_root else []):
+                        full = (top + c).rstrip("/")
+                        if full in roots:
+                            found = full
+                            break
+                    if found is not None:
+                        item.update(subdir=found[len(top):] if top else found, supported=True)
+                    elif entry.get("strict") is False:
+                        item["reason"] = "这个插件没有自己的 plugin.json（清单写在市场里），暂不支持"
+                    else:
+                        item["reason"] = "仓库里找不到这个插件的目录"
+                    if found is not None and not item["description"]:
+                        item["description"] = str(manifest_of(found).get("description") or "")[:500]
+                items.append(item)
+        else:
+            for root in roots[:MAX_MARKET_ITEMS]:
+                m = manifest_of(root)
+                items.append({
+                    "name": str(m.get("displayName") or m.get("name") or root.rsplit("/", 1)[-1])[:100],
+                    "description": str(m.get("description") or "")[:500],
+                    "version": str(m.get("version") or "")[:50],
+                    "category": "",
+                    "subdir": root[len(top):] if top and root.startswith(top) else root,
+                    "supported": True, "reason": "",
+                })
+        for it in items:
+            it["id"] = slug(it["name"]) if it["name"] else ""
+        if not items:
+            raise PluginError("这个压缩包里没有找到插件")
+        return {"name": name, "owner": owner, "items": items}
+
+
 def slug(text: str) -> str:
     s = re.sub(r"[^a-z0-9_-]+", "-", (text or "").strip().lower()).strip("-_")
     if s and not s[0].isalpha():

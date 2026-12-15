@@ -620,7 +620,15 @@ MCP 地址、介绍页（从页面里找 mcpServers 配置、`claude mcp add`、
 
 下发范围 `plugins.departments`（空 = 全公司，按 `devices.department` 匹配）在服务端过滤：`plugin_scope.visible_ids` 用在技能列表和下载、
 专家、连接器、快捷指令、工具规则、钩子（下发的匹配条件和 `check` / `notify` 时选钩子）这几个员工端接口上，范围外或停用的插件带来的东西一样都拿不到。再传同一插件 = 升级（新版没有的删掉）；
-同名且不是本插件装的东西直接拒绝（409）。员工端「设置 → 插件」只读查看；插件不再下发时，它装进 org 目录的技能会被删掉（`AppSettings.PluginSkills`）。
+同名且不是本插件装的东西直接拒绝（409）。
+
+**从链接导入、插件市场、先不下发**：后台「从链接导入」先调 `POST /admin/plugins/marketplace` 列出压缩包里的插件
+（有 `.claude-plugin/marketplace.json` 就按它列：`source` 是仓库里的相对目录才能直接导入，指向别的仓库 / 网址、越出仓库的列出来但不能选；
+没有就列出所有带清单的目录，`plugin_package.list_marketplace`），选一个后 `POST /admin/plugins/preview-url` 看预览（和上传的预览同一套），
+确认了再 `POST /admin/plugins/import`（带 `subdir`）。`hold=true`（上传、链接导入都有；后台默认勾上）= 装好后插件停用，
+停用的插件带来的东西员工端一样都拿不到，管理员在列表里打开「启用」才下发；升级时勾了也会停下来重新审核。
+
+员工端「设置 → 插件」只读查看；插件不再下发时，它装进 org 目录的技能会被删掉（`AppSettings.PluginSkills`）。
 
 ### 插件 MCP（PluginMcpResolver）
 
