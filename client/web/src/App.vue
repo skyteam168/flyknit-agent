@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { FilePlus2 } from '@lucide/vue'
 import Sidebar from './components/Sidebar.vue'
@@ -12,33 +12,22 @@ import { closeFind, findUi, openFind } from './findInChat'
 import VoiceOverlay from './features/voice/VoiceOverlay.vue'
 import { voice } from './features/voice/store'
 import { openSearch, searchUi } from './features/search/store'
-import MemoryDialog from './components/MemoryDialog.vue'
 import ResizeEdges from './components/ResizeEdges.vue'
-import UsageDialog from './components/UsageDialog.vue'
-import CommandInfoDialog from './components/CommandInfoDialog.vue'
-import FeedbackDialog from './components/FeedbackDialog.vue'
 import MessageList from './components/MessageList.vue'
 import Composer from './components/Composer.vue'
 import UpdateBar from './components/UpdateBar.vue'
 import RightPanel from './components/RightPanel.vue'
-import TraceDialog from './components/TraceDialog.vue'
-import ExpertTaskDialog from './components/ExpertTaskDialog.vue'
-import TextViewDialog from './components/TextViewDialog.vue'
 import ImageViewer from './components/ImageViewer.vue'
-import SettingsDialog from './components/SettingsDialog.vue'
 import NoticePopup from './features/notices/NoticePopup.vue'
 import TeamBar from './features/teams/TeamBar.vue'
 import GroupCard from './components/GroupCard.vue'
-import ChangesDialog from './components/ChangesDialog.vue'
 import SideChatPanel from './components/SideChatPanel.vue'
 import ExpertAvatar from './components/ExpertAvatar.vue'
-import ExpertDetail from './components/ExpertDetail.vue'
 import BrandLoader from './components/BrandLoader.vue'
 import { uploadDropped } from './library'
 import CodeWorkspace from './features/code/CodeWorkspace.vue'
 import AgentTabs from './features/code/AgentTabs.vue'
 // 「我的」页面、存为我的模板（features/assets，IT 没开时不出现）
-import SaveTemplateDialog from './features/assets/SaveTemplateDialog.vue'
 import { assets } from './features/assets/store'
 // 演示一遍，AI 学会（features/demo，IT 没开时不出现）
 import ShareLayer from './features/share/ShareLayer.vue'
@@ -73,6 +62,19 @@ import {
   toast, openSchedules, openSkills, rightPanelWide,
 } from './store'
 import { loadShortcuts, registerShortcut, startShortcuts } from './shortcuts'
+
+// 打开才用到的对话框：用到时才加载，不进主包
+const ExpertTaskDialog = defineAsyncComponent(() => import('./components/ExpertTaskDialog.vue'))
+const TextViewDialog = defineAsyncComponent(() => import('./components/TextViewDialog.vue'))
+const ChangesDialog = defineAsyncComponent(() => import('./components/ChangesDialog.vue'))
+const TraceDialog = defineAsyncComponent(() => import('./components/TraceDialog.vue'))
+const SettingsDialog = defineAsyncComponent(() => import('./components/SettingsDialog.vue'))
+const MemoryDialog = defineAsyncComponent(() => import('./components/MemoryDialog.vue'))
+const UsageDialog = defineAsyncComponent(() => import('./components/UsageDialog.vue'))
+const CommandInfoDialog = defineAsyncComponent(() => import('./components/CommandInfoDialog.vue'))
+const FeedbackDialog = defineAsyncComponent(() => import('./components/FeedbackDialog.vue'))
+const ExpertDetail = defineAsyncComponent(() => import('./components/ExpertDetail.vue'))
+const SaveTemplateDialog = defineAsyncComponent(() => import('./features/assets/SaveTemplateDialog.vue'))
 
 const { t } = useI18n()
 const composer = ref<InstanceType<typeof Composer>>()

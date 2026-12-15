@@ -105,7 +105,6 @@ import type {
   TerminalRun,
   RevertOutcome,
 } from './types'
-import { createMockHost } from './mockHost'
 import { i18n } from './i18n'
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void }
@@ -127,6 +126,29 @@ function webViewTransport(): HostTransport | null {
   }
 }
 
+/**
+ * 没有宿主（npm run dev 在普通浏览器里跑）时用的模拟宿主。按需加载：正式版里永远有宿主，
+ * 不用把两百多 KB 的模拟数据打进主包。加载完之前发出的消息先排队。
+ */
+function lazyMockTransport(): HostTransport {
+  let host: HostTransport | null = null
+  let handler: ((data: unknown) => void) | null = null
+  const queued: ((t: HostTransport) => void)[] = []
+  void import('./mockHost').then(({ createMockHost }) => {
+    host = createMockHost()
+    if (handler) host.onMessage(handler)
+    for (const run of queued.splice(0)) run(host)
+  })
+  return {
+    send: (m) => (host ? host.send(m) : void queued.push((t) => t.send(m))),
+    sendWithFiles: (m, files) => (host ? host.sendWithFiles(m, files) : void queued.push((t) => t.sendWithFiles(m, files))),
+    onMessage: (h) => {
+      handler = h
+      host?.onMessage(h)
+    },
+  }
+}
+
 class Bridge {
   private seq = 0
   private pending = new Map<string, Pending>()
@@ -137,7 +159,7 @@ class Bridge {
   constructor() {
     const real = webViewTransport()
     this.isMock = real === null
-    this.transport = real ?? createMockHost()
+    this.transport = real ?? lazyMockTransport()
     this.transport.onMessage((data) => this.receive(data))
   }
 
