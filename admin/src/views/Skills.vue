@@ -57,6 +57,8 @@ async function setCategory(s: Skill, value: string) {
   }
 }
 
+const missingCount = computed(() => skills.value.filter((s) => s.file_missing).length)
+
 const filtered = computed(() => {
   const q = keyword.value.trim().toLowerCase()
   return skills.value.filter((s) => (!q || `${s.name} ${s.description} ${s.author}`.toLowerCase().includes(q))
@@ -150,6 +152,14 @@ async function remove(s: Skill) {
 
     <el-tabs v-model="tab">
       <el-tab-pane label="全部技能" name="skills">
+    <el-alert v-if="missingCount" type="error" show-icon :closable="false" class="missing-alert"
+      :title="`有 ${missingCount} 个技能的技能包文件不在服务器上，员工安装时会提示「技能包文件丢失」`">
+      <template #default>
+        常见原因：数据库是从别的服务器搬过来的，data/skills 文件夹没一起拷。
+        随服务端发布的技能（内置、通用办公、行业套件）重启服务端或在「技能套件」里重新导入会自动补上；
+        自己上传、从链接导入的技能，请把原服务器 data/skills 里的 zip 拷过来，或重新导入一次。
+      </template>
+    </el-alert>
     <div class="panel">
       <div class="panel-title">
         <h3>全部技能 <small>共 {{ skills.length }} 个，其中 {{ requiredCount }} 个必装</small></h3>
@@ -162,7 +172,8 @@ async function remove(s: Skill) {
         <el-table-column label="技能" min-width="260">
           <template #default="{ row }">
             <div class="skill">
-              <strong>{{ row.name }}<span v-if="row.version" class="ver">v{{ row.version }}</span></strong>
+              <strong>{{ row.name }}<span v-if="row.version" class="ver">v{{ row.version }}</span>
+                <el-tag v-if="row.file_missing" type="danger" size="small" class="missing">文件丢失</el-tag></strong>
               <small>{{ row.description || '没有描述' }}</small>
             </div>
           </template>
@@ -242,6 +253,13 @@ async function remove(s: Skill) {
 </template>
 
 <style scoped>
+.missing-alert {
+  margin-bottom: 12px;
+}
+.missing {
+  margin-left: 6px;
+  vertical-align: 1px;
+}
 .skill {
   display: flex;
   flex-direction: column;

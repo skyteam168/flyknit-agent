@@ -27,6 +27,16 @@
   Shopee、抖音、小红书、朋友圈、公众号封面、Banner、PPT、Instagram、Facebook、A4），默认按边缘细节最多的位置裁（`smart_fit`），
   亚马逊 / A4 默认补底色（`pad_fit`），`--mode` 可改。
 
+## 技能包文件丢失
+
+技能的记录在数据库里，技能包本身是 `data/skills/<名字>.zip`。数据库搬到新服务器（或换了磁盘 / 容器）而 `data` 目录没跟着拷时，
+记录还在、文件没了：员工端安装报「技能包文件丢失」，再导入又因为「已经有了」被跳过。
+
+- 后台技能库列表标「文件丢失」，顶部提示有几个（`GET /admin/skills` 的 `file_missing`）。
+- 随服务端发布的技能（内置、通用办公、行业套件）：`skill_market.import_folder` 发现文件不在，不管来源和版本都用发布的这份补上
+  （分类、必装、使用范围这些 IT 设置不动，来源改回发布方）。服务端启动时导入内置技能，所以**重启一次**内置的就补好了；行业套件在「技能套件」里重新导入。
+- IT 自己上传 / 从链接导入的：服务端没有原件，只能从原服务器拷 `data/skills` 里的 zip，或重新导入（上传本来就是覆盖）。
+
 ## 行业套件
 
 - 随服务端发布、**不自动导入**（和内置技能不同，保持向后兼容）：`server/app/industry_suites/suites.json`（十三个套件：`ecommerce` `foreign-trade` `design` `office` `dev` `data` `hr-admin` `finance` `legal` `project-quality` `manufacturing` `education` `content`）

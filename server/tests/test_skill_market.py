@@ -117,6 +117,62 @@ async def test_builtin_seed_import_upgrade_and_respect_it(client, tmp_path):
         assert await s.get(SkillPackage, "demo-tool") is None
 
 
+async def test_missing_package_file_is_repaired_on_reimport(client, device_headers, tmp_path):
+    """数据库搬到新服务器、data 目录没拷过来：记录还在、zip 不在。后台标出来，再导入（或重启）时用随服务端发布的补上。"""
+    from app.config import get_settings
+    from app.db import get_sessionmaker
+    from app.models import SkillPackage
+    from app.services import skill_library, skill_market
+
+    root = _builtin(tmp_path, "1.0.0")
+    async with get_sessionmaker()() as s:
+        assert await skill_market.seed_builtin(s, root) == ["demo-tool"]
+        row = await s.get(SkillPackage, "demo-tool")
+        row.origin, row.category, row.required = "上传", "writing", True  # IT 改过：平时不覆盖
+        await s.commit()
+    zip_path = skill_library.storage_dir(Path(get_settings().data_dir)) / "demo-tool.zip"
+    zip_path.unlink()
+
+    listed = {x["name"]: x for x in (await client.get("/api/v1/admin/skills", headers=ADMIN)).json()}
+    assert listed["demo-tool"]["file_missing"] is True
+    r = await client.get("/api/v1/client/skills/demo-tool/download", headers=device_headers)
+    assert r.status_code == 404 and "技能包文件丢失" in r.json()["detail"]
+
+    async with get_sessionmaker()() as s:
+        assert await skill_market.seed_builtin(s, root) == ["demo-tool"]  # 文件不在：不管来源、版本都补
+        row = await s.get(SkillPackage, "demo-tool")
+        assert row.origin == "内置" and row.category == "writing" and row.required  # IT 设的分类、必装照旧
+    assert zip_path.exists()
+    assert (await client.get("/api/v1/client/skills/demo-tool/download", headers=device_headers)).status_code == 200
+    listed = {x["name"]: x for x in (await client.get("/api/v1/admin/skills", headers=ADMIN)).json()}
+    assert listed["demo-tool"]["file_missing"] is False
+    async with get_sessionmaker()() as s:
+        assert await skill_market.seed_builtin(s, root) == []  # 补好之后：照旧不重复
+
+
+async def test_industry_overview_flags_missing_files_and_reimport_repairs(client, device_headers):
+    """行业套件导入过、技能包文件丢了：导入对话框不再显示「已全部导入」，再导入一次把文件补上。"""
+    from app.config import get_settings
+    from app.services import skill_library
+
+    r = await client.post("/api/v1/admin/skill-suites/industry/import", headers=ADMIN, json={"ids": ["office"]})
+    assert r.status_code == 200, r.text
+    office = next(t for t in (await client.get("/api/v1/admin/skill-suites/industry", headers=ADMIN)).json() if t["id"] == "office")
+    assert office["installed"] and not office["needs_repair"]
+    name = office["skills"][0]["name"]
+    zip_path = skill_library.storage_dir(Path(get_settings().data_dir)) / f"{name}.zip"
+    zip_path.unlink()
+
+    office = next(t for t in (await client.get("/api/v1/admin/skill-suites/industry", headers=ADMIN)).json() if t["id"] == "office")
+    assert office["needs_repair"] and next(k for k in office["skills"] if k["name"] == name)["file_missing"]
+    r = await client.post("/api/v1/admin/skill-suites/industry/import", headers=ADMIN, json={"ids": ["office"]})
+    assert r.status_code == 200 and name in r.json()["imported_skills"]
+    assert zip_path.exists()
+    assert (await client.get(f"/api/v1/client/skills/{name}/download", headers=device_headers)).status_code == 200
+    office = next(t for t in (await client.get("/api/v1/admin/skill-suites/industry", headers=ADMIN)).json() if t["id"] == "office")
+    assert not office["needs_repair"]
+
+
 async def test_bundled_image_processing_skill(client, device_headers):
     """随服务端发布的「图片处理」技能：合法、带分类、员工端能看到能下载。"""
     from app.db import get_sessionmaker
