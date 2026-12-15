@@ -8,6 +8,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
@@ -16,12 +18,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..db import get_session
 from ..deps import require_admin, require_dispatcher
 from ..models import AdminUser, Device, EvalResult, EvalRun, EvalSuite, Expert
-from ..services import eval_service
+from ..services import eval_service, unattended_service
 from ..services.channel_hub import hub
 
 router = APIRouter(prefix="/api/v1/admin/evals", tags=["evals"])
 
 MAX_SUITES = 100
+MAX_RECIPIENTS = 200
 
 
 class SuiteIn(BaseModel):
@@ -32,6 +35,11 @@ class SuiteIn(BaseModel):
     permission: str = Field(default="readonly", pattern="^(readonly|workspace)$")
     pass_score: int = Field(default=60, ge=0, le=100)
     cases: list[dict] = Field(default_factory=list, max_length=eval_service.MAX_CASES)
+    #: 定时自动跑；空 = 只手动跑
+    schedule: dict = Field(default_factory=dict)
+    utc_offset: int = Field(default=420, ge=-720, le=840)
+    notify_departments: list[str] = Field(default_factory=list, max_length=MAX_RECIPIENTS)
+    notify_devices: list[int] = Field(default_factory=list, max_length=MAX_RECIPIENTS)
 
 
 class SuitePatch(BaseModel):
@@ -42,6 +50,15 @@ class SuitePatch(BaseModel):
     permission: str | None = Field(default=None, pattern="^(readonly|workspace)$")
     pass_score: int | None = Field(default=None, ge=0, le=100)
     cases: list[dict] | None = Field(default=None, max_length=eval_service.MAX_CASES)
+    schedule: dict | None = None
+    utc_offset: int | None = Field(default=None, ge=-720, le=840)
+    notify_departments: list[str] | None = Field(default=None, max_length=MAX_RECIPIENTS)
+    notify_devices: list[int] | None = Field(default=None, max_length=MAX_RECIPIENTS)
+
+
+class LibraryImportIn(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=50)
+    device_id: int | None = None
 
 
 class RunIn(BaseModel):
@@ -51,6 +68,16 @@ class RunIn(BaseModel):
 def _cases(raw: list[dict]) -> list[dict]:
     try:
         return eval_service.normalize_cases(raw)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
+
+def _schedule(raw: dict | None) -> dict:
+    """空 = 只手动跑；否则和无人值守任务同一种时间表。"""
+    if not raw:
+        return {}
+    try:
+        return unattended_service.normalize_schedule(raw)
     except ValueError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
 
@@ -89,8 +116,30 @@ async def _suite_out(session: AsyncSession, s: EvalSuite) -> dict:
         "device_name": (device.owner or device.machine_name) if device else "",
         "device_online": bool(device and hub.online(device.id)), "permission": s.permission, "pass_score": s.pass_score,
         "cases": list(s.cases or []), "created_by": s.created_by, "updated_at": s.updated_at,
-        "last_run": _run_out(last) if last else None,
+        "last_run": _run_out(last) if last else None, "library_id": s.library_id,
+        "schedule": dict(s.schedule or {}), "schedule_text": unattended_service.describe(s.schedule) if s.schedule else "",
+        "utc_offset": s.utc_offset, "next_run_at": s.next_run_at,
+        "notify_departments": list(s.notify_departments or []), "notify_devices": list(s.notify_devices or []),
     }
+
+
+@router.get("/library", dependencies=[Depends(require_admin)])
+async def get_library(session: AsyncSession = Depends(get_session)):
+    """内置题库（厂里真实任务）：有哪些题集、多少题、用哪位专家、导入过没有。"""
+    return {"items": await eval_service.library_overview(session)}
+
+
+@router.post("/library/import", status_code=201)
+async def import_library(data: LibraryImportIn, user: AdminUser = Depends(require_dispatcher),
+                         session: AsyncSession = Depends(get_session)):
+    """把选中的内置题集建成后台题集（已导入的跳过）。"""
+    count = len((await session.scalars(select(EvalSuite.id))).all())
+    if count + len(set(data.ids)) > MAX_SUITES:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"题集最多 {MAX_SUITES} 个")
+    try:
+        return await eval_service.import_library(session, data.ids, data.device_id, user.username)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
 
 
 @router.get("", dependencies=[Depends(require_admin)])
@@ -104,9 +153,13 @@ async def create_suite(data: SuiteIn, user: AdminUser = Depends(require_dispatch
     if len((await session.scalars(select(EvalSuite.id))).all()) >= MAX_SUITES:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"题集最多 {MAX_SUITES} 个")
     await _check_refs(session, data.expert_id.strip(), data.device_id)
+    schedule = _schedule(data.schedule)
     suite = EvalSuite(name=data.name.strip(), description=data.description.strip(), expert_id=data.expert_id.strip(),
                       device_id=data.device_id, permission=data.permission, pass_score=data.pass_score,
-                      cases=_cases(data.cases), created_by=user.username)
+                      cases=_cases(data.cases), created_by=user.username, schedule=schedule, utc_offset=data.utc_offset,
+                      notify_departments=[d.strip() for d in data.notify_departments if d.strip()],
+                      notify_devices=sorted(set(data.notify_devices)))
+    suite.next_run_at = eval_service.next_run(suite, datetime.now(timezone.utc))
     session.add(suite)
     await session.commit()
     return await _suite_out(session, suite)
@@ -123,9 +176,19 @@ async def update_suite(suite_id: int, data: SuitePatch, _: AdminUser = Depends(r
         values["cases"] = _cases(values["cases"] or [])
     if "expert_id" in values:
         values["expert_id"] = (values["expert_id"] or "").strip()
+    if "schedule" in values:
+        values["schedule"] = _schedule(values["schedule"])
+    if values.get("utc_offset") is None:
+        values.pop("utc_offset", None)
+    if "notify_departments" in values:
+        values["notify_departments"] = [d.strip() for d in (values["notify_departments"] or []) if d.strip()]
+    if "notify_devices" in values:
+        values["notify_devices"] = sorted(set(values["notify_devices"] or []))
     await _check_refs(session, values.get("expert_id", ""), values.get("device_id"))
     for key, value in values.items():
         setattr(suite, key, value)
+    if {"schedule", "utc_offset"} & values.keys():
+        suite.next_run_at = eval_service.next_run(suite, datetime.now(timezone.utc))
     await session.commit()
     return await _suite_out(session, suite)
 
