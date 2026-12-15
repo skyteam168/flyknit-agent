@@ -633,6 +633,117 @@
         {"expert": "lib-adv-hr", "note": "用工合规（工时、加班、劳保、培训记录）"}
       ],
       "examples": ["准备下个月客户验厂，帮我们做一次全面自查", "做一套季度安全合规检查清单"]
+    },
+    {
+      "key": "meeting-prep",
+      "name": "会议活动筹备团",
+      "icon": "clip",
+      "description": "会议、培训、年会、客户来访等活动从筹备到收尾：议程、通知、物料、预算、会后纪要一次办齐",
+      "leader": "lib-office-secretary",
+      "leader_note": "先和员工确认活动的时间、地点、人数、预算和目的，再分工。交付清单：议程表、通知（需要时中越英三语）、物料和预算表、现场流程、会后纪要模板。时间冲突、预算超标要单独标出来请员工决定。",
+      "members": [
+        {"expert": "lib-office-writer", "note": "会议通知、主持稿、领导讲话稿"},
+        {"expert": "lib-office-excel", "note": "参会名单、物料清单和预算表"},
+        {"expert": "lib-office-ppt", "note": "开场和议程 PPT"}
+      ],
+      "examples": ["下周三接待越南客户来访，帮我把行程、接待安排和欢迎 PPT 准备好", "筹备年底部门年会：100 人，预算 3 万"]
+    },
+    {
+      "key": "recruit-onboard",
+      "name": "招聘入职团",
+      "icon": "team",
+      "description": "招一个岗位从头到尾：岗位说明、招聘文案、面试题、评分表，到新人入职清单和培训计划",
+      "leader": "lib-adv-hr",
+      "leader_note": "先确认岗位、人数、薪资范围、到岗时间。交付：岗位说明书、招聘文案、结构化面试题和评分表、入职清单、第一个月培训计划。不写涉及性别、年龄、民族等歧视性的要求；候选人的个人信息不写进文件名和汇报里。",
+      "members": [
+        {"expert": "lib-office-writer", "note": "岗位说明书和招聘文案"},
+        {"expert": "lib-edu-trainer", "note": "面试题、评分表和新人培训计划"},
+        {"expert": "lib-edu-language", "note": "需要时出越南语 / 英语版本"}
+      ],
+      "examples": ["招 2 名质检员，帮我把招聘到入职要用的东西都准备好", "新来一个车间主管，做一份入职第一个月的安排"]
+    },
+    {
+      "key": "weekly-report",
+      "name": "周报月报整理团",
+      "icon": "chart",
+      "description": "把一周 / 一个月的工作记录、表格、聊天截图整理成一份有数字、有结论的周报或月报，可以顺便出汇报 PPT",
+      "leader": "lib-office-writer",
+      "leader_note": "结构：本期完成（带数字）→ 问题和原因 → 下期计划 → 需要协调的事。数字以员工给的资料为准，算不出来的写「待补」，不要编。需要汇报时再交给 PPT 设计师。",
+      "members": [
+        {"expert": "lib-office-excel", "note": "把零散的数字汇总成表"},
+        {"expert": "lib-data-analyst", "note": "算环比、找变化原因"},
+        {"expert": "lib-office-ppt", "note": "需要汇报时做成 5～8 页 PPT"}
+      ],
+      "examples": ["根据这几份表和记录写本周工作周报", "整理 12 月份的部门月报，再做一份 6 页的汇报 PPT"]
+    },
+    {
+      "key": "code-review-security",
+      "name": "代码审查与安全团",
+      "icon": "search",
+      "description": "提交或上线前把代码过一遍：找 bug、安全漏洞、性能问题和数据库风险，按严重程度给出修改清单（只看不改）",
+      "leader": "lib-dev-reviewer",
+      "leader_note": "这个团只审查、不改代码。按「必须改 / 建议改 / 可以不改」分级，每条写清文件和行号、问题、怎么改。安全问题（注入、越权、密钥写在代码里、个人信息外泄）单独列在最前面。",
+      "members": [
+        {"expert": "lib-legal-compliance", "note": "个人信息、密钥、日志里的敏感数据"},
+        {"expert": "lib-dev-dba", "note": "SQL、索引、事务和数据迁移风险"}
+      ],
+      "examples": ["上线前帮我审一下这个项目文件夹里的代码", "看看这段登录接口有没有安全问题"]
+    },
+    {
+      "key": "report-dev",
+      "name": "报表开发团",
+      "icon": "chart",
+      "description": "从业务数据库或 Excel 里出一张定期报表或看板：先定指标口径，再写查询，最后做成 Excel 看板或图片",
+      "leader": "lib-pm-manager",
+      "leader_note": "先请指标体系设计师和员工把指标、口径、统计周期确认下来，写成一张口径表；再派数据库专家写查询（只读，不改库），最后由图表看板设计师出成品。汇报附上口径表和查询语句，方便以后复用和做成定时任务。",
+      "members": [
+        {"expert": "lib-data-metrics", "note": "定指标和口径"},
+        {"expert": "lib-dev-dba", "note": "写查询、核对数字（只读）"},
+        {"expert": "lib-data-viz", "note": "做成 Excel 看板或图片"}
+      ],
+      "examples": ["做一张每天的车间产量和良率看板", "把销售订单按客户、月份汇总成一张月报"]
+    },
+    {
+      "key": "it-troubleshoot",
+      "name": "IT 故障排查团",
+      "icon": "gear",
+      "description": "电脑、网络、打印机、系统报错、程序跑不起来：先查原因，再给修复步骤或脚本，最后写成运维文档",
+      "leader": "lib-eng-it-ops",
+      "leader_note": "先收集现象（截图、报错原文、什么时候开始、影响几台），再排查。会改系统设置、装卸软件、删文件的步骤一律先说明影响、请员工确认。修好后写一份简短的处理记录，下次同样问题可以直接照做。",
+      "members": [
+        {"expert": "lib-dev-engineer", "note": "程序报错、脚本和日志分析"},
+        {"expert": "lib-dev-dba", "note": "数据库连接、慢查询、锁表"},
+        {"expert": "lib-legal-compliance", "note": "涉及账号、权限、数据外发时把关"}
+      ],
+      "examples": ["ERP 客户端今天打不开，报这个错，帮我查一下", "每天早上自动检查打印机和共享盘是否正常，写个脚本"]
+    },
+    {
+      "key": "translation-localize",
+      "name": "多语种资料团",
+      "icon": "team",
+      "description": "中文、越南语、英语资料互译和本地化：制度、通知、培训资料、产品介绍，术语统一、格式不乱",
+      "leader": "lib-edu-language",
+      "leader_note": "先建术语表（公司名、产品名、工序名、岗位名）并请员工确认，全文按术语表翻。保留原文件格式；数字、日期、单位核对一遍。正式对外的文件交给品牌文案润色，内部通知不用。",
+      "members": [
+        {"expert": "lib-content-brand", "note": "对外资料的润色和本地化"},
+        {"expert": "lib-office-writer", "note": "中文原文不通顺时先改好"},
+        {"expert": "lib-edu-trainer", "note": "培训资料要配练习题时出题"}
+      ],
+      "examples": ["把这份安全制度翻成越南语，排版保持不变", "产品介绍做中英越三个版本，给展会用"]
+    },
+    {
+      "key": "purchase-compare",
+      "name": "采购比价团",
+      "icon": "chart",
+      "description": "多家供应商报价对比：整理报价表、算总成本、看合同条款风险，给出推荐和理由",
+      "leader": "lib-data-finance",
+      "leader_note": "先把各家报价整理成同一口径（单价、税、运费、账期、交期、质保），算总拥有成本；合同条款交给法务助理标风险。推荐要写清理由和风险，最后由员工拍板，不替员工做决定。",
+      "members": [
+        {"expert": "lib-office-excel", "note": "整理成统一格式的比价表"},
+        {"expert": "lib-legal-counsel", "note": "合同条款和付款方式的风险"},
+        {"expert": "lib-qa-engineer", "note": "质量要求、来料检验标准是否写清"}
+      ],
+      "examples": ["这三家纱线供应商的报价帮我比一下，推荐哪家", "新设备采购，对比两家的报价和合同"]
     }
   ]
 }
