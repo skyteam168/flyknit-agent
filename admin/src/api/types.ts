@@ -1280,8 +1280,35 @@ export interface EvalSuite {
   created_by: string
   updated_at: string
   last_run: EvalRunSummary | null
+  /** 从内置题库导入的：题库里的编号 */
+  library_id: string
+  /** 定时自动跑；空对象 = 只手动跑 */
+  schedule: Partial<UnattendedSchedule>
+  schedule_text: string
+  utc_offset: number
+  next_run_at: string | null
+  /** 掉分时提醒发到这些部门 / 电脑 */
+  notify_departments: string[]
+  notify_devices: number[]
 }
-export type EvalSuiteIn = Pick<EvalSuite, 'name' | 'description' | 'expert_id' | 'device_id' | 'permission' | 'pass_score' | 'cases'>
+export type EvalSuiteIn = Pick<EvalSuite, 'name' | 'description' | 'expert_id' | 'device_id' | 'permission' | 'pass_score' | 'cases'
+  | 'schedule' | 'utc_offset' | 'notify_departments' | 'notify_devices'>
+export interface EvalLibraryItem {
+  id: string
+  name: string
+  description: string
+  expert_id: string
+  expert_name: string
+  /** 指定的专家还没导入：导入后先用普通办事助手 */
+  expert_missing: boolean
+  cases: number
+  imported: boolean
+}
+export interface EvalLibraryImport {
+  created: string[]
+  skipped: string[]
+  missing_experts: string[]
+}
 export interface EvalCheck {
   name: string
   ok: boolean

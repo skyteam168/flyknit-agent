@@ -17,7 +17,7 @@ from sqlalchemy.engine import make_url
 from . import __version__, db
 from .config import Settings, get_settings
 from .routers import admin, agents, channels, chats, client, commands, departments, evals, events, grants, hooks, observability, plugins, tool_rules, console, experts, feedback, gateway, instructions, landing, mcp, mcp_runtime, mobile, mobile_meetings, mobile_releases, releases, speech, subtasks, teams, notices, dlp, unattended, shares, runtimes, images, skill_suites, home_scenes, brand_kits, data_sources, run_outcomes, user_connectors
-from .services import audit_chain, skill_market, channel_hub, housekeeping, mobile_meeting, telemetry, unattended_service, usage_store
+from .services import audit_chain, eval_service, skill_market, channel_hub, housekeeping, mobile_meeting, telemetry, unattended_service, usage_store
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
@@ -116,6 +116,8 @@ async def lifespan(app: FastAPI):
     channels = asyncio.create_task(channel_hub.hub.supervise(db.get_sessionmaker(), app.state.http))
     # 无人值守任务：按时间表派到常开的执行机（总开关默认关，关着时只顺延不派发）
     unattended = asyncio.create_task(unattended_service.run_forever(db.get_sessionmaker()))
+    # 回归评测：设了时间表的题集到点自动跑（没设时间表的题集不动，docs/evals.md）
+    evals_timer = asyncio.create_task(eval_service.run_forever(db.get_sessionmaker()))
     # OpenTelemetry 导出（总开关默认关）：每 5 秒把队列里的追踪批量发给采集器
     otel = asyncio.create_task(telemetry.run_forever(db.get_sessionmaker()))
     # 审计日志防篡改：把写入几秒后的审计记录按顺序接到哈希链上（docs/audit-chain.md）
@@ -125,7 +127,7 @@ async def lifespan(app: FastAPI):
 
     yield
 
-    for task in (channels, unattended, otel, meetings, *([chain] if chain else [])):
+    for task in (channels, unattended, evals_timer, otel, meetings, *([chain] if chain else [])):
         task.cancel()
         with suppress(asyncio.CancelledError):
             await task

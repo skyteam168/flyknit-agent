@@ -1,5 +1,5 @@
 import { del, download, downloadPost, get, patch, post, put, request, upload } from './http'
-import type { ObservabilityConfig, ObservabilityIn, EvalRunDetail, EvalRunSummary, EvalSuite, EvalSuiteIn, HookCallRow, HookIn, HookItem, HookTestResult, Department, DeviceAccess, ItemScope, LayerPolicy, ScopeKind, SlashCommand, ToolRule, PluginItem, PluginMarket, PluginPreview, TaskGrant, EventTrigger, EventRun, UnattendedJob, UnattendedJobIn, UnattendedRun,
+import type { ObservabilityConfig, ObservabilityIn, EvalLibraryImport, EvalLibraryItem, EvalRunDetail, EvalRunSummary, EvalSuite, EvalSuiteIn, HookCallRow, HookIn, HookItem, HookTestResult, Department, DeviceAccess, ItemScope, LayerPolicy, ScopeKind, SlashCommand, ToolRule, PluginItem, PluginMarket, PluginPreview, TaskGrant, EventTrigger, EventRun, UnattendedJob, UnattendedJobIn, UnattendedRun,
   ChannelBinding,
   ChannelMessageRow,
   DingTalkConfig,
@@ -301,6 +301,9 @@ export const api = {
   runEval: (id: number, note: string) => post<EvalRunSummary>(`/evals/${id}/run`, { note }),
   evalRuns: (id: number) => get<{ items: EvalRunSummary[] }>(`/evals/${id}/runs`),
   evalRun: (runId: number) => get<EvalRunDetail>(`/evals/runs/${runId}`),
+  evalLibrary: () => get<{ items: EvalLibraryItem[] }>('/evals/library'),
+  importEvalLibrary: (ids: string[], deviceId: number | null) =>
+    post<EvalLibraryImport>('/evals/library/import', { ids, device_id: deviceId }),
   observability: () => get<ObservabilityConfig>('/observability'),
   saveObservability: (body: ObservabilityIn) => put<ObservabilityConfig>('/observability', body),
   testObservability: () => post<{ ok: boolean; error: string; latency_ms: number }>('/observability/test', {}),
