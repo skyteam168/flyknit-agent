@@ -77,6 +77,9 @@ public sealed partial class AgentLoop
         // AI 审核员（自动审核，见 Security/ActionReview）：这一轮的次数 / 被拒计数，和给它看的前几步
         private readonly ReviewBudget reviewBudget = new();
         private readonly List<string> recentSteps = new();
+        // 插话：这一轮开始时用户的原话（原任务），和这一轮读到过几次插话（见 InterjectionGuidance）
+        private readonly string? originalTask;
+        private int interjectionRounds;
 
         // ── 当前这一轮的工具执行（每轮开始执行工具前重置，见 RunToolCallsAsync） ──
         private LoopVerdict verdict;
@@ -112,6 +115,7 @@ public sealed partial class AgentLoop
             this.extraBody = extraBody;
 
             trace = new Trace(ctx.ConversationId);
+            originalTask = history.LastOrDefault(m => m.Role == ChatRole.User)?.Content;
             // 这次任务的「本任务内不再询问」：上层（主助手）带了就用上层的，派出去的专家、子代理经 ToolContext 拿到同一份
             ctx.SessionApprovals ??= loop._sessionApprovals;
             tools = ToolsNow();
