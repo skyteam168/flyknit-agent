@@ -880,6 +880,28 @@ export interface PluginItem {
   updated_at: string
 }
 
+/** 插件市场里的一项（routers/plugins.py marketplace） */
+export interface PluginMarketItem {
+  id: string
+  name: string
+  description: string
+  version: string
+  category: string
+  /** 导入时用的目录；supported 为 false 时为空 */
+  subdir: string
+  supported: boolean
+  /** 不能直接导入的原因 */
+  reason: string
+  /** 已经装过的版本；没装过为 null */
+  installed_version: string | null
+}
+
+export interface PluginMarket {
+  name: string
+  owner: string
+  items: PluginMarketItem[]
+}
+
 export interface PluginPreview {
   id: string
   name: string

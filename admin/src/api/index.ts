@@ -1,5 +1,5 @@
 import { del, download, downloadPost, get, patch, post, put, request, upload } from './http'
-import type { ObservabilityConfig, ObservabilityIn, EvalLibraryImport, EvalLibraryItem, EvalRunDetail, EvalRunSummary, EvalSuite, EvalSuiteIn, HookCallRow, HookIn, HookItem, HookTestResult, Department, DeviceAccess, ItemScope, LayerPolicy, ScopeKind, SlashCommand, ToolRule, PluginItem, PluginPreview, TaskGrant, EventTrigger, EventRun, UnattendedJob, UnattendedJobIn, UnattendedRun,
+import type { ObservabilityConfig, ObservabilityIn, EvalLibraryImport, EvalLibraryItem, EvalRunDetail, EvalRunSummary, EvalSuite, EvalSuiteIn, HookCallRow, HookIn, HookItem, HookTestResult, Department, DeviceAccess, ItemScope, LayerPolicy, ScopeKind, SlashCommand, ToolRule, PluginItem, PluginMarket, PluginPreview, TaskGrant, EventTrigger, EventRun, UnattendedJob, UnattendedJobIn, UnattendedRun,
   ChannelBinding,
   ChannelMessageRow,
   DingTalkConfig,
@@ -214,15 +214,19 @@ export const api = {
     form.append('file', file)
     return request<PluginPreview>('/plugins/preview', { method: 'POST', body: form, query: { rename: renameQuery(renames) } })
   },
-  uploadPlugin: (file: File, departments: string[], required: boolean, renames: Record<string, string> = {}) => {
+  uploadPlugin: (file: File, departments: string[], required: boolean, renames: Record<string, string> = {}, hold = false) => {
     const form = new FormData()
     form.append('file', file)
     return request<PluginItem>('/plugins/upload', {
-      method: 'POST', body: form, query: { departments, required, rename: renameQuery(renames) },
+      method: 'POST', body: form, query: { departments, required, rename: renameQuery(renames), hold },
     })
   },
-  importPlugin: (url: string, departments: string[], required: boolean, renames: Record<string, string> = {}) =>
-    post<PluginItem>('/plugins/import', { url, departments, required, renames }),
+  /** 浏览插件市场（Claude Code 的 marketplace 仓库）：只列出来，不安装 */
+  pluginMarket: (url: string) => post<PluginMarket>('/plugins/marketplace', { url }),
+  previewPluginUrl: (url: string, subdir: string, renames: Record<string, string> = {}) =>
+    post<PluginPreview>('/plugins/preview-url', { url, subdir, renames }),
+  importPlugin: (url: string, departments: string[], required: boolean, renames: Record<string, string> = {}, subdir = '', hold = false) =>
+    post<PluginItem>('/plugins/import', { url, departments, required, renames, subdir, hold }),
   updatePlugin: (id: string, body: Partial<{ enabled: boolean; required: boolean; departments: string[] }>) =>
     patch<PluginItem>(`/plugins/${encodeURIComponent(id)}`, body),
   deletePlugin: (id: string) => del(`/plugins/${encodeURIComponent(id)}`),
