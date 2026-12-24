@@ -475,6 +475,7 @@ powershell -ExecutionPolicy Bypass -File scripts\publish-client.ps1 -Version 0.2
 > 再把 `publish\FlyknitBuddy` 整个文件夹压成 zip。
 
 > GitHub Actions 也会自动编译：推送代码后在 Actions 页面下载 `FlyknitBuddy-win-x64`。
+> 为了不超出 GitHub 免费额度，检查只跑改到的部分（改了 `client/` 才编译 Windows 端）；Mac 检查和 Mac 打包默认不跑，要时在 Actions → CI → Run workflow 勾选 mac，或给 PR 打 `run-mac` 标签。
 
 ---
 

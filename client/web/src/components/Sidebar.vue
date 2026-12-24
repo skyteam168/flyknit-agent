@@ -400,13 +400,24 @@ function showMore() {
   clearTimeout(moreTimer)
   const rect = moreBtn.value?.getBoundingClientRect()
   if (rect) {
-    const height = 3 * 40 + 16
+    // 先按条目数估一个高度放好位置（原来写死 3 行，条目一多在小屏幕上就超出窗口底部被裁掉），
+    // 渲染出来后再按真实高度校正一次；实在放不下时卡片自己滚动（CSS max-height）
+    const height = (Math.max(moreNav.value.length, 1) + 1) * 42 + 26
     morePos.value = {
       x: Math.min(rect.right + 6, window.innerWidth - 230),
       y: Math.max(8, Math.min(rect.top - 8, window.innerHeight - height - 8)),
     }
+    void nextTick(fitMoreCard)
   }
   moreOpen.value = true
+}
+const moreCard = ref<HTMLElement>()
+function fitMoreCard() {
+  const el = moreCard.value
+  if (!el) return
+  const h = el.offsetHeight
+  const y = Math.max(8, Math.min(morePos.value.y, window.innerHeight - h - 8))
+  if (y !== morePos.value.y) morePos.value = { ...morePos.value, y }
 }
 function hideMoreSoon() {
   clearTimeout(moreTimer)
@@ -846,6 +857,7 @@ function openSearchPalette() {
     <Teleport to="body">
       <div
         v-if="moreOpen"
+        ref="moreCard"
         class="more-card"
         role="menu"
         :style="{ left: `${morePos.x}px`, top: `${morePos.y}px` }"
@@ -1540,12 +1552,18 @@ function openSearchPalette() {
   position: fixed;
   z-index: 50;
   width: 216px;
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
   padding: 8px;
   border-radius: 14px;
   background: var(--cloth);
   border: 1px solid var(--line);
   box-shadow: var(--shadow-pop);
   animation: pop 120ms ease-out;
+}
+.more-card > * {
+  /* 竖排 + 可滚动时子项默认会被压扁叠在一起，固定高度不让压 */
+  flex: none;
 }
 .more-card button {
   display: flex;
