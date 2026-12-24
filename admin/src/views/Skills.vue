@@ -9,6 +9,8 @@ import { bytes, dateTime } from '@/utils/format'
 import SkillEditor from '@/components/SkillEditor.vue'
 import ScopeTag from '@/components/ScopeTag.vue'
 import SuitesPanel from './skills/SuitesPanel.vue'
+import SourcesPanel from './skills/SourcesPanel.vue'
+import StarterBanner from './skills/StarterBanner.vue'
 import { get } from '@/api/http'
 
 const skills = ref<Skill[]>([])
@@ -68,7 +70,8 @@ const requiredCount = computed(() => skills.value.filter((s) => s.required && s.
 
 // ---------- 导入 ----------
 const importDialog = ref(false)
-const importMode = ref<'url' | 'file'>('url')
+const importMode = ref<'source' | 'url' | 'file'>('source')
+const sourcesPanel = ref<InstanceType<typeof SourcesPanel> | null>(null)
 const importUrl = ref('')
 const importRequired = ref(false)
 const importing = ref(false)
@@ -76,8 +79,13 @@ const importing = ref(false)
 function openImport() {
   importUrl.value = ''
   importRequired.value = false
-  importMode.value = 'url'
+  importMode.value = 'source'
   importDialog.value = true
+}
+async function importedFromSource(names: string[]) {
+  reportImported(names)
+  importDialog.value = false
+  await load()
 }
 function reportImported(names: string[]) {
   ElMessage.success(names.length ? `已导入 ${names.length} 个技能：${names.join('、')}` : '没有找到可导入的技能')
@@ -140,7 +148,7 @@ async function remove(s: Skill) {
     <div class="page-head">
       <div>
         <h1>技能库</h1>
-        <p>集中管理员工端可用的技能包：可以自己写、让 AI 按描述写，也可以从 GitHub 导入。「必装」的技能会自动下发到每台电脑，其余的员工可以在技能市场里自行安装。</p>
+        <p>集中管理员工端可用的技能包：可以自己写、让 AI 按描述写，也可以从推荐来源或 GitHub 导入。「必装」的技能会自动下发到每台电脑，其余的员工可以在技能市场里自行安装。</p>
       </div>
       <div class="toolbar">
         <el-input v-model="keyword" :prefix-icon="Search" placeholder="搜索技能" clearable style="width: 200px" />
@@ -152,6 +160,7 @@ async function remove(s: Skill) {
 
     <el-tabs v-model="tab">
       <el-tab-pane label="全部技能" name="skills">
+    <StarterBanner @done="load" />
     <el-alert v-if="missingCount" type="error" show-icon :closable="false" class="missing-alert"
       :title="`有 ${missingCount} 个技能的技能包文件不在服务器上，员工安装时会提示「技能包文件丢失」`">
       <template #default>
@@ -223,17 +232,19 @@ async function remove(s: Skill) {
 
     <SkillEditor v-model="editorOpen" :name="editing" @saved="load" />
 
-    <el-dialog v-model="importDialog" title="导入技能" width="560px">
+    <el-dialog v-model="importDialog" title="导入技能" :width="importMode === 'source' ? '780px' : '560px'" top="6vh" destroy-on-close>
       <el-segmented
         v-model="importMode"
         :options="[
+          { label: '推荐来源', value: 'source' },
           { label: '从链接导入', value: 'url' },
           { label: '上传 zip', value: 'file' },
         ]"
         block
       />
       <div class="import-body">
-        <template v-if="importMode === 'url'">
+        <SourcesPanel v-if="importMode === 'source'" ref="sourcesPanel" @imported="importedFromSource" />
+        <template v-else-if="importMode === 'url'">
           <el-input v-model="importUrl" :prefix-icon="Link" placeholder="https://github.com/owner/repo/tree/main/skills/xxx" />
           <p class="hint">支持 GitHub 仓库或子目录页面链接，也支持任意技能包 zip 的下载链接。一个仓库里有多个技能时会全部导入。</p>
         </template>
@@ -242,11 +253,13 @@ async function remove(s: Skill) {
           <div class="el-upload__text">把技能包 zip 拖到这里，或<em>点击选择</em></div>
           <template #tip><p class="hint">内网离线环境用。zip 里每个含 SKILL.md 的目录算一个技能。</p></template>
         </el-upload>
-        <el-checkbox v-model="importRequired">设为必装（自动下发到所有电脑）</el-checkbox>
+        <el-checkbox v-if="importMode !== 'source'" v-model="importRequired">设为必装（自动下发到所有电脑）</el-checkbox>
       </div>
       <template #footer>
         <el-button @click="importDialog = false">取消</el-button>
         <el-button v-if="importMode === 'url'" type="primary" :loading="importing" @click="importFromUrl">导入</el-button>
+        <el-button v-if="importMode === 'source' && sourcesPanel?.current" type="primary" :loading="sourcesPanel?.importing"
+          :disabled="!sourcesPanel?.picked.length" @click="sourcesPanel?.doImport()">导入选中的 {{ sourcesPanel?.picked.length }} 个</el-button>
       </template>
     </el-dialog>
   </div>

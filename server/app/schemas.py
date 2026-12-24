@@ -463,10 +463,20 @@ class AdminSkillOut(SkillOut):
 
 
 class SkillImportIn(BaseModel):
-    """从链接导入：GitHub 仓库/子目录页面链接，或任意技能包 zip 的下载链接。"""
+    """从链接导入：GitHub 仓库/子目录页面链接，或任意技能包 zip 的下载链接；或者从推荐来源（source）导入。"""
 
-    url: str
+    url: str = ""
     required: bool = False
+    #: 推荐来源的 id（app/skill_sources.json）。填了就不看 url
+    source: str = ""
+    #: 只导入这几个（先浏览再勾选）。不填 = 全部导入（老调用方不受影响）
+    names: list[str] | None = None
+    #: False = 导入后先停用，IT 看过再打开下发
+    enabled: bool = True
+
+
+class SkillSourceBrowseIn(BaseModel):
+    source: str
 
 
 class SkillPatch(BaseModel):

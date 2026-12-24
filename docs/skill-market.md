@@ -55,7 +55,21 @@
   结果带 `home_scenes_enabled`，总开关没开时后台提醒。总览每个套件多一个 `scenes`（模板编号、标题、`exists`）。
   员工端只在看得到这位专家时才拿到 `expert_id`（见 docs/home-scenes.md）。
 
+## 推荐来源与一键开通
+
+- **推荐来源**：`server/app/skill_sources.json`（随服务端发布，只是地址、目录和说明）。后台 `GET /api/v1/admin/skills/sources`；
+  `POST /skills/sources/browse {source}` 下载并列出技能（名字、说明、文件数、带不带脚本、库里有没有同名的），**不导入**；
+  `POST /skills/import` 多了 `source`、`names`（只导入勾选的，不填 = 全部，老调用方不变）、`enabled`（False = 导入后先停用，停用的不下发，也不能必装）。
+  `subdir` 只看仓库里某个目录（`services/skill_sources.only_subdir`；技能库原来的 `filter_subdir` 只认「子目录就是一个技能」，指到插件目录时会把整个仓库导进来）。
+  按来源的 `category` 归类；来源记 GitHub 目录链接。下载和检查走 `skill_library` 原来那套。界面：「技能库 → 导入技能 → 推荐来源」（`admin/src/views/skills/SourcesPanel.vue`）。
+  现有：Anthropic 官方插件目录的制造业、官方技能库（文档与办公）、知识工作插件的运营 / 数据 / 人力资源 / 财务 / 客户服务、社区 obra/superpowers（开发流程），都是 Apache-2.0 / MIT。
+  清单里只放能被技能库直接解析的仓库（`claude-code` 主仓库文件超过 2000 个、`superpowers` 当插件导入会因为命令钩子被拒，但当技能导入没问题）。
+- **一键开通**：`suites.json` 里标 `recommended` 的行业套件（通用办公、数据分析、人事行政、项目质量、生产制造），总览多返回 `recommended`。
+  还没建过时技能库页顶上提示（`StarterBanner.vue`），点了调原来的 `industry/import`（不建专家、不建卡片、全公司），已有的不覆盖；「不用了」记在浏览器里。
+
 ## 测试
+
+- 服务端 `tests/test_skill_sources.py`：清单合法、只看指定目录、拒绝不存在 / 越界的目录、浏览不导入、只导入勾选的、先停用不下发、打开后下发、已有标记、推荐套件。
 
 - 服务端 `tests/test_skill_market.py`：分类校验、套件增删改查与校验、员工端按部门和技能范围过滤、内置技能导入 / 不覆盖 / 删除后不再导入；
   行业套件不自动导入、按需导入 + 部门范围、缺内置技能时的处理、再导入不覆盖、26 个技能包都合法；通用办公没有专家、卡片不关联专家；行业专家默认不建、发布 / 草稿、按部门下发、不覆盖、模板合法；首页卡片默认不建、范围、关联专家、不动已导入的同一模板；`sizes` 尺寸 / 补底色 / 智能裁剪；单证脚本的合计、大写金额、PL 不出价格、不覆盖同名文件。

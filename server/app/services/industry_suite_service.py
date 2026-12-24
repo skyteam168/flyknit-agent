@@ -85,7 +85,7 @@ async def overview(session: AsyncSession) -> list[dict[str, Any]]:
                            "file_missing": row is not None and not (storage / f"{n}.zip").exists()})
         repair = any(x["file_missing"] and x["bundled"] for x in skills)
         out.append({"id": t["id"], "name": t["name"], "description": t["description"], "theme": t["theme"],
-                    "icon": t["icon"], "skills": skills, "installed": t["id"] in suite_ids, "needs_repair": repair,
+                    "icon": t["icon"], "recommended": bool(t.get("recommended")), "skills": skills, "installed": t["id"] in suite_ids, "needs_repair": repair,
                     "expert": _expert_overview(experts.get(t["id"]), existing),
                     "scenes": [{"id": i, "title": home_titles[i], "exists": i in imported_scenes}
                                for i in t.get("scenes", []) if i in home_titles]})
