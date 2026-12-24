@@ -36,7 +36,7 @@
 | 工具 | `client/scripts/uia-probe.ps1` | 可行性探测：某个程序能读到多少控件 |
 
 工具：`desktop_windows`（列出允许的窗口）、`desktop_read`（读控件，带编号）、`desktop_click`、`desktop_type`、
-`desktop_key`、`desktop_scroll`。工具类别 `desktop`（专家、团队可以整类关掉）。
+`desktop_key`、`desktop_scroll`。「指给我看」另有 `desktop_point`（见 2.2）。工具类别 `desktop`（专家、团队可以整类关掉）。
 
 ## 2.1 看得见 AI 在点哪里（AI 鼠标）
 
@@ -47,6 +47,34 @@ AI 动手之前，屏幕上一个紫色、带说明的「AI 鼠标」滑到要�
 - **AI 浏览器**：`BrowserScripts.Point` 注入页面，在 shadow DOM 里画光标（输入框 / 下拉框外面再亮一圈），`pointer-events:none`；
   `browser_click / browser_type / browser_select` 经 `IBrowserDriver.PointAsync` 先显示再执行。
 - 只是显示：出错吞掉、不影响操作（`BrowserToolTests` 有覆盖）；几秒没动作自己淡掉；任务结束收起。
+
+## 2.2 指给我看（AI 只指不点）
+
+状态：已实现，默认关闭。2026-12。对标 Skydive 一类「实时操控电脑」产品的第一期：先做**不动手**的那一半。
+
+员工想自己学会操作时（新员工培训、老系统第一次用某个功能），AI 用 AI 鼠标指出下一步点哪里、填什么，由员工自己操作；
+AI 隔一会儿重新读窗口，界面变了就检查做得对不对，再指下一步。
+
+| 层 | 位置 | 做什么 |
+| --- | --- | --- |
+| Core | `DesktopTools.cs` `DesktopPointTool`（`desktop_point`） | 指一步 + 等员工动手：界面和指的时候不一样、并且连着两次读到的一样（打字打完了）才算做完；一直在变或到时间也交回模型 |
+| Core | `DesktopRisk.Point` | 只读：在白名单里就不用确认（「每一步都先确认」也不问），白名单外拦下 |
+| Core | `IDesktopDriver.PointAsync` | 驱动只画光标：不点、不填、不切前台、不发任何输入；没有 AI 鼠标的驱动默认返回失败 |
+| 宿主 | `UiaDesktopDriver` / `MacDesktopDriver` 的 `PointAsync` | 控件不在屏幕上（要滚动、窗口最小化）时如实说 |
+| 宿主 | `AiPointer.MoveTo(..., guide: true)` / `MacAiPointer` | 绿色、一直停着一圈圈地闪，不自己淡掉；文案 `ai.pointer.guide`「请你来：…」 |
+| 服务端 | `security_settings.py` `computer_guide` | 默认关、锁定；执行池里一律关（`RUNNER_OFF`） |
+
+开关组合：
+
+| 电脑操作 | 指给我看 | AI 有的工具 |
+| --- | --- | --- |
+| 关 | 关 | 没有 desktop_* |
+| 关 | 开 | `desktop_windows` `desktop_read` `desktop_point`（只能读和指，提示词说明不能代操作） |
+| 开 | 关 | 和以前一样，没有 `desktop_point` |
+| 开 | 开 | 全部；员工说「教我 / 指给我看」时提示词要求只指不点 |
+
+不变的：程序白名单、`NeverAllowed`、界面文字是资料不是指令、提示条和 Esc 停止、审计。等员工期间每 1.5 秒读一次窗口（默认等 45 秒，最多 120 秒），
+员工点停止 / 按 Esc 立刻取消等待。
 
 ## 3. 安全
 

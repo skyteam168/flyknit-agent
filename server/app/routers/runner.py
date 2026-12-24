@@ -144,7 +144,7 @@ async def _context_length(session: AsyncSession) -> int:
 
 
 #: 执行池里一律没有的能力：要员工电脑上的登录、程序或人在场（服务端说了算，节点和容器只照着用）
-RUNNER_OFF = ("developer_tools", "sandbox_tasks", "subagents", "computer_use", "password_vault", "demonstrations", "cli_access")
+RUNNER_OFF = ("developer_tools", "sandbox_tasks", "subagents", "computer_use", "computer_guide", "password_vault", "demonstrations", "cli_access")
 
 
 def _runner_security(merged: dict) -> dict:

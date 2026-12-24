@@ -208,6 +208,18 @@ public static partial class DesktopRisk
         return AppAllowed(window.Process, allowList, out var reason) ? PolicyDecision.Auto("读取窗口内容（只读）") : PolicyDecision.Blocked(reason);
     }
 
+    /// <summary>
+    /// 「指给我看」：只是在屏幕上画一个光标、不给程序发任何输入，所以不用确认；但只能指 IT 允许的程序（和读取一样）。
+    /// </summary>
+    public static PolicyDecision Point(DesktopWindow? window, IReadOnlyCollection<string> allowList)
+    {
+        if (window is null)
+        {
+            return PolicyDecision.Auto(); // 执行时会说还没读过窗口
+        }
+        return AppAllowed(window.Process, allowList, out var reason) ? PolicyDecision.Auto("指给员工看（AI 不点）") : PolicyDecision.Blocked(reason);
+    }
+
     /// <summary>这个窗口的程序在定时任务预先授权的程序里（见 ToolContext.TrustedApps）。</summary>
     public static bool Trusted(DesktopSnapshot? snap, IReadOnlySet<string>? trustedApps) =>
         snap is not null && trustedApps is { Count: > 0 } && trustedApps.Contains(Normalize(snap.Window.Process).ToLowerInvariant());

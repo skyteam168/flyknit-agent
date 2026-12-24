@@ -18,10 +18,13 @@ internal static class MacAiPointer
     private const double TipX = 16;
     private const double TipY = 16;
     private static readonly (byte R, byte G, byte B) Indigo = (0x1E, 0x66, 0xFD);
+    // 「指给我看」用绿色：员工一眼分得清「AI 在点」和「请你点这里」
+    private static readonly (byte R, byte G, byte B) Guide = (0x16, 0xA3, 0x4A);
 
     private static IntPtr _panel;
     private static IntPtr _ring;
     private static IntPtr _bubble;
+    private static IntPtr _arrow;
     private static IntPtr _label;
     private static bool _placed;
     private static int _generation;
@@ -38,14 +41,20 @@ internal static class MacAiPointer
         }
     }
 
-    /// <summary>滑到 (x, y)（全局坐标，左上角原点），说明文字换成 <paramref name="text"/>。</summary>
-    public static void MoveTo(double x, double y, string text)
+    /// <summary>
+    /// 滑到 (x, y)（全局坐标，左上角原点），说明文字换成 <paramref name="text"/>。
+    /// <paramref name="guide"/>：「指给我看」，绿色、一直停在那里一圈圈地闪（等员工自己点），不自己淡掉。
+    /// </summary>
+    public static void MoveTo(double x, double y, string text, bool guide = false)
     {
         if (_panel == IntPtr.Zero)
         {
             Create();
         }
         SetText(text);
+        var color = guide ? Guide : Indigo;
+        ObjC.Send(_arrow, ObjC.Sel("setFillColor:"), ObjC.CgColor(color.R, color.G, color.B));
+        ObjC.Send(ObjC.Send(_bubble, ObjC.Sel("layer")), ObjC.Sel("setBackgroundColor:"), ObjC.CgColor(color.R, color.G, color.B));
         var generation = ++_generation;
         ObjC.SendDouble(_panel, ObjC.Sel("setAlphaValue:"), 1);
         if (!_placed || !IsVisible)
@@ -56,9 +65,12 @@ internal static class MacAiPointer
             _placed = true;
         }
         Animate(0.32, () => ObjC.SendRectBool(Animator(_panel), ObjC.Sel("setFrame:display:"), FrameFor(x, y), true));
-        Ripple(0.32);
-        // 3.5 秒内没有下一步就淡掉
-        _ = FadeLaterAsync(generation);
+        Ripple(0.32, repeat: guide);
+        if (!guide)
+        {
+            // 3.5 秒内没有下一步就淡掉
+            _ = FadeLaterAsync(generation);
+        }
     }
 
     public static void HideNow()
@@ -114,7 +126,7 @@ internal static class MacAiPointer
     }
 
     /// <summary>落下时一圈波纹：滑到位以后（延迟 <paramref name="delay"/> 秒）放大并淡出。</summary>
-    private static void Ripple(double delay)
+    private static void Ripple(double delay, bool repeat = false)
     {
         ObjC.Send(_ring, ObjC.Sel("removeAllAnimations"));
         var begin = CACurrentMediaTime() + delay;
@@ -128,6 +140,12 @@ internal static class MacAiPointer
             ObjC.Send(animation, ObjC.Sel("setToValue:"), ObjC.Number(to));
             ObjC.SendDouble(animation, ObjC.Sel("setDuration:"), 0.6);
             ObjC.SendDouble(animation, ObjC.Sel("setBeginTime:"), begin);
+            if (repeat)
+            {
+                // 每 1.6 秒闪一圈，直到下一步或任务结束
+                ObjC.SendDouble(animation, ObjC.Sel("setDuration:"), 1.6);
+                ObjC.SendFloat(animation, ObjC.Sel("setRepeatCount:"), float.MaxValue);
+            }
             ObjC.Send(_ring, ObjC.Sel("addAnimation:forKey:"), animation, ObjC.Str(keyPath));
         }
     }
@@ -205,6 +223,7 @@ internal static class MacAiPointer
         ObjC.SendDouble(arrow, ObjC.Sel("setShadowRadius:"), 2);
         ObjC.SendSize(arrow, ObjC.Sel("setShadowOffset:"), new ObjC.NSSize { Width = 1, Height = -1.5 });
         ObjC.Send(root, ObjC.Sel("addSublayer:"), arrow);
+        _arrow = arrow; // 图层树持有它，这里只记着好换颜色
         ObjC.Send(arrow, ObjC.Sel("release"));
 
         // 说明气泡：靛蓝圆角底、白字、太长尾部省略

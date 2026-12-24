@@ -181,6 +181,8 @@ async def test_computer_use_settings_default_off_and_locked(client):
     catalog = {i["key"]: i for i in (await client.get("/api/v1/admin/security/catalog", headers=ADMIN)).json()}
     assert catalog["computer_use"]["default"] is False and catalog["computer_use"]["locked_by_default"] is True
     assert catalog["computer_use_confirm_all"]["default"] is True and catalog["computer_use_confirm_all"]["locked_by_default"] is True
+    # 「指给我看」：AI 只指不点，也默认关、锁定
+    assert catalog["computer_guide"]["default"] is False and catalog["computer_guide"]["locked_by_default"] is True
 
 
 async def test_old_stored_policy_gets_new_fields(client, device_headers):

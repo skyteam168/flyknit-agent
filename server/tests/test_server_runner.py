@@ -131,7 +131,7 @@ async def test_runner_takes_eval_cases_with_a_gateway_only_token(client, device_
     t = tasks[0]
     assert t["channel"] == "eval" and t["rehearsal"] is True and t["permission"] == "readonly"
     assert t["security"]["server_runner"]["value"] is True and "policy" in t and t["expert"] is None
-    assert t["security"]["developer_tools"]["value"] is False and t["security"]["computer_use"]["value"] is False
+    assert t["security"]["developer_tools"]["value"] is False and t["security"]["computer_use"]["value"] is False and t["security"]["computer_guide"]["value"] is False
     assert t["token"].startswith("fkt_")
     task_headers = {"Authorization": f"Bearer {t['token']}"}
     # 手上已有 1 个：再来领也领不到

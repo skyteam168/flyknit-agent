@@ -118,6 +118,13 @@ public interface IDesktopDriver
     /// 密码保管箱代填（docs/password-vault.md）：窗口所属程序必须在 <paramref name="apps"/> 里；填密码时控件必须是密码框，
     /// 填用户名时不能是密码框。实现不得记录 <paramref name="secret"/>。
     /// </summary>
+    /// <summary>
+    /// 「指给我看」：AI 鼠标指到编号为 index 的控件上，旁边写 <paramref name="text"/>（要员工做什么），一直停在那里，不点、不填、不发输入。
+    /// 成功时附上当前窗口内容。没有 AI 鼠标的电脑返回失败。
+    /// </summary>
+    Task<DesktopActionResult> PointAsync(int index, string text, CancellationToken ct) =>
+        Task.FromResult(DesktopActionResult.Fail("这台电脑还不能「指给你看」"));
+
     Task<DesktopActionResult> FillSecretAsync(int index, string secret, bool password, IReadOnlyCollection<string> apps, CancellationToken ct) =>
         Task.FromResult(DesktopActionResult.Fail("这台电脑不支持代填"));
 }
