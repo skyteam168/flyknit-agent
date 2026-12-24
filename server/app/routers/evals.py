@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..db import get_session
 from ..deps import require_admin, require_dispatcher
 from ..models import AdminUser, Device, EvalResult, EvalRun, EvalSuite, Expert
-from ..services import eval_service, unattended_service
+from ..services import eval_service, runner_service, unattended_service
 from ..services.channel_hub import hub
 
 router = APIRouter(prefix="/api/v1/admin/evals", tags=["evals"])
@@ -40,6 +40,8 @@ class SuiteIn(BaseModel):
     utc_offset: int = Field(default=420, ge=-720, le=840)
     notify_departments: list[str] = Field(default_factory=list, max_length=MAX_RECIPIENTS)
     notify_devices: list[int] = Field(default_factory=list, max_length=MAX_RECIPIENTS)
+    #: 交给服务端执行池跑（docs/server-runner-design.md）
+    use_runner: bool = False
 
 
 class SuitePatch(BaseModel):
@@ -54,6 +56,7 @@ class SuitePatch(BaseModel):
     utc_offset: int | None = Field(default=None, ge=-720, le=840)
     notify_departments: list[str] | None = Field(default=None, max_length=MAX_RECIPIENTS)
     notify_devices: list[int] | None = Field(default=None, max_length=MAX_RECIPIENTS)
+    use_runner: bool | None = None
 
 
 class LibraryImportIn(BaseModel):
@@ -114,7 +117,8 @@ async def _suite_out(session: AsyncSession, s: EvalSuite) -> dict:
         "id": s.id, "name": s.name, "description": s.description, "expert_id": s.expert_id,
         "expert_name": expert.name if expert else "", "device_id": s.device_id,
         "device_name": (device.owner or device.machine_name) if device else "",
-        "device_online": bool(device and hub.online(device.id)), "permission": s.permission, "pass_score": s.pass_score,
+        "device_online": bool(device and hub.online(device.id)), "use_runner": bool(s.use_runner),
+        "runner_online": await runner_service.any_online(session) if s.use_runner else False, "permission": s.permission, "pass_score": s.pass_score,
         "cases": list(s.cases or []), "created_by": s.created_by, "updated_at": s.updated_at,
         "last_run": _run_out(last) if last else None, "library_id": s.library_id,
         "schedule": dict(s.schedule or {}), "schedule_text": unattended_service.describe(s.schedule) if s.schedule else "",
@@ -158,7 +162,7 @@ async def create_suite(data: SuiteIn, user: AdminUser = Depends(require_dispatch
                       device_id=data.device_id, permission=data.permission, pass_score=data.pass_score,
                       cases=_cases(data.cases), created_by=user.username, schedule=schedule, utc_offset=data.utc_offset,
                       notify_departments=[d.strip() for d in data.notify_departments if d.strip()],
-                      notify_devices=sorted(set(data.notify_devices)))
+                      notify_devices=sorted(set(data.notify_devices)), use_runner=data.use_runner)
     suite.next_run_at = eval_service.next_run(suite, datetime.now(timezone.utc))
     session.add(suite)
     await session.commit()
@@ -180,6 +184,8 @@ async def update_suite(suite_id: int, data: SuitePatch, _: AdminUser = Depends(r
         values["schedule"] = _schedule(values["schedule"])
     if values.get("utc_offset") is None:
         values.pop("utc_offset", None)
+    if values.get("use_runner") is None:
+        values.pop("use_runner", None)
     if "notify_departments" in values:
         values["notify_departments"] = [d.strip() for d in (values["notify_departments"] or []) if d.strip()]
     if "notify_devices" in values:

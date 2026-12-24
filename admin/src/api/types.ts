@@ -1268,9 +1268,31 @@ export interface EvalSuite {
   /** 掉分时提醒发到这些部门 / 电脑 */
   notify_departments: string[]
   notify_devices: number[]
+  /** 交给服务端执行池跑（docs/server-runner-design.md）；这时 device_id 只用来记用量、按它的安全设置 */
+  use_runner: boolean
+  /** 有执行节点在线（只在 use_runner 时算） */
+  runner_online: boolean
 }
 export type EvalSuiteIn = Pick<EvalSuite, 'name' | 'description' | 'expert_id' | 'device_id' | 'permission' | 'pass_score' | 'cases'
-  | 'schedule' | 'utc_offset' | 'notify_departments' | 'notify_devices'>
+  | 'schedule' | 'utc_offset' | 'notify_departments' | 'notify_devices' | 'use_runner'>
+/** 服务端执行池的一个节点（运维 → 执行池） */
+export interface RunnerNode {
+  id: number
+  name: string
+  /** 已经拿登记码换过令牌 */
+  registered: boolean
+  online: boolean
+  last_seen: string | null
+  version: string
+  max_parallel: number
+  disabled: boolean
+  running: number
+  register_expires: string | null
+  created_by: string
+  created_at: string
+  /** 只在新建 / 重新登记时返回一次 */
+  register_code?: string
+}
 export interface EvalLibraryItem {
   id: string
   name: string

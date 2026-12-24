@@ -432,6 +432,15 @@ SETTINGS: tuple[Setting, ...] = (
              "命令行默认拒绝所有需要确认的操作（加 --allow-writes 只放行普通写入）；IDE 里需要确认的操作由 IDE 弹确认框；"
              "删除、覆盖、改系统设置等高危操作只能逐次确认、不能设成自动。没有长期记忆、浏览器、连接器。只给写程序的同事打开。默认关闭。",
     ),
+    # ---- 服务端执行池：见 docs/server-runner-design.md ----
+    Setting(
+        key="server_runner", kind="bool", default=False, locked=True,
+        title="服务端执行池",
+        risk="打开后，以这台电脑（或这个部门的电脑）名义建的回归评测可以选「交给执行池」：题目不再派给员工电脑，"
+             "而是由公司服务器上的执行节点在一次性 Docker 容器里跑，员工电脑关机也照样出分数。"
+             "容器里碰不到任何员工电脑，也没有浏览器、电脑操作、密码保管箱、长期记忆和连接器；需要确认的操作一律拒绝；"
+             "用量记在这台电脑上，审计里来源记为 runner。目前只接回归评测。需要先部署执行节点（见帮助中心）。默认关闭。",
+    ),
     # ---- 沙箱任务（本机 Docker）：见 docs/sandbox-execution-design.md ----
     Setting(
         key="sandbox_tasks", kind="bool", default=False, locked=True,

@@ -1,7 +1,7 @@
 import hmac
 from datetime import datetime, timezone
 
-from fastapi import Depends, Header, HTTPException, status
+from fastapi import Depends, Header, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -205,3 +205,43 @@ async def admin_name(
         return "admin_token"
     user = await _session_user(session, token)
     return user.username if user else ""
+
+
+async def require_runner(
+    authorization: str | None = Header(default=None),
+    session: AsyncSession = Depends(get_session),
+):
+    """执行池节点（docs/server-runner-design.md）：节点令牌只能领任务、回报结果。"""
+    from .services import runner_service
+
+    node = await runner_service.node_by_token(session, _bearer(authorization))
+    if node is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "执行节点未登记或令牌无效")
+    if node.disabled:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "执行节点已被管理员停用")
+    node.last_seen = datetime.now(timezone.utc)
+    await session.commit()
+    return node
+
+
+async def require_device_or_task(
+    request: Request,
+    authorization: str | None = Header(default=None),
+    session: AsyncSession = Depends(get_session),
+) -> Device:
+    """
+    设备令牌，或执行池任务的短期令牌。**只给网关和审计上报用**：短期令牌换来的是「发起的设备」，
+    用量、配额、安全设置都按它算；request.state.runner_task 标出这是执行池里的调用（审计来源记 runner）。
+    别的接口用 require_device，短期令牌在那里一律 401。
+    """
+    from .services import runner_service
+
+    token = _bearer(authorization)
+    if token.startswith(runner_service.TASK_TOKEN_PREFIX):
+        grant = await runner_service.resolve_task_token(session, token)
+        if grant is None:
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "执行池任务令牌无效或已过期")
+        request.state.runner_task = grant
+        return grant.device
+    request.state.runner_task = None
+    return await require_device(authorization, session)

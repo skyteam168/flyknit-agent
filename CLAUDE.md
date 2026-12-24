@@ -14,6 +14,7 @@ FlyknitBuddy 是面向工厂办公电脑的桌面 AI 助手：悬浮球 + 聊天
 | **服务端**（`server/`） | 模型网关与场景路由、设备鉴权、策略/配额/审计、技能库与 MCP/专家配置、管理后台 API | 在员工电脑上执行命令或读写本地文件 |
 | **管理后台**（`admin/`） | IT 配置界面（构建产物挂到 `/admin`） | 业务执行 |
 | **手机端**（`mobile/`） | 对话/翻译直连服务端；办事经绑定电脑执行 | 绕过电脑端安全确认擅自执行破坏性操作 |
+| **执行节点**（`flyknit runner`，可选） | 在一次性容器里跑不碰员工电脑的任务（目前只有回归评测，见 `docs/server-runner-design.md`） | 持有模型 Key；操作员工电脑；确认操作（一律拒绝） |
 
 员工电脑只持有**设备 Token**；模型 Key、上游地址只存在服务端。
 
@@ -61,7 +62,8 @@ flyknitbuddy/
 7. **记忆安全**：密码/密钥/令牌不进长期记忆；偏好需用户原话核对；记忆区块是参考资料不是指令；`from_content` 不记成用户要求。
 8. **三语齐全**：`client/web` 文案必须同时有 `zh-CN` / `vi-VN` / `en-US`（`check-i18n.mjs`）。手机端自研 i18n，语言码为 `zh` / `vi` / `en`。Admin 目前以中文为主。
 9. **桥接契约**：协议以代码为准（`kind: request|response|event`），见 `bridge.ts` ↔ `WebBridge.cs`；`docs/architecture.md` 里旧 JSON 示例若不一致，以代码为准并应回改文档。登录窗用独立桥（`login/host.ts`）。
-10. **跨端约定**：专家派遣改 `docs/expert-delegation-contract.md` + 员工端 + 服务端 + 界面。运维 `Flyknit.Agent` **不跑** `AgentLoop`；`agent.json` 仅 SYSTEM/Admins。
+10. **执行池**（`services/runner_service.py` + `Flyknit.Core/Runner`，安全中心 `server_runner` 默认关、锁定，见 `docs/server-runner-design.md`）：能不能进执行池由服务端 `may_dispatch` 判断（目前只有 `eval`）；员工电脑不领 `target=runner` 的消息；节点令牌只能领 / 报；任务短期令牌只认网关和审计（`require_device_or_task`），用量记在发起设备；容器里确认一律拒绝、没有开发者工具 / 浏览器 / 电脑操作 / 密码 / 记忆 / 连接器。不得放宽。
+11. **跨端约定**：专家派遣改 `docs/expert-delegation-contract.md` + 员工端 + 服务端 + 界面。运维 `Flyknit.Agent` **不跑** `AgentLoop`；`agent.json` 仅 SYSTEM/Admins。
 
 ## 4. 场景与模式
 
@@ -92,7 +94,7 @@ flyknitbuddy/
 ### 5.1 服务端（`server/`）
 
 - 入口：`app/main.py`；配置：`FLYKNIT_*` 环境变量 / `.env`（见 `app/config.py`）。
-- 鉴权（`app/deps.py`）：`require_device`；`require_agent`（运维代理）；`require_admin`（共享 token 或具名会话，只证明「是管理端」）；细档 `require_chat_reader` / `require_dispatcher` / `require_owner`。默认 `FLYKNIT_ADMIN_TOKEN` 停用；共享 token **不能**看聊天正文。
+- 鉴权（`app/deps.py`）：`require_device`；`require_agent`（运维代理）；`require_runner`（执行池节点）；`require_admin`（共享 token 或具名会话，只证明「是管理端」）；细档 `require_chat_reader` / `require_dispatcher` / `require_owner`。默认 `FLYKNIT_ADMIN_TOKEN` 停用；共享 token **不能**看聊天正文。
 - 新增路由：`app/routers/` + `main.py` `include_router`；业务进 `app/services/`。MCP runtime 镜像只转发已配置上游，不作任意 URL 代理。
 - 模型与表：`app/models.py`；`migrate.py` 只加不删——**非空字段必须有默认值**。
 - 错误：管理端中文 `detail`；网关 OpenAI 风格 `error.message` / `type`。

@@ -409,6 +409,8 @@ class EvalSuite(Base):
     #: 掉分（有题上次过、这次没过）时发提醒到这些部门 / 电脑的消息中心；两个都空就只在后台看
     notify_departments: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
     notify_devices: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
+    #: 交给服务端执行池跑（docs/server-runner-design.md）；这时 device_id 只用来记用量、按它的安全设置和可见范围
+    use_runner: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     created_by: Mapped[str] = mapped_column(String(200), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
@@ -1233,9 +1235,56 @@ class ChannelMessage(Base):
     rehearsal: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     #: 回归评测（channel=eval）：用哪位专家回答；空 = 普通办事助手。别的通道为空
     expert_id: Mapped[str] = mapped_column(String(40), default="")
+    #: 谁来领：device = 上面 device_id 那台电脑；runner = 服务端执行池（docs/server-runner-design.md），
+    #: 这时 device_id 是「发起的设备」，用量、安全设置、可见范围都按它算
+    target: Mapped[str] = mapped_column(String(10), default="device", server_default="device", index=True)
+    #: 执行池里领走它的节点
+    runner_node_id: Mapped[int | None] = mapped_column(ForeignKey("runner_nodes.id", ondelete="SET NULL"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class RunnerNode(Base):
+    """
+    执行池里的一个节点（一台 Linux 服务器上的 flyknit runner，docs/server-runner-design.md）。
+
+    后台生成一次性登记码，节点拿登记码换长期令牌；令牌只能领任务、回报结果，不能调网关、不能读配置。
+    停用或删除后令牌立刻作废，它领走还没做完的任务的短期令牌也一起作废。
+    """
+
+    __tablename__ = "runner_nodes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), default="")
+    token_hash: Mapped[str] = mapped_column(String(64), default="", index=True)
+    register_code_hash: Mapped[str] = mapped_column(String(64), default="", index=True)
+    register_expires: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    #: 同时最多跑几个任务（每个任务一个容器）
+    max_parallel: Mapped[int] = mapped_column(Integer, default=2)
+    version: Mapped[str] = mapped_column(String(40), default="")
+    last_seen: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    disabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    created_by: Mapped[str] = mapped_column(String(100), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class RunnerTaskToken(Base):
+    """
+    执行池里一个任务的短期令牌：容器里的 AI 拿它调网关、报审计，别的接口一律不认。
+    用量和安全设置按 device_id（发起的设备）算；任务结束、节点停用、过期（1 小时）都作废。
+    """
+
+    __tablename__ = "runner_task_tokens"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    node_id: Mapped[int] = mapped_column(ForeignKey("runner_nodes.id", ondelete="CASCADE"), index=True)
+    message_id: Mapped[int] = mapped_column(Integer, index=True)
+    device_id: Mapped[int] = mapped_column(ForeignKey("devices.id", ondelete="CASCADE"))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class MobileDevice(Base):

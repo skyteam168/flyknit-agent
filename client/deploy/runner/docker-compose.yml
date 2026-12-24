@@ -1,0 +1,29 @@
+# 执行节点的部署示例（单独一台 Linux 服务器，装好 Docker）。步骤见帮助中心「执行池」。
+#   1. 在 client/ 目录构建镜像：docker build -f deploy/runner/Dockerfile -t flyknit-runner:latest .
+#   2. 后台「运维 → 执行池」添加节点，把登记码填进下面的 FLYKNIT_RUNNER_REGISTER（只用一次，登记后可以删掉）
+#   3. docker compose up -d
+services:
+  runner:
+    image: flyknit-runner:latest
+    restart: unless-stopped
+    # 执行节点要起任务容器：挂宿主的 Docker。节点本身不跑 AI，只领任务、起容器、交结果
+    user: "0:0"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - runner-data:/var/lib/flyknit-runner
+    environment:
+      FLYKNIT_SERVER: "https://flyknit.example.com"
+      FLYKNIT_RUNNER_REGISTER: ""
+    command: >
+      sh -c 'if [ -n "$$FLYKNIT_RUNNER_REGISTER" ] && [ ! -s /var/lib/flyknit-runner/runner.json ];
+             then exec flyknit runner --server "$$FLYKNIT_SERVER" --register "$$FLYKNIT_RUNNER_REGISTER" --network flyknit-egress;
+             else exec flyknit runner --server "$$FLYKNIT_SERVER" --network flyknit-egress; fi'
+    networks: [flyknit-egress]
+
+volumes:
+  runner-data:
+
+networks:
+  # 任务容器也连这个网络。请在服务器防火墙上把它的出站限制为只能访问公司服务端（模型 Key 只在服务端，容器不需要别的外网）
+  flyknit-egress:
+    name: flyknit-egress

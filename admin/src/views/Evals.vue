@@ -24,7 +24,7 @@ const detail = ref<EvalRunDetail | null>(null)
 
 const blankCase = (): EvalCase => ({ id: '', prompt: '', must_include: [], must_not_include: [], regex: '', rubric: '' })
 const blank = (): EvalSuiteIn => ({
-  name: '', description: '', expert_id: '', device_id: null, permission: 'readonly', pass_score: 60, cases: [blankCase()],
+  name: '', description: '', expert_id: '', device_id: null, permission: 'readonly', pass_score: 60, cases: [blankCase()], use_runner: false,
   schedule: {}, utc_offset: 420, notify_departments: [], notify_devices: [],
 })
 const form = ref<EvalSuiteIn>(blank())
@@ -82,7 +82,7 @@ function openEdit(s: EvalSuite) {
     name: s.name, description: s.description, expert_id: s.expert_id, device_id: s.device_id, permission: s.permission,
     pass_score: s.pass_score, cases: s.cases.map((c) => ({ ...c, must_include: [...c.must_include], must_not_include: [...c.must_not_include] })),
     schedule: { ...s.schedule }, utc_offset: s.utc_offset,
-    notify_departments: [...s.notify_departments], notify_devices: [...s.notify_devices],
+    notify_departments: [...s.notify_departments], notify_devices: [...s.notify_devices], use_runner: s.use_runner,
   }
   timed.value = !!s.schedule.kind
   when.value = { kind: (s.schedule.kind as UnattendedKind) || 'daily', time: s.schedule.time || '02:00', days: s.schedule.days ? [...s.schedule.days] : [1] }
@@ -133,7 +133,7 @@ async function save() {
 
 async function run(s: EvalSuite) {
   const { value } = await ElMessageBox.prompt(
-    `把 ${s.cases.length} 道题派给「${s.device_name || '执行机'}」，用${s.expert_name ? `专家「${s.expert_name}」` : '普通办事助手'}回答（只预演，不会改任何东西）。可以写一句这次改了什么，方便以后对比：`,
+    `把 ${s.cases.length} 道题派给${s.use_runner ? '服务端执行池（用量记在「' + (s.device_name || '执行机') + '」上）' : '「' + (s.device_name || '执行机') + '」'}，用${s.expert_name ? `专家「${s.expert_name}」` : '普通办事助手'}回答（只预演，不会改任何东西）。可以写一句这次改了什么，方便以后对比：`,
     '跑一次评测', { inputPlaceholder: '例如：专家说明改到 v3、换了模型', confirmButtonText: '开始', cancelButtonText: '取消' },
   ).catch(() => ({ value: null as string | null }))
   if (value === null) return
@@ -229,8 +229,15 @@ const isRegression = (caseId: string) => !!detail.value?.regressions.includes(ca
       </el-table-column>
       <el-table-column label="执行机" min-width="150">
         <template #default="{ row }">
-          {{ row.device_name || '（没选）' }}
-          <el-tag v-if="row.device_id" :type="row.device_online ? 'success' : 'info'" size="small" class="tag">{{ row.device_online ? '在线' : '不在线' }}</el-tag>
+          <template v-if="row.use_runner">
+            执行池
+            <el-tag :type="row.runner_online ? 'success' : 'info'" size="small" class="tag">{{ row.runner_online ? '有节点在线' : '没有节点在线' }}</el-tag>
+            <div class="muted">用量记在：{{ row.device_name || '（没选）' }}</div>
+          </template>
+          <template v-else>
+            {{ row.device_name || '（没选）' }}
+            <el-tag v-if="row.device_id" :type="row.device_online ? 'success' : 'info'" size="small" class="tag">{{ row.device_online ? '在线' : '不在线' }}</el-tag>
+          </template>
         </template>
       </el-table-column>
       <el-table-column label="上一次" min-width="200">
@@ -266,6 +273,13 @@ const isRegression = (caseId: string) => !!detail.value?.regressions.includes(ca
             <el-option v-for="d in devices" :key="d.id" :value="d.id" :label="deviceLabel(d)" />
           </el-select>
           <small class="muted">建议和无人值守任务用同一台执行机，连接器、技能都装好登录好。</small>
+        </el-form-item>
+        <el-form-item label="执行池">
+          <el-checkbox v-model="form.use_runner">交给服务端执行池跑（员工电脑关机也能跑）</el-checkbox>
+          <small class="muted">
+            勾上后题目由公司服务器在一次性容器里回答，上面选的电脑只用来记用量、决定能用哪些专家和安全设置。
+            容器里没有连接器、技能和浏览器，依赖这些的题会答不好。要先在「执行池」页添加节点，并在安全中心给这台电脑打开「服务端执行池」。
+          </small>
         </el-form-item>
         <el-form-item label="权限上限">
           <el-radio-group v-model="form.permission">

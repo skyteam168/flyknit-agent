@@ -57,6 +57,20 @@ public static class Program
 
     private static async Task<int> RunAsync(string[] args, StreamWriter stdout, StreamWriter stderr, Encoding utf8)
     {
+        // 服务端执行池（docs/server-runner-design.md）：执行节点和容器里的任务入口，逻辑在 Core/Runner
+        if (args.Length > 0 && args[0] is "runner" or "runner-exec")
+        {
+            using var stop = new CancellationTokenSource();
+            Console.CancelKeyPress += (_, e) =>
+            {
+                e.Cancel = true;
+                stop.Cancel();
+            };
+            AppDomain.CurrentDomain.ProcessExit += (_, _) => stop.Cancel();
+            return args[0] == "runner"
+                ? await Flyknit.Core.Runner.RunnerCommand.RunNodeAsync(args[1..], stderr, Version, stop.Token)
+                : await Flyknit.Core.Runner.RunnerCommand.ExecAsync(new StreamReader(Console.OpenStandardInput(), utf8), stdout, stderr, stop.Token);
+        }
         var (options, error) = CliOptions.Parse(args);
         if (options is null)
         {
