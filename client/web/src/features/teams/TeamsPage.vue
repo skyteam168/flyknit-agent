@@ -70,7 +70,7 @@ async function dissolve() {
           :key="f"
           type="button"
           role="tab"
-          :aria-pressed="filter === f"
+          :aria-selected="filter === f"
           @click="filter = f"
         >
           {{ t(`ui.teams.filter.${f}`) }}
@@ -219,7 +219,7 @@ async function dissolve() {
   font-size: var(--t-sm);
   cursor: pointer;
 }
-.seg button[aria-pressed='true'] {
+.seg button[aria-selected='true'] {
   background: var(--seg);
   color: var(--seg-ink);
   box-shadow: var(--seg-shadow);

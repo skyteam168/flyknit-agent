@@ -496,7 +496,7 @@ h2 {
   color: var(--amber, #d97706);
 }
 .pill.st-done {
-  color: var(--green, #16a34a);
+  color: var(--thread);
 }
 .pill.st-failed {
   color: var(--danger, #dc2626);
