@@ -233,7 +233,9 @@ def embeddings_url(target: Target) -> str:
 
 
 def headers_for(target: Target) -> dict:
-    h = {"Content-Type": "application/json"}
+    # 不让上游压缩：流式回答是一边生成一边转给员工端的，压缩的 SSE 要攒够一块才吐（字一卡一卡），
+    # 而且转发时一旦漏了解压，员工端收到的就是乱码、显示「回答被中断了」（DeepSeek 官方接口会压缩）
+    h = {"Content-Type": "application/json", "Accept-Encoding": "identity"}
     if target.api_key:
         h["Authorization"] = f"Bearer {target.api_key}"
     return h

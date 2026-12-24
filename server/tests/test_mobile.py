@@ -415,3 +415,33 @@ def test_an_approval_for_a_phone_that_is_not_connected_waits_for_the_app(tc):
     other = {"Authorization": f"Bearer {o['token']}"}
     assert tc.post(f"/api/v1/client/channels/approvals/{r['id']}/cancel", headers=other).status_code == 404
     assert tc.get("/api/v1/mobile/approvals", headers=phone).json() != []
+
+
+def test_chat_decodes_a_gzip_upstream_stream(tc):
+    """上游把流式回答 gzip 压缩了（DeepSeek 官方接口），手机照样收到逐字的回答，不是空的。"""
+    import gzip
+
+    pc = _pc(tc)
+    _enable(tc)
+    phone, _ = _pair(tc, pc)
+    token = phone["Authorization"][7:]
+    p = tc.post("/api/v1/admin/providers", headers=ADMIN,
+                json={"name": "DeepSeek", "base_url": "http://primary.local/v1", "api_key": "sk-ds-123456"}).json()
+    m = tc.post("/api/v1/admin/models", headers=ADMIN,
+                json={"provider_id": p["id"], "name": "deepseek", "model": "deepseek-chat"}).json()
+    tc.put("/api/v1/admin/routes/chat", headers=ADMIN, json={"model_id": m["id"]})
+
+    with respx.mock(assert_all_called=False) as mock:
+        mock.route(host="testserver").pass_through()
+        mock.post("http://primary.local/v1/chat/completions").mock(
+            return_value=httpx.Response(200, content=gzip.compress(STREAM),
+                                        headers={"content-type": "text/event-stream", "content-encoding": "gzip"}))
+        with tc.websocket_connect(f"/api/v1/mobile/ws?token={token}") as ws:
+            ws.receive_json()  # hello
+            ws.send_json({"type": "chat", "id": "r1", "mode": "translate", "target": "vi", "conversation_id": "conv1",
+                          "messages": [{"role": "user", "content": "你好"}]})
+            events = []
+            while not events or events[-1]["type"] not in ("chat.done", "chat.error"):
+                events.append(ws.receive_json())
+    assert events[-1]["type"] == "chat.done"
+    assert events[-1]["text"] == "Xin chào"
