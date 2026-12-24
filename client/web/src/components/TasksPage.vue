@@ -2,18 +2,24 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
-  CalendarClock, CircleAlert, CircleCheck, CircleStop, FolderSearch, GitPullRequest, Hand, ListChecks, LoaderCircle, MessageSquare,
+  CalendarClock, CircleAlert, Columns2, CircleCheck, CircleStop, FolderSearch, GitPullRequest, Hand, ListChecks, LoaderCircle, MessageSquare,
   Pause, Play, RotateCcw, ScrollText, ShieldAlert, Smartphone, Square, X, Zap,
 } from '@lucide/vue'
 import { bridge } from '../bridge'
 import { dismissInterrupted, fail, loadRuns, openTask, resumeInterrupted, state, toast } from '../store'
 import type { RunningRun, TaskState, TaskView } from '../types'
+import { watchSideBySide } from '../features/watch/store'
 
 /**
  * 任务中心：按任务列（docs/c1-unified-tasks.md 第 6 节）。每件事从哪来、谁让做的、按什么授权、跑了几轮、用了多少 token；
  * 正在跑的合上实时进度（runs.list），可以暂停 / 停止；中断的可以接着做 / 不用了；都能打开所在的对话。
  */
 const { t, te, locale } = useI18n()
+
+/** 「并排看」：手上有别的任务时，把这个放到侧面板里看着（features/watch） */
+function canWatch(id: string) {
+  return !!state.currentId && state.currentId !== id && state.conversations.some((c) => c.id === id)
+}
 
 const tasks = ref<TaskView[]>([])
 const loaded = ref(false)
@@ -186,6 +192,9 @@ const dismiss = (x: TaskView) => act(() => dismissInterrupted(x.conversationId))
               <button type="button" class="btn" @click="resume(x)"><RotateCcw :size="14" /> {{ t('ui.tasks.resume') }}</button>
             </template>
             <button v-else-if="!finished(x)" type="button" class="btn" @click="stopTask(x)"><Square :size="13" /> {{ t('ui.tasks.stop') }}</button>
+            <button v-if="canWatch(x.conversationId)" type="button" class="btn" :title="t('ui.watch.empty')" @click="watchSideBySide(x.conversationId)">
+              <Columns2 :size="14" /> {{ t('ui.watch.open') }}
+            </button>
             <button type="button" class="btn primary" @click="openTask(x.conversationId)">{{ t('ui.tasks.open') }}</button>
           </div>
         </div>
