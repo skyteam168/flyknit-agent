@@ -1,5 +1,5 @@
 import { del, download, downloadPost, get, patch, post, put, request, upload } from './http'
-import type { ObservabilityConfig, ObservabilityIn, EvalLibraryImport, EvalLibraryItem, EvalRunDetail, EvalRunSummary, EvalSuite, EvalSuiteIn, HookCallRow, HookIn, HookItem, HookTestResult, Department, DeviceAccess, ItemScope, LayerPolicy, ScopeKind, SlashCommand, ToolRule, PluginItem, PluginMarket, PluginPreview, TaskGrant, EventTrigger, EventRun, UnattendedJob, UnattendedJobIn, UnattendedRun,
+import type { ObservabilityConfig, ObservabilityIn, EvalLibraryImport, EvalLibraryItem, EvalRunDetail, EvalRunSummary, EvalSuite, EvalSuiteIn, RunnerNode, HookCallRow, HookIn, HookItem, HookTestResult, Department, DeviceAccess, ItemScope, LayerPolicy, ScopeKind, SlashCommand, ToolRule, PluginItem, PluginMarket, PluginPreview, TaskGrant, EventTrigger, EventRun, UnattendedJob, UnattendedJobIn, UnattendedRun,
   ChannelBinding,
   ChannelMessageRow,
   DingTalkConfig,
@@ -295,6 +295,11 @@ export const api = {
   deleteHook: (id: number) => del(`/hooks/${id}`),
   testHook: (id: number) => post<HookTestResult>(`/hooks/${id}/test`, {}),
   evals: () => get<{ items: EvalSuite[] }>('/evals'),
+  runners: () => get<{ items: RunnerNode[]; queued: number }>('/runners'),
+  createRunner: (body: { name: string; max_parallel: number }) => post<RunnerNode>('/runners', body),
+  runnerCode: (id: number) => post<RunnerNode>(`/runners/${id}/code`, {}),
+  updateRunner: (id: number, body: { name?: string; max_parallel?: number; disabled?: boolean }) => patch<RunnerNode>(`/runners/${id}`, body),
+  deleteRunner: (id: number) => del(`/runners/${id}`),
   createEval: (body: EvalSuiteIn) => post<EvalSuite>('/evals', body),
   updateEval: (id: number, body: Partial<EvalSuiteIn>) => patch<EvalSuite>(`/evals/${id}`, body),
   deleteEval: (id: number) => del(`/evals/${id}`),

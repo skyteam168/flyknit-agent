@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db import get_session
-from ..deps import require_device
+from ..deps import require_device, require_device_or_task
 from ..models import ChatRecord, Device, DlpEvent
 from ..db import get_sessionmaker
 from ..services import dlp_store, chat_archive, device_security, dlp, model_router, subtask_store, telemetry, usage_store, web_search
@@ -26,6 +26,8 @@ router = APIRouter(prefix="/api/v1", tags=["gateway"])
 
 #: 员工端标明的发起方。不认识的值忽略，免得随便一个字符串就在统计里多出一个场景
 USAGE_SOURCES = {"schedule", "channel", "instruction", "mobile"}
+#: 执行池任务的短期令牌能用的场景（办事、整理上下文、标题、看图）
+RUNNER_SCENES = {"agent", "code", "title", "background", "vision"}
 
 
 async def _dlp_policy(session: AsyncSession, device: Device) -> dlp.Policy:
@@ -73,7 +75,8 @@ async def finish_stream(upstream, scanner, text, save_usage, save_chat) -> None:
 @router.post("/chat/completions")
 async def chat_completions(
     request: Request,
-    device: Device = Depends(require_device),
+    # 执行池任务的短期令牌也认（换成发起的设备：用量、配额、安全设置按它算，docs/server-runner-design.md）
+    device: Device = Depends(require_device_or_task),
     session: AsyncSession = Depends(get_session),
 ) -> Response:
     try:
@@ -83,6 +86,14 @@ async def chat_completions(
     if not isinstance(body, dict) or not isinstance(body.get("messages"), list):
         return _error(400, "缺少 messages", "invalid_request_error")
     started_ns = time.time_ns()  # OpenTelemetry：这次模型调用从这里开始算（docs/observability.md）
+
+    runner_task = getattr(request.state, "runner_task", None)
+    if runner_task is not None:
+        # 执行池里的任务（docs/server-runner-design.md）：只能用办事类场景，不能派专家、不能用 AI 审核员
+        if str(body.get("scene") or body.get("model") or "") not in RUNNER_SCENES:
+            return _error(403, "执行池里的任务只能用办事类场景", "runner_scene_denied")
+        body.pop("flyknit_subtask_id", None)
+        subtask_store.strip_tool(body, subtask_store.DELEGATE_TOOL)
 
     # 专家派遣的子任务：先过子任务的几道闸（已结束、超时、开关关了、预算用完），再走下面的配额和转发
     subtask_id = body.pop("flyknit_subtask_id", None)
@@ -125,6 +136,8 @@ async def chat_completions(
     # 谁发起的：定时任务、钉钉/企业微信、IT 指令。只影响用量统计里记成哪个场景，选模型照旧按 scene
     source = body.get("flyknit_source")
     usage_scene = source if source in USAGE_SOURCES else scene
+    if getattr(request.state, "runner_task", None) is not None:
+        usage_scene = "runner"  # 执行池里跑的：单独一类统计，用量仍然记在发起的设备上
     # 这次调用干什么用：正常对话 / 压缩 / 复盘 / 标题……只用于按用途统计用量
     purpose = usage_store.clean_purpose(body.get("flyknit_purpose"))
 

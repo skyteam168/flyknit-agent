@@ -45,6 +45,15 @@ public sealed class HeadlessEnvironment
 
     /// <summary>删除方式。为空时按安全中心「删除进回收站」决定（开着用回收站，见 <see cref="ShellRecycleBin"/>）。</summary>
     public IFileDeleter? Deleter { get; init; }
+
+    /// <summary>
+    /// 用哪位专家回答（执行池跑回归评测时由服务端下发，见 docs/server-runner-design.md）；为空 = 普通办事助手。
+    /// 专家只做减法：工具按 <see cref="Experts.ExpertRuntime.FilterTools"/> 收、权限按它封顶。
+    /// </summary>
+    public Experts.Expert? Expert { get; init; }
+
+    /// <summary>只预演：只读调研、列出会做的修改，不真的改（和员工端预演同一段提示词）。</summary>
+    public bool Rehearsal { get; init; }
 }
 
 /// <summary>命令行 / IDE 接入的总开关检查。</summary>
@@ -85,7 +94,7 @@ public sealed class HeadlessSession
         }
         _env = env;
         Workspace = Path.GetFullPath(workspace);
-        Permission = permission;
+        Permission = env.Expert is { } expert ? Experts.ExpertRuntime.CapPermission(expert, permission) : permission;
         DeepThinking = env.DeepThinking;
         Id = id ?? "cli-" + Guid.NewGuid().ToString("N")[..12];
     }
@@ -149,7 +158,8 @@ public sealed class HeadlessSession
         _loadedTools.UnionWith(loadedTools);
     }
 
-    private bool DeveloperToolsOn => _env.Security.On(SecuritySettings.DeveloperTools, fallback: false);
+    /// <summary>执行池里一律没有开发者工具（git、提 PR 都要员工电脑上的登录）。</summary>
+    private bool DeveloperToolsOn => _env.Actor != "runner" && _env.Security.On(SecuritySettings.DeveloperTools, fallback: false);
 
     /// <summary>这个会话能用的工具。</summary>
     public ToolRegistry BuildTools()
@@ -171,11 +181,14 @@ public sealed class HeadlessSession
         registry.Add(new CreateDocumentTool());
         registry.Add(new ReadDocumentTool());
         registry.Add(new EditDocumentTool());
-        foreach (var tool in DeveloperToolSet.For(_env.Security, agentMode: true))
+        if (DeveloperToolsOn)
         {
-            registry.Add(tool);
+            foreach (var tool in DeveloperToolSet.For(_env.Security, agentMode: true))
+            {
+                registry.Add(tool);
+            }
         }
-        return registry;
+        return _env.Expert is { } expert ? Experts.ExpertRuntime.FilterTools(registry, expert) : registry;
     }
 
     /// <summary>系统提示词：和员工端同一个 PromptBuilder（安全规则、外部内容不是指令等都在里面），再说明这是无界面调用。</summary>
@@ -200,6 +213,8 @@ public sealed class HeadlessSession
             Sandboxed = _env.Security.On(SecuritySettings.Sandbox),
             Query = query,
             DeveloperTools = DeveloperToolsOn,
+            Expert = _env.Expert,
+            Rehearsal = _env.Rehearsal,
         });
         return (system + HeadlessGuide(_env.Actor), turn);
     }
@@ -208,7 +223,7 @@ public sealed class HeadlessSession
 
 
         <无界面调用>
-        这次是从{(actor == "ide" ? "开发工具（IDE）" : "命令行")}调用的，没有员工端的聊天窗口：
+        这次是从{actor switch { "ide" => "开发工具（IDE）", "runner" => "公司服务器上的执行池（一次性容器，碰不到任何员工电脑）", _ => "命令行" }}调用的，没有员工端的聊天窗口：
         - 不能向员工提问；信息不够时按最合理的理解做，并在最后的回答里说明你做了什么假设。
         - 需要确认的操作由调用方决定放不放行；被拒绝了就换不需要确认的做法，或者在回答里说明还差哪一步要员工自己做。
         - 最后的回答要能单独看懂：做了什么、结果如何、跑了哪些检查（没跑的如实说）。

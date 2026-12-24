@@ -1,8 +1,8 @@
 # 服务端执行池设计（不碰员工电脑的任务放到服务器上跑）
 
-> 状态：**设计稿，未实现**。2026-12。对应对比报告的 G5。
+> 状态：**R1 已实现（只接回归评测），默认关闭**；R2～R4 未做。2026-12。对应对比报告的 G5。
 > 和 `docs/sandbox-execution-design.md` §5.2「执行节点（第二期）」是同一个东西：本稿把它的范围从「写代码的沙箱任务」
-> 扩到「不需要员工电脑的办事任务」，并把第一期缩到最小。动手前需要你确认 §10 的问题。
+> 扩到「不需要员工电脑的办事任务」，并把第一期缩到最小。§10 的问题已经确认，见 §11 实现记录。
 
 ---
 
@@ -153,9 +153,31 @@ Claude Code 云端版、WorkBuddy 的「云端任务」都是这个思路：**�
 | 额度被执行池吃光 | 用量记在发起的设备上，原有的按设备 / 部门额度照样生效 |
 | 运维变复杂 | 可选部署；不部署什么都不变；节点就是一个容器，没有调度中心 |
 
-## 10. 需要你确认的问题
+## 10. 已确认的决定（2026-12-24）
 
-1. **部署在哪**：执行节点放在现在服务端同一台服务器上（省事，但会抢 CPU），还是单独一台 Linux 服务器（建议）？那台服务器能不能装 Docker？
-2. **第一批接什么**：建议 R1 只接回归评测（风险最小、最好验收），同意吗？
-3. **手机办事（R3）要不要做**：做的话，电脑关机时手机上的部分任务会交给服务器跑，员工需要知道这一点（界面上会明说）。
-4. **产出文件保存多久**：建议 7 天，过期自动删。
+1. **部署在哪**：单独一台 Linux 服务器，装 Docker；不和服务端装在同一台。
+2. **第一批接什么**：R1 只接回归评测。
+3. **手机办事（R3）**：不做。
+4. **产出文件保存多久**：7 天，过期自动删。R1 的回归评测只回文字、没有文件，R2 接出文件的任务时实现。
+
+## 11. R1 实现记录
+
+| 层 | 位置 | 做什么 |
+| --- | --- | --- |
+| 服务端 | `models.py` | `RunnerNode`、`RunnerTaskToken`；`ChannelMessage.target`（`device` / `runner`，默认 `device`）、`runner_node_id`；`EvalSuite.use_runner` |
+| 服务端 | `services/runner_service.py` | 派发判断 `may_dispatch`（纯函数）、登记码 / 节点令牌、领任务（领之前按发起设备再核对开关）、短期令牌、停用收回、清理 |
+| 服务端 | `routers/runner.py` | 后台 `/api/v1/admin/runners`（新建 / 重新登记 / 停用 / 删除要 `require_dispatcher`），节点 `/api/v1/runner/register`、`/tasks`（长轮询）、`/tasks/{id}/finish` |
+| 服务端 | `deps.py` | `require_runner`；`require_device_or_task`（只用在网关 `/chat/completions` 和 `/audit`，别的接口短期令牌一律 401） |
+| 服务端 | `gateway.py` | 短期令牌只能用 `agent / code / title / background / vision` 场景，去掉派遣工具；用量记在发起设备、场景统计记 `runner` |
+| 服务端 | `channel_hub.py` | 员工电脑不领 `target=runner`；执行池排队 12 小时才过期（员工电脑 30 分钟）；回报时短期令牌作废 |
+| 服务端 | 任务包 | 发起设备的安全设置（开发者工具、沙箱、子代理、电脑操作、密码保管箱、演示、命令行一律强制关）、命令策略、工具规则、发起设备看得到的已发布专家 |
+| Core | `Runner/` | `RunnerCommand`（`flyknit runner` 领 / 起容器 / 回报；`flyknit runner-exec` 容器里跑）、`ContainerLauncher`（隔离参数）、`RunnerExec`（`HeadlessSession`，确认一律拒绝、actor=runner） |
+| Core | `HeadlessSession` | 支持专家（只做减法）和预演；actor=runner 时没有开发者工具 |
+| 后台 | `views/Runners.vue`、`views/Evals.vue` | 「运维 → 执行池」；题集「交给服务端执行池跑」 |
+| 部署 | `client/deploy/runner/` | 镜像（同一个镜像当节点和任务容器）和 Compose 示例 |
+| 测试 | `server/tests/test_server_runner.py`、`client/tests/.../RunnerTests.cs` | 见文件头 |
+
+容器隔离参数：`--rm --read-only --tmpfs /work --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 --memory --cpus --pids-limit`，
+不挂载宿主目录；任务包（含短期令牌）走标准输入，不进命令行和环境变量。`runner-exec` 只在带 `FLYKNIT_RUNNER_CONTAINER=1` 时运行。
+
+**R1 没做的**（写在这里免得以为有）：节点失联后把任务放回队列重试（现在 2 小时后记失败）；技能、连接器进执行池；出口网络白名单由部署方用防火墙做，程序不管；产出文件存储。

@@ -28,7 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from .. import crypto
 from ..models import ChannelBindCode, ChannelBinding, ChannelMessage, Device
-from . import eval_service, mobile_hub, settings_store, unattended_service
+from . import eval_service, mobile_hub, runner_service, settings_store, unattended_service
 from .dingtalk import BotMessage, DingTalkApi, StreamStatus, for_dingtalk, run_stream
 from .wecom import WeComBot
 
@@ -339,7 +339,8 @@ class Hub:
     async def take_pending(self, session: AsyncSession, device_id: int, limit: int = 5) -> list[ChannelMessage]:
         rows = (await session.scalars(
             select(ChannelMessage)
-            .where(ChannelMessage.device_id == device_id, ChannelMessage.status == "pending")
+            # target=runner 的是交给执行池的（device_id 只是发起的设备），员工电脑不领
+            .where(ChannelMessage.device_id == device_id, ChannelMessage.status == "pending", ChannelMessage.target == "device")
             .order_by(ChannelMessage.id)
             .limit(limit)
         )).all()
@@ -354,6 +355,8 @@ class Hub:
         row.answer = answer
         row.error = error
         row.finished_at = _now()
+        if row.target == "runner":
+            await runner_service.revoke_for(session, row.id)  # 做完了：容器里的短期令牌立刻作废
         if conversation_id and row.binding_id and (binding := await session.get(ChannelBinding, row.binding_id)):
             binding.conversation_id = conversation_id
         await session.commit()
@@ -385,7 +388,8 @@ class Hub:
         """排太久的作废并告诉员工；领走太久没回音的算失败。"""
         now = _now()
         stale = (await session.scalars(
-            select(ChannelMessage).where(ChannelMessage.status == "pending", ChannelMessage.created_at < now - PENDING_TTL)
+            select(ChannelMessage).where(ChannelMessage.status == "pending", ChannelMessage.target == "device",
+                                         ChannelMessage.created_at < now - PENDING_TTL)
         )).all()
         for r in stale:
             r.status = "expired"
@@ -395,9 +399,12 @@ class Hub:
         )).all()
         for r in lost:
             r.status = "failed"
-            r.error = "电脑上的 FlyknitBuddy 一直没有回结果"
+            r.error = "执行池节点一直没有回结果" if r.target == "runner" else "电脑上的 FlyknitBuddy 一直没有回结果"
             r.finished_at = now
+            if r.target == "runner":
+                await runner_service.revoke_for(session, r.id)
         await session.commit()
+        await runner_service.cleanup(session)
 
         def short(r: ChannelMessage) -> str:
             return r.text if len(r.text) <= 30 else r.text[:30] + "…"

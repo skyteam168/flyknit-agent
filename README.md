@@ -579,6 +579,12 @@ powershell -ExecutionPolicy Bypass -File install-agent.ps1 `
 
 ---
 
+## 执行池（可选，员工电脑关机也能跑回归评测）
+
+单独一台装了 Docker 的 Linux 服务器上跑 `flyknit runner`，把**不碰员工电脑**的任务放到一次性容器里做。目前只接回归评测（题集里勾「交给服务端执行池跑」）。
+安全中心「服务端执行池」默认关闭；节点只拿节点令牌（只能领任务、交结果），模型 Key 仍然只在服务端。
+镜像和 Compose 示例在 `client/deploy/runner/`，步骤见帮助中心「执行池」，设计见 `docs/server-runner-design.md`。
+
 ## 发布新版本
 
 装完第一次之后，升级不用再跑一台台。用新版本号重新打包（`scripts\publish-client.ps1 -Version 0.3.0`），

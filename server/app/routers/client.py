@@ -15,7 +15,7 @@ from .. import __version__
 from ..config import get_settings
 from ..crypto import hash_token, new_token
 from ..db import get_session
-from ..deps import require_device
+from ..deps import require_device, require_device_or_task
 from sqlalchemy import select
 from sqlalchemy.orm import joinedload
 
@@ -241,9 +241,12 @@ def _mcp_source(tool_name: str, sources: dict[str, str]) -> str:
 @router.post("/audit", status_code=204)
 async def report_audit(
     data: AuditBatchIn,
-    device: Device = Depends(require_device),
+    request: Request,
+    # 执行池任务的短期令牌也认：记在发起的设备名下，来源一律 runner（容器里报不了别的）
+    device: Device = Depends(require_device_or_task),
     session: AsyncSession = Depends(get_session),
 ):
+    runner_task = getattr(request.state, "runner_task", None)
     # MCP 工具当时来自哪个连接器、哪个插件：按服务端自己的连接器表填，员工端报不了也改不了
     sources: dict[str, str] = {}
     if any(i.tool_name.startswith("mcp__") for i in data.items):
@@ -266,9 +269,9 @@ async def report_audit(
             status=item.status,
             summary=item.summary[:4000],
             subtask_id=item.subtask_id,
-            actor=item.actor,
+            actor="runner" if runner_task else item.actor,
             grant_id=item.grant_id,
-            task_id=item.task_id,
+            task_id=f"runner-{runner_task.message_id}" if runner_task else item.task_id,
             mcp_source=_mcp_source(item.tool_name, sources),
         )
         if item.occurred_at is not None:

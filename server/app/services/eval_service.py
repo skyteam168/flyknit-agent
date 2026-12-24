@@ -24,7 +24,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ..models import ChannelMessage, Device, EvalResult, EvalRun, EvalSuite, Expert, Notice
-from . import expert_registry, notice_service, unattended_service
+from . import device_security, expert_registry, notice_service, runner_service, unattended_service
 
 log = logging.getLogger("flyknit.evals")
 
@@ -142,6 +142,16 @@ async def start(session: AsyncSession, suite: EvalSuite, by: str, note: str = ""
     device = await session.get(Device, suite.device_id) if suite.device_id else None
     if device is None or device.disabled:
         raise ValueError("执行机不存在或已停用，请先在题集里选一台电脑")
+    permission = suite.permission if suite.permission in PERMISSIONS else "readonly"
+    target = "device"
+    if suite.use_runner:
+        # 交给执行池（docs/server-runner-design.md）：这台电脑只用来记用量、按它的安全设置和可见范围
+        problem = runner_service.may_dispatch(CHANNEL, await device_security.effective_for(session, device), permission, True)
+        if problem:
+            raise ValueError(problem)
+        if not await runner_service.has_nodes(session):
+            raise ValueError("还没有登记好的执行节点：请先在「运维 → 执行池」里添加并部署一个")
+        target = "runner"
     busy = await session.scalar(select(EvalRun.id).where(EvalRun.suite_id == suite.id, EvalRun.status == "running").limit(1))
     if busy is not None:
         raise ValueError("这个题集上一次还没跑完")
@@ -152,14 +162,16 @@ async def start(session: AsyncSession, suite: EvalSuite, by: str, note: str = ""
                   total=len(cases), created_by=by)
     session.add(run)
     await session.flush()
-    permission = suite.permission if suite.permission in PERMISSIONS else "readonly"
     for c in cases:
         msg = ChannelMessage(channel=CHANNEL, device_id=device.id, external_id=str(run.id), external_name=suite.name[:100],
-                             text=c["prompt"], permission=permission, rehearsal=True, expert_id=suite.expert_id or "")
+                             text=c["prompt"], permission=permission, rehearsal=True, expert_id=suite.expert_id or "",
+                             target=target)
         session.add(msg)
         await session.flush()
         session.add(EvalResult(run_id=run.id, case_id=c["id"], prompt=c["prompt"], message_id=msg.id))
     await session.commit()
+    if target == "runner":
+        runner_service.waiters.notify()
     return run
 
 
