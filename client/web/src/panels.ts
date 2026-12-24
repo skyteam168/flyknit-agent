@@ -1,4 +1,4 @@
-import { computed, reactive, watch } from 'vue'
+import { computed, markRaw, reactive, watch, type Component } from 'vue'
 import { current, currentState, hasRunningBackground, state, toggleSessionPanel, toggleSideChat } from './store'
 import { hasBackground } from './background'
 import { currentTeamRun } from './features/teams/store'
@@ -14,7 +14,7 @@ import { convFileCount } from './conversationFiles'
  * 打开过的标签和停靠位置记在本机（localStorage），关掉的自动标签只在这个对话里不再出现。
  */
 
-export type PanelTab =
+export type BuiltinPanelTab =
   | 'team'
   | 'meeting'
   | 'document'
@@ -29,8 +29,44 @@ export type PanelTab =
   | 'background'
   | 'session'
 
-/** 「+」菜单里能手动打开的标签（顺序就是菜单顺序） */
-export const OpenableTabs: PanelTab[] = ['changes', 'browser', 'files', 'terminal', 'sidechat', 'outputs', 'background', 'session']
+/** 底座的标签，加上功能模块用 registerPanelTab 登记的标签（id 是任意字符串） */
+export type PanelTab = BuiltinPanelTab | (string & {})
+
+/**
+ * 功能模块自己的面板标签（和 registerPage 一样：不用改 RightPanel / RightPaneBody 的分支）。
+ * - icon / component：标签图标和内容；
+ * - label：标签名的 i18n key；
+ * - available：现在能不能用（不能用的在「+」菜单里置灰、已打开的也不显示），不填 = 有对话就能用；
+ * - onClose：员工关掉这个标签时（清掉模块自己的状态）。
+ */
+export interface PanelTabDef {
+  id: string
+  icon: Component
+  component: Component
+  label: string
+  available?: () => boolean
+  onClose?: () => void
+}
+
+const builtinOpenable: PanelTab[] = ['changes', 'browser', 'files', 'terminal', 'sidechat', 'outputs', 'background', 'session']
+const extraTabs = reactive<PanelTabDef[]>([])
+
+export function registerPanelTab(def: PanelTabDef) {
+  if (extraTabs.some((x) => x.id === def.id)) return
+  extraTabs.push({ ...def, icon: markRaw(def.icon), component: markRaw(def.component) })
+}
+
+export function panelTabDef(tab: string): PanelTabDef | undefined {
+  return extraTabs.find((x) => x.id === tab)
+}
+
+/** 「+」菜单里能手动打开的标签（顺序就是菜单顺序；功能模块的排在「活动」前面） */
+export const OpenableTabs = computed<PanelTab[]>(() => [...builtinOpenable.slice(0, -1), ...extraTabs.map((x) => x.id), 'session'])
+
+/** 标签名的 i18n key */
+export function tabLabelKey(tab: PanelTab): string {
+  return panelTabDef(tab)?.label ?? `ui.right.${tab}`
+}
 
 export type PanelDock = 'right' | 'bottom' | 'left'
 
@@ -46,7 +82,7 @@ function read(): Saved {
   try {
     const v = JSON.parse(localStorage.getItem(PanelsKey) ?? 'null')
     if (v && typeof v === 'object') {
-      const pinned = Array.isArray(v.pinned) ? (v.pinned as unknown[]).filter((x): x is PanelTab => OpenableTabs.includes(x as PanelTab)) : []
+      const pinned = Array.isArray(v.pinned) ? (v.pinned as unknown[]).filter((x): x is PanelTab => typeof x === 'string' && x.length > 0 && x.length < 40) : []
       const dock: PanelDock = v.dock === 'bottom' || v.dock === 'left' ? v.dock : 'right'
       const h = Number(v.bottomHeight)
       return { pinned, dock, bottomHeight: Number.isFinite(h) && h >= 160 ? h : 320 }
@@ -136,6 +172,9 @@ const autoTabs = computed<PanelTab[]>(() => {
 
 /** 这个标签现在能不能用（不能用的在「+」菜单里置灰） */
 export function tabAvailable(tab: PanelTab): boolean {
+  const def = panelTabDef(tab)
+  if (def) return !!current.value && (def.available?.() ?? true)
+  if (!builtinOpenable.includes(tab) && !isBuiltin(tab)) return false
   const c = current.value
   if (!c) return tab === 'background'
   switch (tab) {
@@ -146,6 +185,11 @@ export function tabAvailable(tab: PanelTab): boolean {
     default:
       return true
   }
+}
+
+const builtinAll: string[] = ['team', 'meeting', 'document', 'plan', 'preview', 'changes', 'browser', 'terminal', 'files', 'outputs', 'sidechat', 'background', 'session']
+function isBuiltin(tab: string): tab is BuiltinPanelTab {
+  return builtinAll.includes(tab)
 }
 
 /** 面板里显示的标签：自动出现的 + 员工打开的，去掉员工关掉的；「活动」总在最后 */
@@ -168,7 +212,7 @@ export const changeCount = computed(() => {
 export function openPanel(tab: PanelTab) {
   if (!tabAvailable(tab)) return
   panels.hidden = panels.hidden.filter((x) => x !== tab)
-  if (OpenableTabs.includes(tab) && !panels.pinned.includes(tab)) panels.pinned = [...panels.pinned, tab]
+  if (OpenableTabs.value.includes(tab) && !panels.pinned.includes(tab)) panels.pinned = [...panels.pinned, tab]
   if (tab === 'session') toggleSessionPanel(true)
   if (tab === 'sidechat') toggleSideChat(true)
   state.rightTab = tab
@@ -184,6 +228,7 @@ export function closeTab(tab: PanelTab) {
   if (tab === 'preview') state.preview = null
   if (tab === 'session') toggleSessionPanel(false)
   if (tab === 'sidechat') toggleSideChat(false)
+  panelTabDef(tab)?.onClose?.()
   const rest = before.filter((x) => x !== tab)
   if (state.rightTab === tab) state.rightTab = rest[Math.min(i, rest.length - 1)] ?? ''
   if (rest.length === 0 || (rest.length === 1 && rest[0] === 'session' && !state.sessionPanel && !panels.pinned.length)) {

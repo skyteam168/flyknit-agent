@@ -137,7 +137,7 @@ async function allowAllSafe(g: GroupView) {
   white-space: nowrap;
 }
 .st.st-done {
-  color: var(--green, #16a34a);
+  color: var(--thread);
 }
 .st.st-failed,
 .st.st-interrupted {

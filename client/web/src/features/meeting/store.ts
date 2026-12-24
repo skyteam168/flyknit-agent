@@ -9,6 +9,7 @@ import { i18n } from '../../i18n'
 import { convState, newConversation, openConversation, registerFeature, send, startConversationInBackground, state, toast } from '../../store'
 import type { HostEvent } from '../../types'
 import type { MeetingDetail, MeetingSegment, MeetingState, MeetingSummary } from './types'
+import { registerPage } from '../../pages'
 
 /** 转写字数太少就不交给 AI（千问那种「录音信息不足」：省一次调用，直接告诉员工） */
 export const MIN_CHARS = 20
@@ -542,3 +543,6 @@ registerFeature({
 // 历史也读一下（本机文件，很快），打开纪要任务时右边才认得出是哪场
 void loadMeetingStatus()
 void loadMeetingHistory()
+
+// 左侧导航的整页：用到时才加载（src/pages.ts）
+registerPage('meeting', () => import('./MeetingPage.vue'))

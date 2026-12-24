@@ -3,6 +3,7 @@ import { openShare } from '../share/store'
 import { bridge } from '../../bridge'
 import { registerFeature, state, toast } from '../../store'
 import type { HostEvent, Notice } from '../../types'
+import { registerPage } from '../../pages'
 
 /**
  * 消息通知（docs/notices.md）：左下角铃铛、消息中心页、重要通知弹窗。
@@ -152,3 +153,6 @@ registerFeature({
 })
 
 void refreshNoticeStatus()
+
+// 左侧导航的整页：用到时才加载（src/pages.ts）
+registerPage('notices', () => import('./NoticesPage.vue'))

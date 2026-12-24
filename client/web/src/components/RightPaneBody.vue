@@ -15,7 +15,7 @@ import SideChatPanel from './SideChatPanel.vue'
 import TeamPanel from '../features/teams/TeamPanel.vue'
 import MeetingPanel from '../features/meeting/MeetingPanel.vue'
 import IdeTerminal from '../features/code/IdeTerminal.vue'
-import { panels } from '../panels'
+import { panels, panelTabDef } from '../panels'
 
 /** 侧面板里的一格：按标签显示对应的内容（分屏时上下两格各用一个） */
 defineProps<{ tab: string }>()
@@ -28,10 +28,12 @@ defineProps<{ tab: string }>()
 const interactiveTerminal = computed(
   () => panels.pinned.includes('terminal') && !!state.app?.developerTools && current.value?.mode === 'agent' && !!current.value.workspace,
 )
+const extra = (tab: string) => panelTabDef(tab)
 </script>
 
 <template>
-  <TeamPanel v-if="tab === 'team'" class="body" />
+  <component :is="extra(tab)!.component" v-if="extra(tab)" class="body" />
+  <TeamPanel v-else-if="tab === 'team'" class="body" />
   <MeetingPanel v-else-if="tab === 'meeting'" class="body" />
   <DocumentTab v-else-if="tab === 'document'" class="body" />
   <PlanPanel v-else-if="tab === 'plan' && currentState" :plan="currentState.plan" class="body" />

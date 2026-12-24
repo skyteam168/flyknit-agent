@@ -143,7 +143,8 @@ async function compact() {
       <button type="button" class="icon-btn" :title="t('ui.session.close')" @click="toggleSessionPanel(false)"><X :size="15" /></button>
     </header>
 
-    <div class="scroll">
+    <!-- 内容多是文字，没有能聚焦的东西：tabindex 让只用键盘的人也能把焦点放进来再用方向键滚 -->
+    <div class="scroll" tabindex="0">
       <!-- 这个对话的环境 -->
       <section v-if="current" class="card env">
         <div v-if="current.mode === 'agent'" class="kv">
