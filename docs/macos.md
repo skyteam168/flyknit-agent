@@ -215,6 +215,8 @@ export MAC_NOTARY_PROFILE=flyknit
 client/src/Flyknit.Mac/publish-mac.sh 0.3.0
 ```
 
+**GitHub 上什么时候打 Mac 包**：Mac 机器在免费额度里按 10 倍计时，所以 CI 的 Mac 检查默认不跑。要出 Mac 包时：Actions → CI → Run workflow，勾选 mac；或者给 PR 打 `run-mac` 标签；推到 `claude/macos-client`、或合进 main 的改动碰到 `client/src/Flyknit.Mac/` 时也会跑。
+
 **让 GitHub 自动打包也正式签名**：仓库 Settings → Secrets and variables → Actions → New repository secret，加：
 
 | Secret | 内容 |

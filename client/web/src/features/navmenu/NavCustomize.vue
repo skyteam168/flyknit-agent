@@ -62,6 +62,8 @@ const flip = (id: NavId, zone: NavZone) => moveNav(id, zone === 'main' ? 'more' 
       </header>
       <p class="hint">{{ t('ui.navMenu.hint') }}</p>
 
+      <!-- 标题和底部按钮固定，只有中间的列表滚动：小屏幕上列表再长也不会盖住「恢复默认 / 完成」 -->
+      <div class="body">
       <template v-for="zone in (['main', 'more'] as NavZone[])" :key="zone">
         <h4>{{ zone === 'main' ? t('ui.navMenu.main') : t('ui.navMenu.more') }}</h4>
         <ul class="zone" :class="{ target: dropAt?.zone === zone }" @dragover="overZone(zone, $event)" @drop.prevent="drop">
@@ -90,6 +92,7 @@ const flip = (id: NavId, zone: NavZone) => moveNav(id, zone === 'main' ? 'more' 
           <li v-if="!visible(zone).length" class="empty">{{ t('ui.navMenu.dropHere') }}</li>
         </ul>
       </template>
+      </div>
 
       <footer>
         <button type="button" class="link" @click="resetNav"><RotateCcw :size="13" /> {{ t('ui.navMenu.reset') }}</button>
@@ -114,13 +117,25 @@ const flip = (id: NavId, zone: NavZone) => moveNav(id, zone === 'main' ? 'more' 
   flex-direction: column;
   gap: 6px;
   width: min(420px, calc(100vw - 32px));
-  max-height: calc(100vh - 48px);
-  overflow: auto;
+  max-height: calc(100vh - 32px);
+  overflow: hidden;
   padding: 16px 18px;
   border: 1px solid var(--line);
   border-radius: 16px;
   background: var(--cloth);
   box-shadow: var(--shadow-pop);
+}
+.dialog > header,
+.dialog > .hint,
+.dialog > footer {
+  flex: none;
+}
+.body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0 -6px;
+  padding: 0 6px;
 }
 header {
   display: flex;
@@ -155,6 +170,7 @@ h4 {
   font-weight: 600;
 }
 .zone {
+  flex: none;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -169,6 +185,7 @@ h4 {
   border-color: var(--indigo);
 }
 li {
+  flex: none;
   position: relative;
   display: flex;
   align-items: center;

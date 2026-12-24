@@ -169,6 +169,9 @@ async function dissolve() {
   flex: 1 1 auto;
   width: 100%;
   min-width: 0;
+  /* 外层 .body 不滚动、会裁掉超出部分，所以页面自己滚（团队多了下面的卡片才看得到） */
+  min-height: 0;
+  overflow-y: auto;
   margin: 0;
   padding: 22px 28px 40px;
 }

@@ -233,7 +233,7 @@ const placeholders = computed(() => [...text.value.prompt.matchAll(/\[[^[\]\n]{1
     </el-radio-group>
     <p v-if="quickCount > 3" class="muted warn">已有 {{ quickCount }} 张标了「快捷」：每台电脑只显示排在前面的 3 张（按排序、范围）。</p>
 
-    <el-table v-loading="loading" :data="shown" empty-text="还没有场景：点「导入内置场景」先放 24 张常用的，再按公司情况改">
+    <el-table v-loading="loading" :data="shown" empty-text="还没有场景：点「导入内置场景」先放 32 张常用的（含各部门新员工常用的），再按公司情况改">
       <el-table-column label="场景" min-width="280">
         <template #default="{ row }">
           <div class="title-cell">
