@@ -273,12 +273,17 @@ async def on_finish(session: AsyncSession, msg: ChannelMessage, maker: async_ses
     await _settle(session, result, msg)
     run = await session.get(EvalRun, result.run_id)
     if result.status == "judging" and maker is not None:
+        # 先提交「要打分」再开后台任务：反过来的话后台任务可能先读到还是 pending 的旧状态、直接退出，
+        # 这题就永远停在 judging，整次评测收不了尾
+        await session.commit()
         task = asyncio.create_task(_judge_later(maker, result.id))
         _tasks.add(task)
         task.add_done_callback(_tasks.discard)
     elif run is not None:
-        await _close_run(session, run)
-    await session.commit()
+        await session.commit()
+        await _close_after_commit(session, run.id)
+    else:
+        await session.commit()
 
 
 async def _judge_later(maker: async_sessionmaker, result_id: int) -> None:
@@ -298,10 +303,33 @@ async def _judge_later(maker: async_sessionmaker, result_id: int) -> None:
             result.judge_score = 0
             result.judge_reason = f"打分失败：{exc}"[:1000]
         _final(result, suite)
-        if run is not None:
-            await session.flush()
-            await _close_run(session, run)
         await session.commit()
+        if run is not None:
+            await _close_after_commit(session, run.id)
+
+
+#: 每次评测一把锁：收尾检查一个一个来
+_close_locks: dict[int, asyncio.Lock] = {}
+
+
+async def _close_after_commit(session: AsyncSession, run_id: int) -> None:
+    """
+    这一题的结果已经提交了，再看整次评测能不能收尾。
+    几题同时打完分时，各自在自己的会话里看不到别人还没提交的结果，都以为「还有题在打分」，结果谁都不收尾，
+    这次评测永远停在 running（下次手动 / 定时跑都会被 409 挡住）。所以先提交自己的结果，再排队逐个检查：
+    最后一个检查的一定能看到所有已经提交的结果。
+    """
+    lock = _close_locks.setdefault(run_id, asyncio.Lock())
+    async with lock:
+        session.expire_all()  # 重新读库：拿到别的任务刚提交的结果
+        run = await session.get(EvalRun, run_id)
+        if run is None:
+            _close_locks.pop(run_id, None)
+            return
+        await _close_run(session, run)
+        await session.commit()
+        if run.status == "done":
+            _close_locks.pop(run_id, None)
 
 
 async def wait_idle() -> None:
