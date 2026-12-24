@@ -1,6 +1,7 @@
 # 隔离执行（沙箱任务）设计
 
 > 状态：**第一期（本机 Docker）已实现**，第二期（执行节点 + GitHub App）未开始。实现与本稿不同处见 §12。
+> 执行节点的范围已经扩到「不碰员工电脑的办事任务」，见 `docs/server-runner-design.md`（沙箱任务是其中的 R4）。
 >
 > 已确认的决定：以 Docker Desktop 为准（WSL 里的 Docker / Podman 只要认 `docker` 命令也能用）；基础镜像用官方的
 > `mcr.microsoft.com/devcontainers/universal:2`（工具链齐全，可用环境变量 `FLYKNIT_SANDBOX_IMAGE` 换）；
