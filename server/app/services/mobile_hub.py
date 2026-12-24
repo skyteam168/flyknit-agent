@@ -590,7 +590,8 @@ class MobileHub:
         recorded = False
         try:
             try:
-                async for chunk in upstream.aiter_raw():
+                # aiter_bytes：上游压缩了也按解压后的内容逐行解析（同 gateway.py）
+                async for chunk in upstream.aiter_bytes():
                     scanner.feed(chunk)
                     text.feed(chunk)
                     buffer += chunk
