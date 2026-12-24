@@ -188,3 +188,32 @@ async def test_sync_models_from_provider(client):
     # 再次同步不重复添加
     r = await client.post(f"/api/v1/admin/providers/{p['id']}/sync-models", headers=ADMIN)
     assert r.json()["added"] == []
+
+
+@respx.mock
+async def test_streaming_from_a_gzip_upstream_reaches_the_client_decoded(client, device_headers):
+    """上游（比如 DeepSeek 官方接口）把流式回答 gzip 压缩后发回来时，转给员工端的必须是解压后的 SSE。
+
+    以前按原始字节转发：员工端收到的是压缩数据，一行 data: 都找不到，显示「回答被中断了」；
+    后台「测试」走普通请求会自动解压，所以测试正常、员工端却用不了。
+    """
+    import gzip
+
+    await setup_models(client)
+    sse = (
+        b'data: {"choices":[{"delta":{"content":"ni hao"}}]}\n\n'
+        b'data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":5,"completion_tokens":2}}\n\n'
+        b"data: [DONE]\n\n"
+    )
+    route = respx.post("http://primary.local/v1/chat/completions").mock(
+        return_value=httpx.Response(
+            200, content=gzip.compress(sse), headers={"content-type": "text/event-stream", "content-encoding": "gzip"}
+        )
+    )
+    r = await client.post("/api/v1/chat/completions", headers=device_headers,
+                          json={"model": "chat", "stream": True, "messages": [{"role": "user", "content": "hi"}]})
+    assert r.status_code == 200
+    assert "content-encoding" not in r.headers
+    assert r.content == sse
+    # 流式请求不让上游压缩：压缩的 SSE 往往要攒够一块才吐，字会一卡一卡地出来
+    assert route.calls[0].request.headers["accept-encoding"] == "identity"

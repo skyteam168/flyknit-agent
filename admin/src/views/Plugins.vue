@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Upload } from '@element-plus/icons-vue'
 import { api } from '@/api'
-import type { PluginConnector, PluginItem, PluginPreview } from '@/api/types'
+import type { PluginConnector, PluginItem, PluginMarket, PluginMarketItem, PluginPreview } from '@/api/types'
 
 /**
  * 插件：一包技能 + 专家 + 连接器 + 快捷指令 + 工具规则 + HTTP 钩子（目录结构同 Claude Code plugins），按部门一键下发。
@@ -24,7 +24,12 @@ const preview = ref<PluginPreview | null>(null)
 const renames = ref<Record<string, string>>({})
 const scope = ref<string[]>([])
 const required = ref(false)
+/** 先不下发：装好后插件是停用的，看过再在列表里打开。默认勾上：社区插件先审核再给员工 */
+const hold = ref(true)
 const busy = ref(false)
+/** 链接导入：仓库里的插件列表（marketplace），和选中的那一个的目录 */
+const market = ref<PluginMarket | null>(null)
+const subdir = ref('')
 
 const partLabels: Record<string, string> = {
   skills: '技能',
@@ -54,7 +59,41 @@ function openInstall() {
   preview.value = null
   scope.value = []
   required.value = false
+  hold.value = true
+  market.value = null
+  subdir.value = ''
+  renames.value = {}
   dialog.value = true
+}
+
+// 换了来源 / 改了链接：之前的预览作废，重新检查
+watch([source, url], () => {
+  preview.value = null
+  market.value = null
+  subdir.value = ''
+})
+
+/** 检查链接：列出里面的插件；只有一个能导入时直接预览它 */
+async function checkUrl() {
+  if (!url.value.trim()) return
+  busy.value = true
+  preview.value = null
+  market.value = null
+  subdir.value = ''
+  renames.value = {}
+  try {
+    market.value = await api.pluginMarket(url.value.trim())
+  } finally {
+    busy.value = false
+  }
+  const ok = market.value?.items.filter((x) => x.supported) ?? []
+  if (market.value?.items.length === 1 && ok.length === 1) await choose(ok[0])
+}
+
+async function choose(item: PluginMarketItem) {
+  subdir.value = item.subdir
+  renames.value = {}
+  await refreshPreview()
 }
 
 async function pick(e: Event) {
@@ -67,10 +106,12 @@ async function pick(e: Event) {
 }
 
 async function refreshPreview() {
-  if (!file.value) return
+  if (source.value === 'file' ? !file.value : !url.value.trim()) return
   busy.value = true
   try {
-    preview.value = await api.previewPlugin(file.value, renames.value)
+    preview.value = source.value === 'file'
+      ? await api.previewPlugin(file.value!, renames.value)
+      : await api.previewPluginUrl(url.value.trim(), subdir.value, renames.value)
   } finally {
     busy.value = false
   }
@@ -89,17 +130,17 @@ const RESULT: Record<PluginConnector['result'], { label: string; type: 'success'
   CONFLICT: { label: '冲突', type: 'danger' },
 }
 
-const canInstall = computed(() =>
-  !busy.value && (source.value === 'url' ? url.value.trim().length > 0 : !!preview.value && !preview.value.conflicts.length),
-)
+// 链接导入也要先看过预览再装（审核后下发）
+const canInstall = computed(() => !busy.value && !!preview.value && !preview.value.conflicts.length)
 
 async function install() {
   busy.value = true
   try {
     const p = source.value === 'url'
-      ? await api.importPlugin(url.value.trim(), scope.value, required.value)
-      : await api.uploadPlugin(file.value!, scope.value, required.value, renames.value)
-    ElMessage.success(`已安装 ${p.name || p.id}${p.version ? ' v' + p.version : ''}`)
+      ? await api.importPlugin(url.value.trim(), scope.value, required.value, renames.value, subdir.value, hold.value)
+      : await api.uploadPlugin(file.value!, scope.value, required.value, renames.value, hold.value)
+    ElMessage.success(`已安装 ${p.name || p.id}${p.version ? ' v' + p.version : ''}` +
+      (p.enabled ? '' : '，还没下发：看过后在列表里打开「启用」'))
     dialog.value = false
     await load()
   } finally {
@@ -211,46 +252,67 @@ const parts = (c: Record<string, number>) => Object.entries(partLabels).filter((
 
       <template v-if="source === 'file'">
         <input type="file" accept=".zip" @change="pick" />
-        <div v-if="preview" class="preview">
-          <p>
-            <strong>{{ preview.name }}</strong> <span v-if="preview.version">v{{ preview.version }}</span>
-            <el-tag v-if="preview.upgrade_from !== null" size="small" type="success">升级（当前 v{{ preview.upgrade_from || '?' }}）</el-tag>
-          </p>
-          <p class="desc">{{ preview.description }}</p>
-          <div class="parts">
-            <el-tag v-for="x in parts(preview.counts as unknown as Record<string, number>)" :key="x" size="small" effect="plain">{{ x }}</el-tag>
-          </div>
-          <el-alert v-if="preview.conflicts.length" type="error" :closable="false" show-icon
-            :title="`这些东西已经存在、不是这个插件装的：${preview.conflicts.join('、')}。先改名或删掉再装`" />
-          <el-alert v-for="w in preview.manifest.warnings" :key="w" :title="w" type="warning" :closable="false" show-icon class="warn" />
-          <div v-for="c in preview.manifest.connectors" :key="c.server" class="conn">
-            <div class="conn-head">
-              <el-tag size="small" :type="RESULT[c.result].type">{{ RESULT[c.result].label }}</el-tag>
-              <strong>{{ c.server }}</strong>
-              <span class="muted">→ 连接器 <code>{{ c.vendor_id }}</code>（工具名 mcp__{{ c.vendor_id }}__*）</span>
+      </template>
+      <template v-else>
+        <div class="url-row">
+          <el-input v-model="url" placeholder="GitHub 链接（插件仓库、插件市场仓库，或者某个插件目录）或 zip 下载链接" @keyup.enter="checkUrl" />
+          <el-button :loading="busy && !preview" :disabled="!url.trim()" @click="checkUrl">检查</el-button>
+        </div>
+        <small class="hint">插件市场（一个仓库里好几个插件，有 .claude-plugin/marketplace.json）会列出来让你挑一个。先看清楚包里有什么再安装。</small>
+        <div v-if="market && market.items.length > 1" class="market">
+          <p v-if="market.name" class="muted">{{ market.name }}<template v-if="market.owner"> · {{ market.owner }}</template> · {{ market.items.length }} 个插件</p>
+          <div v-for="m in market.items" :key="m.name + m.subdir" class="market-item" :class="{ on: m.supported && m.subdir === subdir }">
+            <div class="market-main">
+              <strong>{{ m.name }}</strong>
+              <el-tag v-if="m.version" size="small" type="info">v{{ m.version }}</el-tag>
+              <el-tag v-if="m.installed_version !== null" size="small" type="success">已装 v{{ m.installed_version || '?' }}</el-tag>
+              <div class="muted">{{ m.supported ? m.description : m.reason }}</div>
             </div>
-            <div class="muted">
-              {{ c.transport === 'stdio' ? `${c.command} ${c.args.join(' ')}` : c.url }}
-              · 来源 {{ c.source_manifest }}<template v-if="c.source_mcp_config !== c.source_manifest"> → {{ c.source_mcp_config }}</template>
-            </div>
-            <div v-if="c.reason" class="muted">{{ c.reason }}</div>
-            <div v-if="c.result === 'CONFLICT' || c.result === 'RENAMED'" class="rename">
-              <el-input v-model="renames[c.server]" size="small" placeholder="新的连接器标识" class="rename-input" @change="refreshPreview" />
-              <el-button v-if="c.suggested_rename" size="small" link type="primary" @click="useSuggested(c)">用建议的 {{ c.suggested_rename }}</el-button>
-            </div>
+            <el-button v-if="m.supported" size="small" :type="m.subdir === subdir ? 'primary' : 'default'" @click="choose(m)">
+              {{ m.subdir === subdir ? '已选' : '看看' }}
+            </el-button>
           </div>
         </div>
       </template>
-      <template v-else>
-        <el-input v-model="url" placeholder="GitHub 链接（可以指到仓库里的某个插件目录）或 zip 下载链接" />
-        <small class="hint">一个仓库里有多个插件（marketplace）时，链接要指到具体的插件目录，例如 …/tree/main/plugins/qc</small>
-      </template>
+      <div v-if="preview" class="preview">
+        <p>
+          <strong>{{ preview.name }}</strong> <span v-if="preview.version">v{{ preview.version }}</span>
+          <el-tag v-if="preview.upgrade_from !== null" size="small" type="success">升级（当前 v{{ preview.upgrade_from || '?' }}）</el-tag>
+        </p>
+        <p class="desc">{{ preview.description }}</p>
+        <div class="parts">
+          <el-tag v-for="x in parts(preview.counts as unknown as Record<string, number>)" :key="x" size="small" effect="plain">{{ x }}</el-tag>
+        </div>
+        <el-alert v-if="preview.conflicts.length" type="error" :closable="false" show-icon
+          :title="`这些东西已经存在、不是这个插件装的：${preview.conflicts.join('、')}。先改名或删掉再装`" />
+        <el-alert v-for="w in preview.manifest.warnings" :key="w" :title="w" type="warning" :closable="false" show-icon class="warn" />
+        <div v-for="c in preview.manifest.connectors" :key="c.server" class="conn">
+          <div class="conn-head">
+            <el-tag size="small" :type="RESULT[c.result].type">{{ RESULT[c.result].label }}</el-tag>
+            <strong>{{ c.server }}</strong>
+            <span class="muted">→ 连接器 <code>{{ c.vendor_id }}</code>（工具名 mcp__{{ c.vendor_id }}__*）</span>
+          </div>
+          <div class="muted">
+            {{ c.transport === 'stdio' ? `${c.command} ${c.args.join(' ')}` : c.url }}
+            · 来源 {{ c.source_manifest }}<template v-if="c.source_mcp_config !== c.source_manifest"> → {{ c.source_mcp_config }}</template>
+          </div>
+          <div v-if="c.reason" class="muted">{{ c.reason }}</div>
+          <div v-if="c.result === 'CONFLICT' || c.result === 'RENAMED'" class="rename">
+            <el-input v-model="renames[c.server]" size="small" placeholder="新的连接器标识" class="rename-input" @change="refreshPreview" />
+            <el-button v-if="c.suggested_rename" size="small" link type="primary" @click="useSuggested(c)">用建议的 {{ c.suggested_rename }}</el-button>
+          </div>
+        </div>
+      </div>
 
       <el-form label-width="90px" class="opts">
         <el-form-item label="下发范围">
           <el-select v-model="scope" multiple filterable allow-create default-first-option placeholder="全公司" class="depts">
             <el-option v-for="d in departments" :key="d" :label="d" :value="d" />
           </el-select>
+        </el-form-item>
+        <el-form-item label="先不下发">
+          <el-switch v-model="hold" />
+          <small class="hint">装好后先停用，你在列表里看过、打开「启用」后员工才看得到（社区插件建议勾上）</small>
         </el-form-item>
         <el-form-item label="技能必装">
           <el-switch v-model="required" />
@@ -318,6 +380,40 @@ const parts = (c: Record<string, number>) => Object.entries(partLabels).filter((
   flex-wrap: wrap;
   gap: 6px;
   margin-top: 8px;
+}
+.url-row {
+  display: flex;
+  gap: 8px;
+}
+.market {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 260px;
+  margin-top: 10px;
+  overflow-y: auto;
+}
+.market-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 6px;
+}
+.market-item.on {
+  border-color: var(--el-color-primary);
+}
+.market-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.market-main .muted {
+  flex-basis: 100%;
 }
 .scope {
   display: flex;

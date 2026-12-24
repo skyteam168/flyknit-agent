@@ -43,6 +43,14 @@ class PluginImportIn(BaseModel):
     required: bool = False
     #: 同名冲突时管理员选的改名：插件里的服务名 → 新的连接器标识
     renames: dict[str, str] = Field(default_factory=dict)
+    #: 压缩包里插件所在的目录（从「浏览插件市场」选的）；不填就从 GitHub 链接里取
+    subdir: str = Field(default="", max_length=300)
+    #: 先不下发：装好后插件是停用的，管理员看过再打开（升级时也会停用）
+    hold: bool = False
+
+
+class MarketIn(BaseModel):
+    url: str = Field(min_length=1, max_length=1000)
 
 
 class PluginPatch(BaseModel):
@@ -274,7 +282,8 @@ async def _remove_parts(session: AsyncSession, plugin_id: str, keep: dict[str, s
 
 
 async def install(session: AsyncSession, parsed: plugin_package.ParsedPlugin, origin: str, who: str,
-                  departments: list[str], required: bool, renames: dict[str, str] | None = None) -> Plugin:
+                  departments: list[str], required: bool, renames: dict[str, str] | None = None,
+                  hold: bool = False) -> Plugin:
     conflicts = await _conflicts(session, parsed)
     if conflicts:
         raise HTTPException(status.HTTP_409_CONFLICT,
@@ -307,6 +316,9 @@ async def install(session: AsyncSession, parsed: plugin_package.ParsedPlugin, or
     if existing is None:
         plugin.enabled = True
         session.add(plugin)
+    if hold:
+        # 先不下发：停用的插件带来的技能、专家、连接器、快捷指令、规则员工端都看不到（plugin_scope）
+        plugin.enabled = False
 
     for s in parsed.skills:
         (_skill_dir() / f"{s.name}.zip").write_bytes(s.data)
@@ -389,11 +401,25 @@ async def list_plugins(session: AsyncSession = Depends(get_session)):
 async def preview(file: UploadFile = File(...), rename: list[str] = Query(default=[]),
                   session: AsyncSession = Depends(get_session)):
     """只解析不安装：看看包里有什么、每个 MCP 服务会新建 / 复用 / 冲突、会不会和已有的东西冲突。"""
-    parsed = _parse(await file.read())
+    return await _preview(session, _parse(await file.read()), _parse_renames(rename))
+
+
+@admin_router.post("/preview-url")
+async def preview_url(data: PluginImportIn, request: Request, session: AsyncSession = Depends(get_session)):
+    """从链接导入之前先看一眼（和上传的预览一样）：链接导入也要先审核再装。"""
+    try:
+        content = await skill_library.download(request.app.state.http, data.url)
+    except skill_library.SkillError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    parsed = _parse(content, data.subdir.strip("/") or skill_library.github_subdir(data.url))
+    return await _preview(session, parsed, data.renames)
+
+
+async def _preview(session: AsyncSession, parsed: plugin_package.ParsedPlugin, renames: dict[str, str]) -> dict:
     rules = _check_rules(parsed)
     commands = _check_commands(parsed)
     hooks = _check_hooks(parsed)
-    plan = await plan_connectors(session, parsed, _parse_renames(rename))
+    plan = await plan_connectors(session, parsed, renames)
     summary = parsed.summary()
     summary["commands"], summary["rules"], summary["connectors"] = commands, rules, plan
     summary["hooks"] = [{k: h[k] for k in ("name", "events", "tools", "match", "url")} for h in hooks]
@@ -409,12 +435,12 @@ async def preview(file: UploadFile = File(...), rename: list[str] = Query(defaul
 
 @admin_router.post("/upload")
 async def upload(file: UploadFile = File(...), departments: list[str] = Query(default=[]),
-                 required: bool = False, rename: list[str] = Query(default=[]),
+                 required: bool = False, rename: list[str] = Query(default=[]), hold: bool = False,
                  who: str = Depends(admin_name), session: AsyncSession = Depends(get_session)):
-    """上传插件 zip 安装（再传同一个插件就是升级）。rename=原名=新标识：同名冲突时改名导入。"""
+    """上传插件 zip 安装（再传同一个插件就是升级）。rename=原名=新标识：同名冲突时改名导入。hold=先不下发"""
     parsed = _parse(await file.read())
     return _out(await install(session, parsed, file.filename or "上传", who, departments, required,
-                              _parse_renames(rename)))
+                              _parse_renames(rename), hold))
 
 
 @admin_router.post("/import")
@@ -425,8 +451,29 @@ async def import_url(data: PluginImportIn, request: Request, who: str = Depends(
         content = await skill_library.download(request.app.state.http, data.url)
     except skill_library.SkillError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
-    parsed = _parse(content, skill_library.github_subdir(data.url))
-    return _out(await install(session, parsed, data.url, who, data.departments, data.required, data.renames))
+    parsed = _parse(content, data.subdir.strip("/") or skill_library.github_subdir(data.url))
+    origin = f"{data.url}#{data.subdir.strip('/')}" if data.subdir.strip("/") else data.url
+    return _out(await install(session, parsed, origin, who, data.departments, data.required, data.renames, data.hold))
+
+
+@admin_router.post("/marketplace")
+async def marketplace(data: MarketIn, request: Request, session: AsyncSession = Depends(get_session)):
+    """
+    浏览一个插件市场（Claude Code 的 marketplace 仓库，或者一个装了好几个插件的压缩包）：只列出来，不安装。
+    管理员选了某一个，再走「预览 → 导入」，所有检查（拒收脚本类 hook、连接器冲突、范围）照旧。
+    """
+    try:
+        content = await skill_library.download(request.app.state.http, data.url)
+    except skill_library.SkillError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    try:
+        market = plugin_package.list_marketplace(content)
+    except plugin_package.PluginError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    installed = {p.id: p.version for p in (await session.scalars(select(Plugin))).all()}
+    for it in market["items"]:
+        it["installed_version"] = installed.get(it["id"])
+    return market
 
 
 @admin_router.patch("/{plugin_id}")

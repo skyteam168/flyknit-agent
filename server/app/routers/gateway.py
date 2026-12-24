@@ -323,7 +323,8 @@ async def chat_completions(
 
             try:
                 try:
-                    async for chunk in upstream.aiter_raw():
+                    # aiter_bytes 而不是 aiter_raw：上游就算压缩了（无视 identity），转出去的也是解压后的 SSE
+                    async for chunk in upstream.aiter_bytes():
                         if restorer is not None:
                             chunk = restorer.feed(chunk)
                             if not chunk:

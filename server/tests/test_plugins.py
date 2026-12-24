@@ -165,3 +165,113 @@ async def test_only_admins_manage_plugins(client, device_headers):
     r = await client.post("/api/v1/admin/plugins/upload", headers=device_headers,
                           files={"file": ("qc.zip", make_zip(qc_files()), "application/zip")})
     assert r.status_code in (401, 403)
+
+
+def market_zip(market: dict | None, plugins: dict[str, dict[str, str]]) -> bytes:
+    """GitHub 下载的仓库压缩包：外面一层 repo-main/，可选 .claude-plugin/marketplace.json。"""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        if market is not None:
+            z.writestr("repo-main/.claude-plugin/marketplace.json", json.dumps(market))
+        for path, files in plugins.items():
+            for name, text in files.items():
+                z.writestr(f"repo-main/{path}/{name}" if path else f"repo-main/{name}", text)
+    return buf.getvalue()
+
+
+def _fake_download(monkeypatch, data: bytes):
+    from app.services import skill_library
+
+    seen: list[str] = []
+
+    async def fake(_client, url):
+        seen.append(url)
+        return data
+
+    monkeypatch.setattr(skill_library, "download", fake)
+    return seen
+
+
+def test_list_marketplace_reads_claude_code_marketplace_json():
+    from app.services import plugin_package
+
+    data = market_zip(
+        {"name": "factory-tools", "owner": {"name": "IT 部"}, "plugins": [
+            {"name": "qc", "source": "./plugins/qc", "description": "质检"},
+            {"name": "hr", "source": "hr", "version": "2.0.0"},
+            {"name": "remote", "source": {"source": "github", "repo": "someone/remote-plugin"}},
+            {"name": "escape", "source": "../../etc"},
+            {"name": "missing", "source": "./plugins/missing"},
+        ], "metadata": {"pluginRoot": "./plugins"}},
+        {"plugins/qc": qc_files(), "plugins/hr": {".claude-plugin/plugin.json": json.dumps(
+            {"name": "hr", "description": "人事插件"})}},
+    )
+    m = plugin_package.list_marketplace(data)
+    assert m["name"] == "factory-tools" and m["owner"] == "IT 部"
+    by = {i["name"]: i for i in m["items"]}
+    assert by["qc"]["supported"] and by["qc"]["subdir"] == "plugins/qc" and by["qc"]["description"] == "质检"
+    # pluginRoot + 相对名；描述从插件自己的清单补
+    assert by["hr"]["supported"] and by["hr"]["subdir"] == "plugins/hr" and by["hr"]["description"] == "人事插件"
+    assert not by["remote"]["supported"] and "别的仓库" in by["remote"]["reason"]
+    assert not by["escape"]["supported"] and by["escape"]["subdir"] == ""
+    assert not by["missing"]["supported"]
+
+
+def test_list_marketplace_without_market_file_lists_plugin_dirs():
+    from app.services import plugin_package
+
+    data = market_zip(None, {
+        "plugins/a": {".claude-plugin/plugin.json": json.dumps({"name": "a", "description": "甲"})},
+        "plugins/b": {".claude-plugin/plugin.json": json.dumps({"name": "b"})},
+    })
+    items = plugin_package.list_marketplace(data)["items"]
+    assert [(i["name"], i["subdir"], i["supported"]) for i in items] == [("a", "plugins/a", True), ("b", "plugins/b", True)]
+
+
+async def test_browse_preview_and_hold_from_a_marketplace(client, device_headers, monkeypatch):
+    data = market_zip(
+        {"name": "m", "plugins": [{"name": "qc", "source": "./plugins/qc"}, {"name": "hr", "source": "./plugins/hr"}]},
+        {"plugins/qc": qc_files(), "plugins/hr": {".claude-plugin/plugin.json": json.dumps({"name": "hr"}),
+                                                  "commands/hi.md": "你好"}},
+    )
+    _fake_download(monkeypatch, data)
+    url = "https://github.com/acme/plugins"
+
+    r = await client.post("/api/v1/admin/plugins/marketplace", headers=ADMIN, json={"url": url})
+    assert r.status_code == 200, r.text
+    qc = next(i for i in r.json()["items"] if i["name"] == "qc")
+    assert qc["subdir"] == "plugins/qc" and qc["installed_version"] is None
+
+    # 链接导入也能先预览（多个插件的仓库要带 subdir）
+    p = await client.post("/api/v1/admin/plugins/preview-url", headers=ADMIN, json={"url": url, "subdir": qc["subdir"]})
+    assert p.status_code == 200, p.text
+    assert p.json()["id"] == "qc" and p.json()["counts"]["skills"] == 1
+    bad = await client.post("/api/v1/admin/plugins/preview-url", headers=ADMIN, json={"url": url})
+    assert bad.status_code == 400 and "2 个插件" in bad.text
+
+    # 先不下发：装好了，但员工端什么都看不到，直到管理员打开
+    r = await client.post("/api/v1/admin/plugins/import", headers=ADMIN,
+                          json={"url": url, "subdir": "plugins/qc", "hold": True})
+    assert r.status_code == 200, r.text
+    assert r.json()["enabled"] is False
+    skills = (await client.get("/api/v1/client/skills", headers=device_headers)).json()
+    assert not any(s["name"] == "qc-report" for s in skills)
+    assert (await client.get("/api/v1/client/plugins", headers=device_headers)).json()["items"] == []
+
+    listed = (await client.post("/api/v1/admin/plugins/marketplace", headers=ADMIN, json={"url": url})).json()
+    assert next(i for i in listed["items"] if i["name"] == "qc")["installed_version"] == "1.0.0"
+
+    r = await client.patch("/api/v1/admin/plugins/qc", headers=ADMIN, json={"enabled": True})
+    assert r.status_code == 200
+    skills = (await client.get("/api/v1/client/skills", headers=device_headers)).json()
+    assert any(s["name"] == "qc-report" for s in skills)
+
+    # 升级时选「先不下发」也会停下来，等再看一遍
+    r = await _upload(client, make_zip(qc_files("1.1.0")), hold="true")
+    assert r.status_code == 200 and r.json()["enabled"] is False
+
+
+async def test_marketplace_endpoints_need_admin(client, device_headers):
+    for path in ("marketplace", "preview-url"):
+        r = await client.post(f"/api/v1/admin/plugins/{path}", headers=device_headers, json={"url": "https://x"})
+        assert r.status_code in (401, 403)
