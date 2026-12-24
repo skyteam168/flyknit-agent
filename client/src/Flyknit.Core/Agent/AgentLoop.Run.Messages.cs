@@ -1,0 +1,182 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Flyknit.Core.Chat;
+using Flyknit.Core.Gateway;
+using Flyknit.Core.Security;
+using Flyknit.Core.Tools;
+
+namespace Flyknit.Core.Agent;
+
+public sealed partial class AgentLoop
+{
+    private sealed partial class Run
+    {
+        // 结果、写进上下文、插话、暂停前的总结、认回写进正文的工具调用（原来是 RunAsync 里的本地函数，原样搬过来）
+        AgentRunResult Result(AgentStopReason reason) => new()
+        {
+            StopReason = reason,
+            Trace = trace,
+            NewMessages = newMessages,
+            ModelName = modelName,
+            Usage = usage,
+            Compaction = compaction,
+            Steps = steps,
+            ToolCalls = toolCalls,
+            OutputProblems = outputProblems,
+            OutputProblemsAtEnd = outputProblemsAtEnd,
+            PlanNudged = planNudged,
+            ReplanNudged = replanNudged,
+            Replans = budget.Replans,
+            MaxNoProgressStreak = budget.MaxNoProgressStreak,
+            GuardNudges = guardNudges,
+            BudgetTokens = budget.Tokens,
+            BudgetByTokens = reason == AgentStopReason.Budget && budget.StoppedByTokens,
+            BudgetLimit = budget.MaxTokens,
+            EstimatedCalls = budget.EstimatedCalls,
+        };
+
+        void Append(ChatMessage m)
+        {
+            history.Add(m);
+            newMessages.Add(m);
+            if (Persist is not null)
+            {
+                try
+                {
+                    Persist(m);
+                }
+                catch (Exception)
+                {
+                    // 存不下来（磁盘满、库被占用）：这一步照样做，整轮结束时还会再存一次
+                }
+            }
+        }
+
+        int TakeInterjections()
+        {
+            var list = Interjections?.Invoke();
+            if (list is null || list.Count == 0)
+            {
+                return 0;
+            }
+            foreach (var m in list)
+            {
+                Append(m);
+                observer.OnInterjection(m);
+            }
+            var first = list[0].Content.Replace('\n', ' ');
+            using var g = trace.Begin("interject", "用户插话", first.Length > 40 ? first[..40] + "…" : first);
+            return list.Count;
+        }
+
+        ChatMessage? ToolMessageOf(ToolCall call) =>
+            newMessages.LastOrDefault(m => m.Role == ChatRole.Tool && m.ToolCallId == call.Id);
+
+        // 暂停前的收尾回答：不带工具，模型只能用文字说明情况。出错就算了，暂停照常
+        async Task WrapUpAsync(string note)
+        {
+            if (!_options.WrapUpOnPause || ct.IsCancellationRequested
+                || newMessages.LastOrDefault() is not { Role: ChatRole.Tool } last)
+            {
+                return;
+            }
+            last.Content += note;
+            using var step = trace.Begin("model", modelName ?? "", "暂停前总结");
+            try
+            {
+                var turn = await _gateway.CompleteAsync(
+                    new ChatRequest
+                    {
+                        Scene = scene,
+                        Messages = history,
+                        Stream = true,
+                        ModelId = modelId,
+                        ConversationId = ctx.ConversationId,
+                    },
+                    observer,
+                    ct);
+                if (turn.Usage is { } u)
+                {
+                    usage = usage is null ? u : usage + u;
+                }
+                step.PromptTokens = turn.Usage?.PromptTokens ?? 0;
+                step.CompletionTokens = turn.Usage?.CompletionTokens ?? 0;
+                if (turn.Content.Trim().Length == 0)
+                {
+                    return;
+                }
+                // 不带工具也可能吐出工具调用（个别模型），丢掉，只留文字
+                var answer = ChatMessage.Assistant(turn.Content, null, turn.Reasoning.Length > 0 ? turn.Reasoning : null);
+                answer.ModelName = turn.ModelName;
+                answer.PromptTokens = turn.Usage?.PromptTokens;
+                answer.CompletionTokens = turn.Usage?.CompletionTokens;
+                Append(answer);
+                observer.OnAssistantMessage(answer);
+            }
+            catch (Exception ex) when (ex is GatewayException || (ex is OperationCanceledException && ct.IsCancellationRequested))
+            {
+                step.Status = "error";
+                step.Summary = ex.Message;
+            }
+        }
+
+        async Task<ChatTurn> RecoverLeakedCallsAsync(ChatTurn leaked)
+        {
+            using var step = trace.Begin("recover", "");
+            var (clean, calls) = ToolMarkup.Extract(leaked.Content);
+            var mapped = tools is null ? new List<ToolCall>() : calls.Select(MapLeakedCall).OfType<ToolCall>().ToList();
+            if (calls.Count > 0 && mapped.Count == calls.Count)
+            {
+                step.Summary = $"模型把 {calls.Count} 个工具调用写进了正文，已识别：{string.Join("、", mapped.Select(c => c.Name))}";
+                return WithContent(leaked, clean, mapped);
+            }
+            step.Status = "warning";
+            step.Summary = tools is null ? "对话模式下模型想调用工具，已去掉调用标记" : $"认不出的工具调用：{string.Join("、", calls.Select(c => c.Name).Distinct())}";
+            if (!markupRetried)
+            {
+                // 提醒一次再要一次回答。不往界面流式输出（前面那段已经流出去了），新回答出来后整条替换
+                markupRetried = true;
+                observer.OnNotice(LeakRetryNotice);
+                try
+                {
+                    var retry = await _gateway.CompleteAsync(new ChatRequest
+                    {
+                        Scene = scene,
+                        Messages = history.Append(ChatMessage.User(LeakNote(tools is not null, calls.Select(c => c.Name)))).ToList(),
+                        Tools = tools,
+                        Stream = true,
+                        ModelId = modelId,
+                        ConversationId = ctx.ConversationId,
+                    }, null, ct);
+                    // 两次请求的用量都算上（外面按返回的这一轮累计）
+                    var both = Sum(leaked.Usage, retry.Usage);
+                    if (retry.ToolCalls.Count > 0 || !ToolMarkup.Contains(retry.Content))
+                    {
+                        step.Summary += "；提醒后重新回答";
+                        return WithContent(retry, retry.Content, retry.ToolCalls, both);
+                    }
+                    clean = ToolMarkup.Extract(retry.Content).Text;
+                    leaked = WithContent(leaked, leaked.Content, leaked.ToolCalls, both);
+                }
+                catch (GatewayException ex)
+                {
+                    step.Summary += $"；重试失败：{ex.Message}";
+                }
+            }
+            return WithContent(leaked, clean.Length > 0 ? clean : tools is null ? ChatModeFallback : AgentModeFallback, Array.Empty<ToolCall>());
+        }
+
+        ToolCall? MapLeakedCall(LeakedToolCall c) => MapLeaked(c, _tools);
+
+        void AppendTool(ToolCall call, string content, List<Attachment>? attachments = null)
+        {
+            var m = ChatMessage.ToolResult(call, content);
+            if (attachments is { Count: > 0 })
+            {
+                m.Attachments.AddRange(attachments);
+            }
+            Append(m);
+            observer.OnToolMessage(m);
+        }
+    }
+}
