@@ -1243,6 +1243,22 @@ public sealed partial class AgentHost : IDisposable
                 // 每轮会变的东西（如候选专家）和记忆、技能一样放本轮参考资料
                 turnContext = turnContext.Length > 0 ? turnContext + "\n\n" + extensions.TurnContext : extensions.TurnContext;
             }
+            // 任务计划跟着对话保存：上一轮没做完的计划带进这一轮，压缩上下文后原样附在摘要后面
+            var plan = TaskPlan.Parse(conv.Plan);
+            if (!TaskPlan.HasOpenSteps(plan))
+            {
+                plan.Clear();
+            }
+            // 上一个任务还没做完（被打断、上一轮结束后才读到的插话、排队的话、停下后又发的话）：
+            // 告诉模型原任务做到哪了，先判断这句话和它的关系，别把做到一半的事丢掉（见 InterjectionGuidance）
+            // 同一份计划只提醒一次：员工放下不管、后面问别的事时，不要每一轮都提醒（计划变了才会再提醒）
+            if (conv.Mode == ConversationMode.Agent && string.IsNullOrEmpty(user.TurnContext)
+                && InterjectionGuidance.UnfinishedTask(plan) is { } unfinished
+                && (!_unfinishedNoted.TryGetValue(id, out var noted) || noted != conv.Plan))
+            {
+                _unfinishedNoted[id] = conv.Plan ?? "";
+                turnContext = turnContext.Length > 0 ? unfinished + "\n\n" + turnContext : unfinished;
+            }
             // 本轮参考资料跟着这条用户消息存下来（见 ChatMessage.TurnContext）。同一轮重试、续跑沿用第一次的，
             // 历史不变，提示词缓存才命中。翻译不带历史，不需要
             if (conv.Mode != ConversationMode.Translate && turnContext.Length > 0 && string.IsNullOrEmpty(user.TurnContext))
@@ -1262,13 +1278,6 @@ public sealed partial class AgentHost : IDisposable
             else
             {
                 summary = null; // 摘要覆盖的消息已不存在（编辑或重新生成过），摘要作废
-            }
-
-            // 任务计划跟着对话保存：上一轮没做完的计划带进这一轮，压缩上下文后原样附在摘要后面
-            var plan = TaskPlan.Parse(conv.Plan);
-            if (!TaskPlan.HasOpenSteps(plan))
-            {
-                plan.Clear();
             }
 
             ContextManager? context = null;

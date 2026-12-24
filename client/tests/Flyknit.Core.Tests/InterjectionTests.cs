@@ -178,6 +178,103 @@ public class InterjectionTests : IDisposable
         Assert.Single(gateway.Seen);
         Assert.Single(result.NewMessages);
     }
+
+    // ---------- 插话不是换任务：附给模型的说明（TurnContext，界面不显示） ----------
+
+    [Fact]
+    public async Task AnInterjectionCarriesTheOriginalTaskAndPlanForTheModelOnly()
+    {
+        var inbox = new Queue<ChatMessage>();
+        var persisted = new List<ChatMessage>();
+        var gateway = new Gateway((n, _) =>
+        {
+            if (n == 1)
+            {
+                inbox.Enqueue(ChatMessage.User("另外把结果发我邮箱"));
+                return ListDir();
+            }
+            return new ChatTurn { Content = "好了" };
+        });
+        var loop = new AgentLoop(gateway, ToolRegistry.CreateDefault(), new Reject())
+        {
+            Interjections = () => { var list = inbox.ToList(); inbox.Clear(); return list; },
+            Persist = persisted.Add,
+        };
+        var ctx = Context();
+        ctx.Plan.Add(new PlanItem("统计上周产量", "completed"));
+        ctx.Plan.Add(new PlanItem("做成 Excel 报表", "in_progress"));
+
+        await loop.RunAsync(new List<ChatMessage> { ChatMessage.User("把上周各车间的产量做成报表") }, Scenes.Agent, ctx, new Observer(), true, CancellationToken.None);
+
+        var sent = gateway.Seen[1][^1];
+        Assert.Equal("另外把结果发我邮箱", sent.Content);                 // 员工原话不改
+        Assert.NotNull(sent.TurnContext);
+        Assert.Contains("把上周各车间的产量做成报表", sent.TurnContext);   // 原任务
+        Assert.Contains("[x] 统计上周产量", sent.TurnContext);             // 做到哪了
+        Assert.Contains("[>] 做成 Excel 报表", sent.TurnContext);
+        Assert.Contains("没有取消", sent.TurnContext);
+        // 跟着消息存下来：下一轮从存档读出来的历史和这一轮发的一样
+        Assert.Equal(sent.TurnContext, Assert.Single(persisted, m => m.Role == ChatRole.User).TurnContext);
+        // 真正发给模型的正文里带着这段说明
+        var wire = Flyknit.Core.Chat.TurnContextBlock.Wrap(sent.TurnContext!);
+        Assert.Contains("原来的任务没有取消", wire);
+    }
+
+    [Fact]
+    public async Task SeveralInterjectionsAtOnceGetOneNoteOnTheLastAndLaterRoundsAreCounted()
+    {
+        var inbox = new Queue<ChatMessage>();
+        var gateway = new Gateway((n, _) =>
+        {
+            if (n == 1)
+            {
+                inbox.Enqueue(ChatMessage.User("用 Excel"));
+                inbox.Enqueue(ChatMessage.User("不对，用 CSV"));
+                return ListDir();
+            }
+            if (n == 2)
+            {
+                inbox.Enqueue(ChatMessage.User("再加一列合计"));
+                return ListDir();
+            }
+            return new ChatTurn { Content = "好了" };
+        });
+        var loop = new AgentLoop(gateway, ToolRegistry.CreateDefault(), new Reject())
+        {
+            Interjections = () => { var list = inbox.ToList(); inbox.Clear(); return list; },
+        };
+
+        await loop.RunAsync(new List<ChatMessage> { ChatMessage.User("导出订单") }, Scenes.Agent, Context(), new Observer(), true, CancellationToken.None);
+
+        var second = gateway.Seen[1];
+        Assert.Null(second[^2].TurnContext);                       // 第一句不重复附
+        Assert.Contains("连着补充了 2 句", second[^1].TurnContext);
+        Assert.Contains("以后说的为准", second[^1].TurnContext);
+        var third = gateway.Seen[2][^1];
+        Assert.Equal("再加一列合计", third.Content);
+        Assert.Contains("第 2 次插话", third.TurnContext);
+        Assert.Contains("导出订单", third.TurnContext);              // 原任务一直是这一轮开始时那句
+    }
+
+    [Fact]
+    public void UnfinishedTaskNoteOnlyWhenThePlanHasOpenSteps()
+    {
+        Assert.Null(InterjectionGuidance.UnfinishedTask(new List<PlanItem>()));
+        Assert.Null(InterjectionGuidance.UnfinishedTask(new List<PlanItem> { new("a", "completed") }));
+        var note = InterjectionGuidance.UnfinishedTask(new List<PlanItem> { new("汇总数据", "completed"), new("出报表", "pending") });
+        Assert.NotNull(note);
+        Assert.Contains("[x] 汇总数据", note);
+        Assert.Contains("[ ] 出报表", note);
+        Assert.Contains("不代表用户取消了整个任务", note);
+    }
+
+    [Fact]
+    public void LongOriginalTaskIsTruncated()
+    {
+        var note = InterjectionGuidance.WhileRunning(new string('字', 1000), new List<PlanItem>(), 1, 1);
+        Assert.Contains(new string('字', InterjectionGuidance.MaxTaskChars) + "…", note);
+        Assert.DoesNotContain(new string('字', InterjectionGuidance.MaxTaskChars + 1), note);
+    }
 }
 
 /// <summary>待发列表：插话下一步取走，排队这一轮结束后一条条发；没读到的插话不丢，能改能撤回。</summary>
