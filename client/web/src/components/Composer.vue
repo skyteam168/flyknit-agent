@@ -189,12 +189,12 @@ function resize() {
   if (!el) return
   el.style.height = 'auto'
   // 输入框空着时按提示文字撑开：窗口窄了提示文字换成两三行，以前高度只按（空的）内容算，提示文字被截掉、还冒出滚动条。
-  // 预览示例任务也是这样，整段都看得到
-  if (!text.value && placeholder.value) {
-    el.value = placeholder.value
-    const h = el.scrollHeight
-    el.value = ''
-    el.style.height = `${Math.min(h, MAX_INPUT_HEIGHT)}px`
+  // 预览示例任务也是这样，整段都看得到。
+  // 看的是输入框里真实的内容（el.value）而不是 text：用输入法打中文时，拼写中的字还没进 text。
+  // 提示文字的高度在一个看不见的副本里量，绝不改真的输入框的内容（改了会把正在打的字抹掉）。
+  if (!el.value && placeholder.value) {
+    const h = placeholderHeight(el, placeholder.value)
+    el.style.height = `${Math.min(Math.max(h, el.scrollHeight), MAX_INPUT_HEIGHT)}px`
     el.style.overflowY = 'hidden'
     return
   }
@@ -202,6 +202,26 @@ function resize() {
   el.style.height = `${Math.min(h, MAX_INPUT_HEIGHT)}px`
   // 没到最高时不要滚动条（Windows 上会留一条空槽、伸到圆角外面）
   el.style.overflowY = h > MAX_INPUT_HEIGHT ? 'auto' : 'hidden'
+}
+
+/** 量提示文字要多高：同样样式、同样宽度的隐藏副本（不进无障碍树、不能聚焦），用完就留着下次接着用。 */
+let measurer: HTMLTextAreaElement | null = null
+function placeholderHeight(el: HTMLTextAreaElement, value: string): number {
+  if (!el.parentElement) return el.scrollHeight
+  if (!measurer || measurer.parentElement !== el.parentElement) {
+    measurer?.remove()
+    measurer = el.cloneNode(false) as HTMLTextAreaElement // 带着同样的 class 和 scoped 样式
+    measurer.removeAttribute('id')
+    measurer.setAttribute('aria-hidden', 'true')
+    measurer.tabIndex = -1
+    measurer.readOnly = true
+    el.parentElement.appendChild(measurer)
+  }
+  const m = measurer
+  m.rows = el.rows
+  m.style.cssText = `position:absolute;visibility:hidden;pointer-events:none;left:0;top:0;height:auto;overflow-y:hidden;width:${el.offsetWidth}px`
+  m.value = value
+  return m.scrollHeight
 }
 // 宽度变了（拖窗口、开关侧栏）、提示文字换了（任务进行中换成插话提示）都要重算高度
 let widthWatcher: ResizeObserver | null = null
@@ -350,6 +370,8 @@ function closeMenu(e: PointerEvent) {
 
 onMounted(() => document.addEventListener('pointerdown', closeMenu, true))
 onBeforeUnmount(() => {
+  measurer?.remove()
+  measurer = null
   document.removeEventListener('pointerdown', closeMenu, true)
   window.clearTimeout(pressTimer)
 })
