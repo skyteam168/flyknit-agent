@@ -386,10 +386,7 @@ async function openLog(v: McpVendor) {
             class="card"
             :class="{ on: connected(v), bad: failedOf(v) }"
             :style="{ ...tint(v.category), '--i': Math.min(i, 14) }"
-            role="button"
-            tabindex="0"
             @click="open(v)"
-            @keydown.enter.self="open(v)"
           >
             <div class="card-top">
               <VendorIcon :icon="v.icon" :name="v.name" :id="v.id" :size="60" />

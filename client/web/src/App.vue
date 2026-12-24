@@ -1,59 +1,35 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { FilePlus2 } from '@lucide/vue'
 import Sidebar from './components/Sidebar.vue'
 import TopBar from './components/TopBar.vue'
 import Home from './components/Home.vue'
+import { pageFor } from './pages'
 import SearchPalette from './features/search/SearchPalette.vue'
 import FindBar from './components/FindBar.vue'
 import { closeFind, findUi, openFind } from './findInChat'
-import MeetingPage from './features/meeting/MeetingPage.vue'
 import VoiceOverlay from './features/voice/VoiceOverlay.vue'
 import { voice } from './features/voice/store'
 import { openSearch, searchUi } from './features/search/store'
-import SkillsPage from './components/SkillsPage.vue'
-import ConnectorsPage from './components/ConnectorsPage.vue'
-import MemoryDialog from './components/MemoryDialog.vue'
 import ResizeEdges from './components/ResizeEdges.vue'
-import UsageDialog from './components/UsageDialog.vue'
-import CommandInfoDialog from './components/CommandInfoDialog.vue'
-import FeedbackDialog from './components/FeedbackDialog.vue'
-import SchedulesPage from './components/SchedulesPage.vue'
 import MessageList from './components/MessageList.vue'
 import Composer from './components/Composer.vue'
 import UpdateBar from './components/UpdateBar.vue'
 import RightPanel from './components/RightPanel.vue'
-import TraceDialog from './components/TraceDialog.vue'
-import ExpertTaskDialog from './components/ExpertTaskDialog.vue'
-import TextViewDialog from './components/TextViewDialog.vue'
 import ImageViewer from './components/ImageViewer.vue'
-import SettingsDialog from './components/SettingsDialog.vue'
-import LibraryPage from './components/LibraryPage.vue'
-import ExpertsPage from './components/ExpertsPage.vue'
-import TeamsPage from './features/teams/TeamsPage.vue'
-import NoticesPage from './features/notices/NoticesPage.vue'
 import NoticePopup from './features/notices/NoticePopup.vue'
 import TeamBar from './features/teams/TeamBar.vue'
-import TasksPage from './components/TasksPage.vue'
 import GroupCard from './components/GroupCard.vue'
-import PluginsPage from './components/PluginsPage.vue'
-import ChangesDialog from './components/ChangesDialog.vue'
 import SideChatPanel from './components/SideChatPanel.vue'
 import ExpertAvatar from './components/ExpertAvatar.vue'
-import ExpertDetail from './components/ExpertDetail.vue'
 import BrandLoader from './components/BrandLoader.vue'
 import { uploadDropped } from './library'
 import CodeWorkspace from './features/code/CodeWorkspace.vue'
 import AgentTabs from './features/code/AgentTabs.vue'
-import ProjectsPage from './features/projects/ProjectsPage.vue'
 // 「我的」页面、存为我的模板（features/assets，IT 没开时不出现）
-import AssetsPage from './features/assets/AssetsPage.vue'
-import SaveTemplateDialog from './features/assets/SaveTemplateDialog.vue'
 import { assets } from './features/assets/store'
 // 演示一遍，AI 学会（features/demo，IT 没开时不出现）
-import DemoPage from './features/demo/DemoPage.vue'
-import SharesPage from './features/share/SharesPage.vue'
 import ShareLayer from './features/share/ShareLayer.vue'
 import IdeWelcome from './features/code/IdeWelcome.vue'
 import { ide, ideActive, ideWelcome, toggleExplorer } from './features/code/store'
@@ -86,6 +62,19 @@ import {
   toast, openSchedules, openSkills, rightPanelWide,
 } from './store'
 import { loadShortcuts, registerShortcut, startShortcuts } from './shortcuts'
+
+// 打开才用到的对话框：用到时才加载，不进主包
+const ExpertTaskDialog = defineAsyncComponent(() => import('./components/ExpertTaskDialog.vue'))
+const TextViewDialog = defineAsyncComponent(() => import('./components/TextViewDialog.vue'))
+const ChangesDialog = defineAsyncComponent(() => import('./components/ChangesDialog.vue'))
+const TraceDialog = defineAsyncComponent(() => import('./components/TraceDialog.vue'))
+const SettingsDialog = defineAsyncComponent(() => import('./components/SettingsDialog.vue'))
+const MemoryDialog = defineAsyncComponent(() => import('./components/MemoryDialog.vue'))
+const UsageDialog = defineAsyncComponent(() => import('./components/UsageDialog.vue'))
+const CommandInfoDialog = defineAsyncComponent(() => import('./components/CommandInfoDialog.vue'))
+const FeedbackDialog = defineAsyncComponent(() => import('./components/FeedbackDialog.vue'))
+const ExpertDetail = defineAsyncComponent(() => import('./components/ExpertDetail.vue'))
+const SaveTemplateDialog = defineAsyncComponent(() => import('./features/assets/SaveTemplateDialog.vue'))
 
 const { t } = useI18n()
 const composer = ref<InstanceType<typeof Composer>>()
@@ -297,6 +286,13 @@ function toggleSidebar() {
 }
 
 /** 连接器详情里点了「试试这样用」的例子：回到对话，放进输入框，用户看一眼再发 */
+const page = computed(() => pageFor(state.view))
+
+function onPageUse(value: string) {
+  if (page.value?.use === 'skill') void useSkill(value)
+  else if (page.value?.use === 'text') void useExample(value)
+}
+
 async function useExample(text: string) {
   state.view = 'chat'
   await nextTick() // 输入框要等对话区域重新挂上
@@ -403,22 +399,10 @@ onBeforeUnmount(() => {
     <main class="main">
       <TopBar :narrow="narrow" :sidebar-hidden="narrow || sidebarHidden || autoCollapseSidebar" @toggle-sidebar="(peeking = false), toggleSidebar()" @peek-sidebar="peekSidebar" />
       <div class="body" :class="{ 'dock-bottom': dockBottom }">
-        <LibraryPage v-if="state.view === 'library'" />
-        <ExpertsPage v-else-if="state.view === 'experts'" />
-        <TeamsPage v-else-if="state.view === 'teams'" />
-        <NoticesPage v-else-if="state.view === 'notices'" />
-        <TasksPage v-else-if="state.view === 'tasks'" />
-        <PluginsPage v-else-if="state.view === 'plugins'" />
-        <ConnectorsPage v-else-if="state.view === 'connectors'" @use="useExample" />
-        <SkillsPage v-else-if="state.view === 'skills'" @use="useSkill" />
-        <SchedulesPage v-else-if="state.view === 'schedules'" />
-        <!-- 左侧「项目」（features/projects） -->
-        <ProjectsPage v-else-if="state.view === 'projects'" />
-        <AssetsPage v-else-if="state.view === 'assets'" />
-        <DemoPage v-else-if="state.view === 'demo'" />
-        <SharesPage v-else-if="state.view === 'shares'" />
-        <!-- 录音纪要（features/meeting） -->
-        <MeetingPage v-else-if="state.view === 'meeting'" />
+        <!-- 左侧导航的整页（src/pages.ts 登记）：统一外壳负责滚动，页面用到时才加载 -->
+        <div v-if="page" :key="page.view" class="page-host" :data-page="page.view">
+          <component :is="page.component" @use="onPageUse" />
+        </div>
         <div
           v-else-if="inConversation"
           v-show="!(state.rightMax && showRight && !ideActive)"
@@ -594,6 +578,21 @@ onBeforeUnmount(() => {
 /* 侧面板停在下面：聊天区在上、面板在下 */
 .body.dock-bottom {
   flex-direction: column;
+}
+.page-host {
+  /* 所有整页共用的外壳：横向弹性盒让页面撑满高度；页面里自己有滚动区的照旧，
+     页面没写滚动、内容又超出时由外壳滚（不会再被裁掉） */
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  overflow-y: auto;
+}
+.page-host > :deep(*) {
+  min-width: 0;
+}
+:deep(.page-loading) {
+  flex: 1;
 }
 .conversation {
   flex: 1;

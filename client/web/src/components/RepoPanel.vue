@@ -422,7 +422,7 @@ const status = (w: PrWatchView) =>
   color: var(--ink-faint);
 }
 .pr.success .ci {
-  color: var(--green, #16a34a);
+  color: var(--thread);
 }
 .pr.failure .ci {
   color: var(--red);

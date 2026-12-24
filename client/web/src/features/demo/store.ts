@@ -10,6 +10,7 @@ import { bridge } from '../../bridge'
 import { i18n } from '../../i18n'
 import { convState, newConversation, openScheduleDraft, registerFeature, send, state, toast } from '../../store'
 import type { DemoDraftText, DemoStep } from './types'
+import { registerPage } from '../../pages'
 
 type Phase = 'idle' | 'recording' | 'review' | 'draft'
 
@@ -335,3 +336,6 @@ registerFeature({
 })
 
 void refreshDemo()
+
+// 左侧导航的整页：用到时才加载（src/pages.ts）
+registerPage('demo', () => import('./DemoPage.vue'))

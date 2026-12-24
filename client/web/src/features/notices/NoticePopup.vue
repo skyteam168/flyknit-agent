@@ -10,7 +10,7 @@ const { t } = useI18n()
 <template>
   <div v-if="notices.popup" class="scrim" @keydown.esc="closePopup()">
     <div class="dialog" role="dialog" aria-modal="true" :aria-label="notices.popup.title">
-      <div class="scroll">
+      <div class="scroll" tabindex="0">
         <NoticeBody :notice="notices.popup" />
       </div>
       <div class="actions">

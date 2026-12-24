@@ -4,6 +4,7 @@ import { i18n } from '../../i18n'
 import { newConversation, state, toast } from '../../store'
 import type { AssetTemplate, OutputFile } from '../../types'
 import { home } from '../home/store'
+import { registerPage } from '../../pages'
 
 /**
  * 个人资产（docs/personal-assets.md）：「我的」页面 + 存为我的模板 + 按模板做。
@@ -105,3 +106,6 @@ watch(
     if (!on && state.view === 'assets') state.view = 'chat'
   },
 )
+
+// 左侧导航的整页：用到时才加载（src/pages.ts）
+registerPage('assets', () => import('./AssetsPage.vue'))
