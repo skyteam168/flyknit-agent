@@ -1,0 +1,84 @@
+{
+  "sources": [
+    {
+      "id": "anthropic-manufacturing",
+      "name": "制造业",
+      "publisher": "Anthropic 官方插件目录",
+      "url": "https://github.com/anthropics/claude-plugins-official",
+      "subdir": "plugins/claude-for-manufacturing",
+      "license": "Apache-2.0",
+      "category": "production",
+      "description": "生产日报、早会车间概况、设备故障诊断、来料检验到纠正预防（CAPA）、不合格品报告、根因分析、询价报价、供应商替代"
+    },
+    {
+      "id": "anthropic-documents",
+      "name": "文档与办公",
+      "publisher": "Anthropic 官方技能库",
+      "url": "https://github.com/anthropics/skills",
+      "subdir": "",
+      "license": "Apache-2.0",
+      "category": "office",
+      "description": "Word / Excel / PPT / PDF 处理、品牌规范、内部沟通文稿、协作写文档、主题配色、海报设计，另有几个开发类技能（部分技能带 Python 脚本，员工电脑要装 Python）"
+    },
+    {
+      "id": "anthropic-operations",
+      "name": "运营管理",
+      "publisher": "Anthropic 知识工作插件",
+      "url": "https://github.com/anthropics/knowledge-work-plugins",
+      "subdir": "operations",
+      "license": "Apache-2.0",
+      "category": "production",
+      "description": "流程文档、流程优化、供应商评估、变更申请、风险评估、合规跟踪、产能规划、操作手册、状态汇报"
+    },
+    {
+      "id": "anthropic-data",
+      "name": "数据分析",
+      "publisher": "Anthropic 知识工作插件",
+      "url": "https://github.com/anthropics/knowledge-work-plugins",
+      "subdir": "data",
+      "license": "Apache-2.0",
+      "category": "data",
+      "description": "探索数据、写 SQL、统计分析、做图表和看板、校验数据"
+    },
+    {
+      "id": "anthropic-hr",
+      "name": "人力资源",
+      "publisher": "Anthropic 知识工作插件",
+      "url": "https://github.com/anthropics/knowledge-work-plugins",
+      "subdir": "human-resources",
+      "license": "Apache-2.0",
+      "category": "office",
+      "description": "招聘进度、面试准备、录用通知、入职安排、绩效评估、制度查询、薪酬分析、组织规划、人员报表"
+    },
+    {
+      "id": "anthropic-finance",
+      "name": "财务",
+      "publisher": "Anthropic 知识工作插件",
+      "url": "https://github.com/anthropics/knowledge-work-plugins",
+      "subdir": "finance",
+      "license": "Apache-2.0",
+      "category": "data",
+      "description": "对账、月结、记账凭证、差异分析、财务报表、审计支持、内控测试"
+    },
+    {
+      "id": "anthropic-customer-support",
+      "name": "客户服务",
+      "publisher": "Anthropic 知识工作插件",
+      "url": "https://github.com/anthropics/knowledge-work-plugins",
+      "subdir": "customer-support",
+      "license": "Apache-2.0",
+      "category": "writing",
+      "description": "工单分类、客户回复草稿、投诉升级、客户调研、整理知识库文章"
+    },
+    {
+      "id": "superpowers",
+      "name": "开发流程",
+      "publisher": "obra/superpowers（社区）",
+      "url": "https://github.com/obra/superpowers",
+      "subdir": "",
+      "license": "MIT",
+      "category": "dev",
+      "description": "给开发者用：先想清楚再写、写计划、测试先行、系统化排错、代码评审、完成前自查"
+    }
+  ]
+}

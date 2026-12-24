@@ -62,6 +62,7 @@
     },
     {
       "id": "office",
+      "recommended": true,
       "name": "通用办公",
       "description": "周报总结、表格汇总报表、汇报 PPT、会议纪要、通知制度、表格整理、工作邮件、校对润色、SOP、计划排期，直接出 Word / Excel / PPT",
       "theme": "indigo",
@@ -102,6 +103,7 @@
     },
     {
       "id": "data",
+      "recommended": true,
       "name": "数据分析",
       "description": "数据探索、看板图表、异常波动、预测测算，配合表格整理和汇总报表直接出 Excel",
       "theme": "teal",
@@ -117,6 +119,7 @@
     },
     {
       "id": "hr-admin",
+      "recommended": true,
       "name": "人事行政",
       "description": "招聘 JD、面试题和评分表、新员工入职、绩效考核，通知和制度",
       "theme": "rose",
@@ -158,6 +161,7 @@
     },
     {
       "id": "project-quality",
+      "recommended": true,
       "name": "项目质量",
       "description": "项目计划和甘特表、项目周报、8D 报告、FMEA、检验标准和检查表",
       "theme": "indigo",
@@ -172,6 +176,7 @@
     },
     {
       "id": "manufacturing",
+      "recommended": true,
       "name": "生产制造",
       "description": "生产日报、精益改善和 A3、安全巡检和隐患整改、设备点检保养、作业指导书",
       "theme": "emerald",

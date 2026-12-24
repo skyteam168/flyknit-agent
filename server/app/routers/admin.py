@@ -57,6 +57,7 @@ from ..schemas import (
     SkillDraftOut,
     SkillImportIn,
     SkillImportResult,
+    SkillSourceBrowseIn,
     SkillOut,
     AdminSkillOut,
     SkillPatch,
@@ -66,7 +67,7 @@ from ..schemas import (
     SmbOut,
     SyncResult,
 )
-from ..services import config_events, skill_market, department_store, device_identity, device_security, expert_registry, legal_store, security_settings, settings_store, skill_author, skill_library, tts, usage_store
+from ..services import config_events, skill_market, department_store, device_identity, device_security, expert_registry, legal_store, security_settings, settings_store, skill_author, skill_library, skill_sources, tts, usage_store
 from ..services.model_router import NON_CHAT_MODEL, Target, build_body, headers_for
 
 log = logging.getLogger("flyknit.admin")
@@ -480,7 +481,8 @@ def _skill_dir() -> Path:
     return skill_library.storage_dir(Path(get_settings().data_dir))
 
 
-def _save_packages(skills: list[skill_library.ParsedSkill], session: AsyncSession, origin: str, required: bool) -> list[str]:
+def _save_packages(skills: list[skill_library.ParsedSkill], session: AsyncSession, origin: str, required: bool,
+                   enabled: bool = True, category: str = "") -> list[str]:
     saved = []
     for s in skills:
         (_skill_dir() / f"{s.name}.zip").write_bytes(s.data)
@@ -493,7 +495,9 @@ def _save_packages(skills: list[skill_library.ParsedSkill], session: AsyncSessio
                 origin=origin[:500],
                 size=len(s.data),
                 file_count=len(s.files),
-                required=required,
+                required=required and enabled,
+                enabled=enabled,
+                category=category,
             )
         )
         saved.append(s.name)
@@ -515,17 +519,63 @@ async def list_skills(session: AsyncSession = Depends(get_session)):
             for r in rows]
 
 
-@router.post("/skills/import", response_model=SkillImportResult)
-async def import_skill(data: SkillImportIn, request: Request, session: AsyncSession = Depends(get_session)):
-    """从 GitHub 页面链接或任意技能包 zip 的下载链接导入。一个仓库里有多个技能时全部导入。"""
+def _skill_source(source_id: str) -> dict:
+    src = next((s for s in skill_sources.sources() if s["id"] == source_id), None)
+    if src is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "没有这个推荐来源")
+    return src
+
+
+@router.get("/skills/sources")
+async def list_skill_sources():
+    """推荐技能来源（官方和知名的公开技能库），见 services/skill_sources.py。"""
+    return skill_sources.sources()
+
+
+@router.post("/skills/sources/browse")
+async def browse_skill_source(data: SkillSourceBrowseIn, request: Request, session: AsyncSession = Depends(get_session)):
+    """下载一个推荐来源，列出里面的技能（只看，不导入）：带不带脚本、库里是不是已经有同名的。"""
+    src = _skill_source(data.source)
     try:
-        content = await skill_library.download(request.app.state.http, data.url)
-        skills = skill_library.filter_subdir(skill_library.parse_packages(content), skill_library.github_subdir(data.url))
+        content = await skill_library.download(request.app.state.http, src["url"])
+        skills = skill_sources.parse(content, src.get("subdir", ""))
     except skill_library.SkillError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    rows = (await session.scalars(select(SkillPackage).where(SkillPackage.name.in_([s.name for s in skills])))).all()
+    return {"source": src, "skills": skill_sources.describe(skills, {r.name: r.origin for r in rows})}
+
+
+@router.post("/skills/import", response_model=SkillImportResult)
+async def import_skill(data: SkillImportIn, request: Request, session: AsyncSession = Depends(get_session)):
+    """
+    从 GitHub 页面链接或任意技能包 zip 的下载链接导入。一个仓库里有多个技能时全部导入。
+    从推荐来源导入时（source）只看来源指定的目录，names 只导入勾选的几个，enabled=False 导入后先停用。
+    """
+    category = ""
+    if data.source:
+        src = _skill_source(data.source)
+        url, origin = src["url"], src["url"] + (f"/tree/HEAD/{src['subdir']}" if src.get("subdir") else "")
+        category = src.get("category", "") if src.get("category", "") in skill_market.CATEGORIES else ""
+    else:
+        url = origin = data.url.strip()
+        if not url:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "请填写链接")
+    try:
+        content = await skill_library.download(request.app.state.http, url)
+        if data.source:
+            skills = skill_sources.parse(content, src.get("subdir", ""))
+        else:
+            skills = skill_library.filter_subdir(skill_library.parse_packages(content), skill_library.github_subdir(url))
+    except skill_library.SkillError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    if data.names is not None:
+        wanted = set(data.names)
+        skills = [s for s in skills if s.name in wanted]
+        if not skills:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "没有选中要导入的技能")
     for s in skills:
         await _replace(session, s.name)
-    saved = _save_packages(skills, session, data.url, data.required)
+    saved = _save_packages(skills, session, origin, data.required, enabled=data.enabled, category=category)
     await session.commit()
     return SkillImportResult(imported=saved)
 
