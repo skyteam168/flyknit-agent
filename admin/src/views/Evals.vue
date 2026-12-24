@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Delete, Plus } from '@element-plus/icons-vue'
+import { Delete, Download, Plus } from '@element-plus/icons-vue'
 import { api } from '@/api'
-import type { Device, EvalCase, EvalRunDetail, EvalRunSummary, EvalSuite, EvalSuiteIn, Expert } from '@/api/types'
+import type { Department, Device, EvalCase, EvalLibraryItem, EvalRunDetail, EvalRunSummary, EvalSuite, EvalSuiteIn, Expert, UnattendedKind } from '@/api/types'
 import { dateTime } from '@/utils/format'
 
 /**
@@ -23,16 +23,36 @@ const runs = ref<EvalRunSummary[]>([])
 const detail = ref<EvalRunDetail | null>(null)
 
 const blankCase = (): EvalCase => ({ id: '', prompt: '', must_include: [], must_not_include: [], regex: '', rubric: '' })
-const blank = (): EvalSuiteIn => ({ name: '', description: '', expert_id: '', device_id: null, permission: 'readonly', pass_score: 60, cases: [blankCase()] })
+const blank = (): EvalSuiteIn => ({
+  name: '', description: '', expert_id: '', device_id: null, permission: 'readonly', pass_score: 60, cases: [blankCase()],
+  schedule: {}, utc_offset: 420, notify_departments: [], notify_devices: [],
+})
 const form = ref<EvalSuiteIn>(blank())
+const departments = ref<Department[]>([])
+
+// 定时自动跑：和无人值守任务同一种时间表；关着 = 只手动跑
+const KINDS: { value: UnattendedKind; label: string }[] = [
+  { value: 'daily', label: '每天' },
+  { value: 'weekdays', label: '工作日' },
+  { value: 'weekly', label: '每周' },
+]
+const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日']
+const OFFSETS = [
+  { value: 420, label: '越南（UTC+7）' },
+  { value: 480, label: '中国（UTC+8）' },
+  { value: 0, label: 'UTC' },
+]
+const timed = ref(false)
+const when = ref<{ kind: UnattendedKind; time: string; days: number[] }>({ kind: 'daily', time: '02:00', days: [1] })
 
 async function load() {
   loading.value = true
   try {
-    const [r, d, e] = await Promise.all([api.evals(), api.devices(), api.experts()])
+    const [r, d, e, deps] = await Promise.all([api.evals(), api.devices(), api.experts(), api.departments()])
     suites.value = r.items
     devices.value = d
     experts.value = e
+    departments.value = deps
   } finally {
     loading.value = false
   }
@@ -51,6 +71,8 @@ onUnmounted(() => window.clearInterval(timer))
 function openCreate() {
   editing.value = null
   form.value = blank()
+  timed.value = false
+  when.value = { kind: 'daily', time: '02:00', days: [1] }
   dialog.value = true
 }
 
@@ -59,7 +81,11 @@ function openEdit(s: EvalSuite) {
   form.value = {
     name: s.name, description: s.description, expert_id: s.expert_id, device_id: s.device_id, permission: s.permission,
     pass_score: s.pass_score, cases: s.cases.map((c) => ({ ...c, must_include: [...c.must_include], must_not_include: [...c.must_not_include] })),
+    schedule: { ...s.schedule }, utc_offset: s.utc_offset,
+    notify_departments: [...s.notify_departments], notify_devices: [...s.notify_devices],
   }
+  timed.value = !!s.schedule.kind
+  when.value = { kind: (s.schedule.kind as UnattendedKind) || 'daily', time: s.schedule.time || '02:00', days: s.schedule.days ? [...s.schedule.days] : [1] }
   dialog.value = true
 }
 
@@ -67,6 +93,8 @@ const problems = computed(() => {
   const out: string[] = []
   if (!form.value.name.trim()) out.push('请填写题集名称')
   if (!form.value.cases.length) out.push('至少要有一道题')
+  if (timed.value && !form.value.device_id) out.push('定时自动跑要先选执行机')
+  if (timed.value && when.value.kind === 'weekly' && !when.value.days.length) out.push('每周要至少选一天')
   form.value.cases.forEach((c, i) => {
     if (!c.prompt.trim()) out.push(`第 ${i + 1} 题没有填问题`)
     else if (!c.must_include.length && !c.must_not_include.length && !c.regex.trim() && !c.rubric.trim()) out.push(`第 ${i + 1} 题至少填一种判分方式`)
@@ -87,9 +115,14 @@ async function save() {
     return
   }
   saving.value = true
+  const w = when.value
+  const body: EvalSuiteIn = {
+    ...form.value,
+    schedule: timed.value ? { kind: w.kind, time: w.time, ...(w.kind === 'weekly' ? { days: w.days } : {}) } : {},
+  }
   try {
-    if (editing.value === null) await api.createEval(form.value)
-    else await api.updateEval(editing.value, form.value)
+    if (editing.value === null) await api.createEval(body)
+    else await api.updateEval(editing.value, body)
     ElMessage.success('已保存')
     dialog.value = false
     await load()
@@ -127,6 +160,40 @@ async function pick(r: EvalRunSummary) {
   detail.value = await api.evalRun(r.id)
 }
 
+// ---------------- 内置题库（厂里真实任务）
+const libOpen = ref(false)
+const libItems = ref<EvalLibraryItem[]>([])
+const libPicked = ref<string[]>([])
+const libDevice = ref<number | null>(null)
+const importing = ref(false)
+const libTotal = computed(() => libItems.value.filter((i) => libPicked.value.includes(i.id)).reduce((n, i) => n + i.cases, 0))
+
+async function openLibrary() {
+  libItems.value = (await api.evalLibrary()).items
+  libPicked.value = libItems.value.filter((i) => !i.imported).map((i) => i.id)
+  libDevice.value = suites.value.find((s) => s.device_id)?.device_id ?? null
+  libOpen.value = true
+}
+
+async function importLibrary() {
+  if (!libPicked.value.length) return
+  importing.value = true
+  try {
+    const r = await api.importEvalLibrary(libPicked.value, libDevice.value)
+    const missing = r.missing_experts.length
+      ? `；${r.missing_experts.length} 个题集指定的专家还没导入，先用普通办事助手回答（到「专家 → 导入专家库」导入后再在题集里改）`
+      : ''
+    ElMessage({ type: 'success', message: `导入了 ${r.created.length} 个题集${r.skipped.length ? `，跳过已导入的 ${r.skipped.length} 个` : ''}${missing}`, duration: 8000 })
+    libOpen.value = false
+    await load()
+  } finally {
+    importing.value = false
+  }
+}
+
+// 最近几次的平均分（从旧到新），看趋势
+const trend = computed(() => runs.value.filter((r) => r.status === 'done').slice(0, 12).reverse())
+
 const deviceLabel = (d: Device) => `${d.owner || d.user_name || ''} · ${d.machine_name}${d.department ? '（' + d.department + '）' : ''}`
 const runText = (r: EvalRunSummary | null) =>
   !r ? '还没跑过' : r.status === 'running' ? '正在跑…' : `${r.passed} / ${r.total} 通过 · ${r.score ?? 0} 分`
@@ -146,7 +213,10 @@ const isRegression = (caseId: string) => !!detail.value?.regressions.includes(ca
           评测<b>一律只预演</b>：只读调研、列出会做的修改，不会真的改任何东西；需要确认的操作一律拒绝。
         </p>
       </div>
-      <el-button type="primary" :icon="Plus" @click="openCreate">新建题集</el-button>
+      <div class="head-actions">
+        <el-button :icon="Download" @click="openLibrary">从题库导入</el-button>
+        <el-button type="primary" :icon="Plus" @click="openCreate">新建题集</el-button>
+      </div>
     </div>
 
     <el-table :data="suites" empty-text="还没有题集">
@@ -154,6 +224,7 @@ const isRegression = (caseId: string) => !!detail.value?.regressions.includes(ca
         <template #default="{ row }">
           <strong>{{ row.name }}</strong>
           <div class="muted">{{ row.cases.length }} 道题 · {{ row.expert_name ? '专家：' + row.expert_name : '普通办事助手' }}</div>
+          <div v-if="row.schedule_text" class="muted">定时：{{ row.schedule_text }}<span v-if="row.next_run_at"> · 下次 {{ dateTime(row.next_run_at) }}</span></div>
         </template>
       </el-table-column>
       <el-table-column label="执行机" min-width="150">
@@ -203,6 +274,33 @@ const isRegression = (caseId: string) => !!detail.value?.regressions.includes(ca
           </el-radio-group>
           <small class="muted gap-left">反正只预演；选「工作区内修改」能看到它打算怎么改</small>
         </el-form-item>
+        <el-form-item label="定时自动跑">
+          <div class="when">
+            <el-switch v-model="timed" />
+            <template v-if="timed">
+              <el-select v-model="when.kind" style="width: 110px">
+                <el-option v-for="k in KINDS" :key="k.value" :value="k.value" :label="k.label" />
+              </el-select>
+              <el-checkbox-group v-if="when.kind === 'weekly'" v-model="when.days">
+                <el-checkbox-button v-for="(w, i) in WEEKDAYS" :key="i" :value="i + 1">周{{ w }}</el-checkbox-button>
+              </el-checkbox-group>
+              <el-time-select v-model="when.time" start="00:00" step="00:30" end="23:30" style="width: 120px" :clearable="false" />
+              <el-select v-model="form.utc_offset" style="width: 150px">
+                <el-option v-for="o in OFFSETS" :key="o.value" :value="o.value" :label="o.label" />
+              </el-select>
+            </template>
+          </div>
+          <small class="muted">建议每天半夜跑：改了专家、技能、模型第二天早上就知道有没有变差。执行机不在线或上次没跑完时，这次跳过。</small>
+        </el-form-item>
+        <el-form-item label="掉分提醒发给">
+          <el-select v-model="form.notify_departments" multiple filterable placeholder="部门" class="wide">
+            <el-option v-for="d in departments" :key="d.id" :value="d.name" :label="d.name" />
+          </el-select>
+          <el-select v-model="form.notify_devices" multiple filterable placeholder="个别电脑（比如 IT 自己的电脑）" class="wide gap">
+            <el-option v-for="d in devices" :key="d.id" :value="d.id" :label="deviceLabel(d)" />
+          </el-select>
+          <small class="muted">有题上次通过、这次没过时，发一条提醒到这些人的消息中心；不选就只在这页看。</small>
+        </el-form-item>
         <el-form-item label="及格分">
           <el-input-number v-model="form.pass_score" :min="0" :max="100" /> <small class="muted gap-left">有评分标准的题，模型打分不低于这个才算通过</small>
         </el-form-item>
@@ -231,7 +329,44 @@ const isRegression = (caseId: string) => !!detail.value?.regressions.includes(ca
       </template>
     </el-dialog>
 
+    <el-dialog v-model="libOpen" title="从题库导入" width="760px" top="6vh">
+      <p class="muted">
+        内置题库是厂里常见的真实任务（写通知、Excel、算不良率、8D、翻译、飞织工艺、IT 排查、安全生产……），每组指定一位专家回答。
+        导入后会建成普通题集，可以自己改题、加题；跑的时候<b>一律只预演</b>，不会改任何东西。
+      </p>
+      <el-checkbox-group v-model="libPicked" class="lib">
+        <div v-for="i in libItems" :key="i.id" class="lib-item">
+          <el-checkbox :value="i.id" :disabled="i.imported">
+            <strong>{{ i.name }}</strong>
+            <span class="muted"> · {{ i.cases }} 道题 · {{ i.expert_id ? '专家：' + (i.expert_name || i.expert_id) : '普通办事助手' }}</span>
+          </el-checkbox>
+          <el-tag v-if="i.imported" size="small" type="info" class="tag">已导入</el-tag>
+          <el-tag v-else-if="i.expert_missing" size="small" type="warning" class="tag">专家还没导入</el-tag>
+          <div class="muted lib-desc">{{ i.description }}</div>
+        </div>
+      </el-checkbox-group>
+      <el-form label-width="80px" class="gap">
+        <el-form-item label="执行机">
+          <el-select v-model="libDevice" filterable clearable placeholder="可以以后再选" class="wide">
+            <el-option v-for="d in devices" :key="d.id" :value="d.id" :label="deviceLabel(d)" />
+          </el-select>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <span class="muted foot-note">选了 {{ libPicked.length }} 组、共 {{ libTotal }} 道题</span>
+        <el-button @click="libOpen = false">取消</el-button>
+        <el-button type="primary" :loading="importing" :disabled="!libPicked.length" @click="importLibrary">导入</el-button>
+      </template>
+    </el-dialog>
+
     <el-drawer v-model="drawer" :title="drawerSuite ? `评测结果 · ${drawerSuite.name}` : '评测结果'" size="70%">
+      <div v-if="trend.length > 1" class="trend" aria-label="最近几次的平均分">
+        <span class="muted">最近 {{ trend.length }} 次平均分：</span>
+        <div v-for="r in trend" :key="r.id" class="bar-wrap" :title="`${dateTime(r.created_at)} · ${r.score ?? 0} 分 · ${r.passed}/${r.total} 通过`">
+          <div class="bar" :class="{ bad: r.regressions.length }" :style="{ height: Math.max(4, r.score ?? 0) * 0.4 + 'px' }" />
+          <small>{{ r.score ?? 0 }}</small>
+        </div>
+      </div>
       <div class="runs">
         <el-table :data="runs" size="small" highlight-current-row class="run-list" @row-click="(r: EvalRunSummary) => pick(r)">
           <el-table-column label="时间" width="150"><template #default="{ row }">{{ dateTime(row.created_at) }}</template></el-table-column>
@@ -293,6 +428,54 @@ const isRegression = (caseId: string) => !!detail.value?.regressions.includes(ca
 }
 .tag {
   margin-left: 6px;
+}
+.head-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.when {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.lib {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 10px;
+}
+.lib-item {
+  padding: 8px 10px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 6px;
+}
+.lib-desc {
+  margin-left: 24px;
+}
+.foot-note {
+  margin-right: 12px;
+}
+.trend {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+.bar-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.bar {
+  width: 18px;
+  border-radius: 3px 3px 0 0;
+  background: var(--el-color-primary-light-3);
+}
+.bar.bad {
+  background: var(--el-color-danger);
 }
 .wide {
   width: 100%;

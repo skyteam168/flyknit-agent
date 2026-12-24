@@ -400,6 +400,15 @@ class EvalSuite(Base):
     pass_score: Mapped[int] = mapped_column(Integer, default=60)
     #: [{id, prompt, must_include: [..], must_not_include: [..], regex, rubric}]
     cases: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
+    #: 从内置题库导入的：题库里的题集编号（app/eval_library），自己建的为空
+    library_id: Mapped[str] = mapped_column(String(40), default="")
+    #: 定时自动跑（和无人值守任务同一种时间表）；空 = 只手动跑
+    schedule: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=dict)
+    utc_offset: Mapped[int] = mapped_column(Integer, default=420)
+    next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    #: 掉分（有题上次过、这次没过）时发提醒到这些部门 / 电脑的消息中心；两个都空就只在后台看
+    notify_departments: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
+    notify_devices: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
     created_by: Mapped[str] = mapped_column(String(200), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)

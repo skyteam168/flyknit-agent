@@ -1,13 +1,73 @@
 name: CI
 
+# 省额度：私有仓库用 GitHub 免费套餐，每月只有 2000 分钟，Windows 机器按 2 倍、Mac 机器按 10 倍算
+# （Mac 跑一次十几分钟就要扣一百多分钟）。所以：
+# - 只跑改到的那一块：改服务端才跑 server，改帮助中心才跑 help，改员工端才跑 client；
+# - Mac 检查默认不跑，只在这几种情况跑：在 Actions 页面手动点「Run workflow」并勾选 mac、
+#   PR 打了 run-mac 标签、推到 claude/macos-client、或者合进 main 的改动碰到了 Mac 外壳（client/src/Flyknit.Mac）；
+# - 同一个分支又推了新提交，旧的那次自动取消，不白跑。
 on:
   push:
     # claude/macos-client：Mac 端单独开发的分支，推上去就在真 Mac 上跑一遍
     branches: [main, claude/macos-client]
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  workflow_dispatch:
+    inputs:
+      mac:
+        description: 也在 Mac 上跑检查并打包 Mac 版（很耗免费额度，要发 Mac 版时再勾）
+        type: boolean
+        default: false
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
+  changes:
+    # 看这次改了哪些目录，后面的检查按需跑（手动运行时全部跑）
+    runs-on: ubuntu-latest
+    outputs:
+      server: ${{ steps.diff.outputs.server }}
+      site: ${{ steps.diff.outputs.site }}
+      client: ${{ steps.diff.outputs.client }}
+      mac: ${{ steps.diff.outputs.mac }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          MAC_INPUT: ${{ github.event.inputs.mac }}
+          MAC_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'run-mac') }}
+          REF: ${{ github.ref }}
+        run: |
+          set -e
+          all=false
+          # 手动运行、没有可比的旧提交（新分支第一次推送）、或者改了这个工作流本身：全部跑
+          if [ "$EVENT" = workflow_dispatch ] || [ -z "$BASE" ] || [ "$BASE" = 0000000000000000000000000000000000000000 ] || ! git cat-file -e "$BASE" 2>/dev/null; then
+            all=true; files=""
+          else
+            files="$(git diff --name-only "$BASE" "$HEAD")"
+            echo "$files" | grep -q '^\.github/workflows/' && all=true
+          fi
+          has() { [ "$all" = true ] || echo "$files" | grep -qE "$1"; }
+          has '^server/' && echo server=true >> "$GITHUB_OUTPUT" || echo server=false >> "$GITHUB_OUTPUT"
+          has '^site/' && echo site=true >> "$GITHUB_OUTPUT" || echo site=false >> "$GITHUB_OUTPUT"
+          has '^client/' && echo client=true >> "$GITHUB_OUTPUT" || echo client=false >> "$GITHUB_OUTPUT"
+          mac=false
+          if [ "$MAC_INPUT" = true ] || [ "$MAC_LABEL" = true ] || [ "$REF" = refs/heads/claude/macos-client ]; then mac=true; fi
+          if [ "$EVENT" = push ] && [ "$REF" = refs/heads/main ] && echo "$files" | grep -q '^client/src/Flyknit\.Mac/'; then mac=true; fi
+          echo mac=$mac >> "$GITHUB_OUTPUT"
+          echo "改动的文件："; echo "$files" | head -50
+          cat "$GITHUB_OUTPUT"
+
   server:
+    needs: changes
+    if: needs.changes.outputs.server == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -62,6 +122,8 @@ jobs:
           FLYKNIT_TEST_DS_MSSQL: mssql://sa:Flyknit%23Ci2026@localhost:1433/
 
   help:
+    needs: changes
+    if: needs.changes.outputs.site == 'true'
     # 帮助中心（site/，VitePress）：能编译、没有死链。产物提交在 server/app/static/help，服务端挂在 /help
     runs-on: ubuntu-latest
     defaults:
@@ -91,6 +153,8 @@ jobs:
       - run: npm run smoke
 
   client:
+    needs: changes
+    if: needs.changes.outputs.client == 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -131,6 +195,8 @@ jobs:
           retention-days: 7
 
   client-macos:
+    needs: changes
+    if: needs.changes.outputs.mac == 'true'
     # Mac 端：Core 的全部单测在真 Mac 上跑（zsh 执行命令、钥匙串、废纸篓这些只有 Mac 上才测得到），
     # 再发布命令行 flyknit（Apple 芯片和 Intel 各一份）。Windows 端的检查在上面的 client 里，互不影响
     runs-on: macos-latest

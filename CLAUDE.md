@@ -129,7 +129,7 @@ flyknitbuddy/
 ### 5.3 WPF 宿主（`Flyknit.Client`）
 
 - `AgentHost` 用 **partial** 按职责拆分（Inbox / Progress / Browser / Terminal / Delegation / Channels / Changes / SideChat / LongTasks / Context…）。
-- `Bridge/WebBridge.cs`：兼确认/提问回调；与 `client/web/src/bridge.ts`、`types.ts` 同步。
+- `Bridge/WebBridge.cs`：兼确认/提问回调；与 `client/web/src/bridge.ts`、`types.ts` 同步。请求按类别分在 partial 文件里：`WebBridge.Settings.cs`（本机设置、窗口、安全、网络、升级）/ `Library.cs`（资料库、技能、专家、插件、记忆、连接器）/ `Conversations.cs`（对话、消息、文件、终端、任务、PR），剩下的在 `WebBridge.cs`。
 - 托盘、通知、热键、划词、升级交互留在 Client；不塞进 Core。
 - `Flyknit.Agent` / `Setup` / `Updater` 独立于 Core，不跑办事循环。
 - 开发：`client/run.bat` → `run.ps1`；失败看 `client/build.log`。
@@ -161,7 +161,7 @@ flyknitbuddy/
 | 新整页（左侧导航打开的） | 功能模块里 `registerPage`（`client/web/src/pages.ts`），**不要**在 App.vue 里加 `v-else-if`；冒烟测试会自动把它三语各打开一遍 |
 | 新侧面板标签 | 功能模块里 `registerPanelTab`（`client/web/src/panels.ts`，例子 `features/watch`），**不要**在 RightPanel / RightPaneBody 里加分支 |
 | 新预览类型 | `Flyknit.Core/Preview` Provider |
-| 新桥接 API/事件 | `bridge.ts` + `types`；宿主侧属于某个功能的放它的 `IBridgeModule`，底座通用的才进 `WebBridge.cs` |
+| 新桥接 API/事件 | `bridge.ts` + `types`；宿主侧属于某个功能的放它的 `IBridgeModule`，底座通用的才进 `WebBridge.*.cs` 里对应类别的 switch；宿主推来的事件在 web 的 `hostEvents.ts` 落到界面状态 |
 | 新管理配置项 | server settings/security_settings + admin 视图 + client 拉取与生效点 |
 | 新场景模型 | 后台场景配置 + gateway/model_router；客户端只传场景名 |
 | 技能包 | 社区 `SKILL.md` 标准；服务端库 + 客户端 `Skills/`；拒绝 zip slip 与危险脚本；分类 / 套件 / 内置技能见 `docs/skill-market.md` |
