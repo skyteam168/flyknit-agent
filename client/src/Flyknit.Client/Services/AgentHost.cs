@@ -569,7 +569,8 @@ public sealed partial class AgentHost : IDisposable
                 // 语言服务工具（code_diagnostics / go_to_definition / find_references / document_symbols）：开发者工具 + 信任的项目 + 装了语言服务
                 new Flyknit.Core.Lsp.LspRunExtension(Lsp.Hub, () => Security.On(SecuritySettings.DeveloperTools, fallback: false)),
                 // 电脑操作（desktop_* 工具，UI Automation）：IT 打开「电脑操作」+ 办事对话；能操作哪些程序看命令策略 desktop_apps
-                new Flyknit.Core.Desktop.DesktopRunExtension(() => DesktopEnabled, DesktopFor, DesktopOptionsNow, () => DesktopGuideEnabled),
+                new Flyknit.Core.Desktop.DesktopRunExtension(() => DesktopEnabled, DesktopFor, DesktopOptionsNow, () => DesktopGuideEnabled,
+                    () => DesktopVisionEnabled, (capture, conversationId, token) => Flyknit.Core.Desktop.DesktopVision.AskAsync(Server, capture, conversationId, token)),
                 // 密码保管箱：员工存过的账号按名字代填（browser_fill_credential / desktop_fill_credential），密码不经过模型（Core/Credentials）
                 new Flyknit.Core.Credentials.CredentialRunExtension(() => VaultEnabled, () => Vault,
                     conv => DesktopEnabled ? DesktopFor(conv) : null, DesktopOptionsNow),

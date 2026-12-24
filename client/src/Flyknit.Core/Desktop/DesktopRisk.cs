@@ -220,6 +220,25 @@ public static partial class DesktopRisk
         return AppAllowed(window.Process, allowList, out var reason) ? PolicyDecision.Auto("指给员工看（AI 不点）") : PolicyDecision.Blocked(reason);
     }
 
+    /// <summary>
+    /// 点看截图认出来的控件：名称是模型从图里读的、位置也可能不准，所以<b>每次都问</b>（AlwaysAsk：不能记成「以后自动」、「本任务内不再询问」和 AI 审核员都跳不过），
+    /// 预先授权的程序、刚代填完密码这些放宽一律不用；删除 / 付款类照样按高危算，「仅可查看」下提交类照样拦。
+    /// </summary>
+    public static PolicyDecision VisualClick(DesktopWindow? window, VisualElement? el, IReadOnlyCollection<string> allowList, PermissionMode permission)
+    {
+        if (window is null || el is null)
+        {
+            return PolicyDecision.Auto(); // 执行时会说编号不存在，让 AI 重新看
+        }
+        var snap = new DesktopSnapshot(window, new[] { new DesktopElement { Index = 1, Role = el.Role, Name = el.Name } });
+        var d = Click(snap, snap.Elements[0], allowList, permission, confirmAll: true);
+        if (d.Level != RiskLevel.Confirm)
+        {
+            return d; // 拦下（白名单外、仅可查看）
+        }
+        return d with { Reason = d.Reason + "（按截图认出的位置点，可能不准）", AlwaysAsk = true };
+    }
+
     /// <summary>这个窗口的程序在定时任务预先授权的程序里（见 ToolContext.TrustedApps）。</summary>
     public static bool Trusted(DesktopSnapshot? snap, IReadOnlySet<string>? trustedApps) =>
         snap is not null && trustedApps is { Count: > 0 } && trustedApps.Contains(Normalize(snap.Window.Process).ToLowerInvariant());

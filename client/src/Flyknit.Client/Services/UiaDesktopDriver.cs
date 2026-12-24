@@ -21,7 +21,7 @@ namespace Flyknit.Client.Services;
 /// 以管理员身份运行的程序（权限比我们高）Windows 不让发输入，列窗口时就标出来，不去试。
 /// 每个对话一个实例（编号只对这个对话上次读到的内容有效）。UIA 调用都在后台线程做，不占界面线程。
 /// </summary>
-public sealed class UiaDesktopDriver : IDesktopDriver
+public sealed partial class UiaDesktopDriver : IDesktopDriver
 {
     private const int MaxIndexed = 300;
     private const int MaxTexts = 150;

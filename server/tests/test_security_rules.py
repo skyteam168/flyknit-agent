@@ -151,6 +151,8 @@ def test_a_setting_only_exists_if_something_enforces_it():
         "computer_use_confirm_all",
         # 客户端 AgentHost.Desktop 读它：「指给我看」（只读 + 指，AI 不点，docs/computer-use.md 2.2）
         "computer_guide",
+        # 客户端 AgentHost.Desktop 读它：看图识别界面（视觉兜底，docs/computer-use.md 2.3）
+        "computer_vision",
         # 客户端读它决定能不能在后台启动命令（run_shell background=true、shell_output、shell_stop）
         "background_commands",
         # 客户端 AgentHost.DeveloperToolsFor 读它：grep、multi_edit、git_* 和 code 场景

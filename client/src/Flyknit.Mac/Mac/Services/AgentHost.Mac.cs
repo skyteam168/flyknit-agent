@@ -22,6 +22,9 @@ public sealed partial class AgentHost
     /// <summary>「指给我看」（只读 + 指，AI 不点）。和「电脑操作」各自独立，两个都开时两种都有。</summary>
     private bool DesktopGuideEnabled => Security.On(SecuritySettings.ComputerGuide, fallback: false);
 
+    /// <summary>「看图识别界面」（视觉兜底）：读不到控件时截下这一个窗口交给 vision 场景认控件。还要上面两个开关之一开着。</summary>
+    private bool DesktopVisionEnabled => Security.On(SecuritySettings.ComputerVision, fallback: false);
+
     private DesktopOptions DesktopOptionsNow() =>
         new(_policy.Config.DesktopApps, Security.On(SecuritySettings.ComputerUseConfirmAll, fallback: true));
 

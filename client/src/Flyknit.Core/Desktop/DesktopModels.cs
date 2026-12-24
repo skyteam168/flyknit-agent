@@ -125,6 +125,23 @@ public interface IDesktopDriver
     Task<DesktopActionResult> PointAsync(int index, string text, CancellationToken ct) =>
         Task.FromResult(DesktopActionResult.Fail("这台电脑还不能「指给你看」"));
 
+    /// <summary>
+    /// 视觉兜底：截下上一次读的那个窗口（只这一个窗口，不是整个屏幕），认得出的密码框先在本机涂掉。不支持的电脑返回失败。
+    /// </summary>
+    Task<DesktopCaptureResult> CaptureAsync(CancellationToken ct) =>
+        Task.FromResult(DesktopCaptureResult.Fail("这台电脑还不能看截图认控件"));
+
+    /// <summary>
+    /// 视觉兜底：在屏幕上 (x, y) 点一下（驱动坐标）。实现必须核对这个点在上一次读的窗口里面、落点没被别的窗口挡住，
+    /// 先让 AI 鼠标滑过去再点。
+    /// </summary>
+    Task<DesktopActionResult> ClickAtAsync(double x, double y, string label, CancellationToken ct) =>
+        Task.FromResult(DesktopActionResult.Fail("这台电脑还不能按截图位置点击"));
+
+    /// <summary>视觉兜底 + 指给我看：AI 鼠标指到屏幕上 (x, y)，不点。同样核对在窗口里面。</summary>
+    Task<DesktopActionResult> PointAtAsync(double x, double y, string text, CancellationToken ct) =>
+        Task.FromResult(DesktopActionResult.Fail("这台电脑还不能按截图位置指给你看"));
+
     Task<DesktopActionResult> FillSecretAsync(int index, string secret, bool password, IReadOnlyCollection<string> apps, CancellationToken ct) =>
         Task.FromResult(DesktopActionResult.Fail("这台电脑不支持代填"));
 }
