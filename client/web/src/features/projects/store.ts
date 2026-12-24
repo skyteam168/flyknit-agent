@@ -9,6 +9,7 @@ import { loadWorkspaces, newConversationIn, openConversation, state, toast } fro
 import type { Conversation } from '../../types'
 import { enterIde } from '../code/store'
 import type { ProjectInfo } from './types'
+import { registerPage } from '../../pages'
 
 export const projects = reactive<{
   list: ProjectInfo[]
@@ -137,3 +138,6 @@ export async function openProjectTask(id: string) {
 export async function openProjectInIde(project: ProjectInfo, newTask = false) {
   await enterIde(project.path, { newTask })
 }
+
+// 左侧导航的整页：用到时才加载（src/pages.ts）
+registerPage('projects', () => import('./ProjectsPage.vue'))

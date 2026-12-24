@@ -9,6 +9,8 @@ import { bridge } from './bridge'
 import { installDragFallback } from './appRegion'
 import { isMacHost } from './shortcuts'
 // 界面功能模块（团队等）：登记事件订阅和收尾（docs/extension-architecture.md）
+// 整页登记（src/pages.ts）：底座自带的页面；功能模块的页面在各自 store 里登记
+import './builtinPages'
 import './features'
 
 // WebView2 中禁止拖入文件时浏览器直接打开文件

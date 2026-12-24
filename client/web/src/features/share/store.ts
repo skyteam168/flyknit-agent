@@ -12,6 +12,7 @@ import { bridge } from '../../bridge'
 import { openConversation, openPath, refreshList, registerFeature, state, toast } from '../../store'
 import { i18n } from '../../i18n'
 import type { HostEvent } from '../../types'
+import { registerPage } from '../../pages'
 
 export type ShareScope = 'invited' | 'department' | 'company'
 export type ShareRole = 'owner' | 'manager' | 'reader'
@@ -286,3 +287,6 @@ registerFeature({
   },
   onAppChanged: () => void loadShareStatus(),
 })
+
+// 左侧导航的整页：用到时才加载（src/pages.ts）
+registerPage('shares', () => import('./SharesPage.vue'))

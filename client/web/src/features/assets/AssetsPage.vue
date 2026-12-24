@@ -369,7 +369,7 @@ h3 {
 }
 .tag.candidate {
   background: color-mix(in srgb, #c98a00 14%, transparent);
-  color: #9a6a00;
+  color: var(--amber);
 }
 .tag.retired {
   background: var(--line);

@@ -8,12 +8,13 @@
  * - 放在窄的侧面板里时（@container term），列表改成顶上一排标签，终端画面占满宽度：
  *   以前列表固定 260px，侧面板 380px 宽时终端只剩一百多像素，提示符和输入挤成一团。
  */
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Bot, Plus, Square, SquareTerminal, X } from '@lucide/vue'
 import { current, state, stopTerminalRun } from '../../store'
 import type { TerminalRun } from '../../types'
-import XTermView from './XTermView.vue'
+// 终端组件（xterm，约 280 KB）只在打开终端时加载
+const XTermView = defineAsyncComponent(() => import('./XTermView.vue'))
 import { autoOpened, closePty, openPty, pty } from './pty'
 import { clampTermList, ide } from './store'
 import { isMacHost } from '../../shortcuts'
