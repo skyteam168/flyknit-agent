@@ -13,9 +13,9 @@
 | OpenAI Codex | https://github.com/openai/codex（Apache-2.0），主要看 `codex-rs/` | commit `f8cc658d`（2026-12-25） |
 | Google Gemini CLI | https://github.com/google-gemini/gemini-cli（Apache-2.0），主要看 `packages/core/src/` | commit `65067659`（2026-12-23） |
 | Anthropic Claude Code | 官方文档 https://code.claude.com/docs/en/*（how-claude-code-works、context-window、memory、permissions、sandboxing、sub-agents、checkpointing、hooks、skills、mcp）；公开仓库 https://github.com/anthropics/claude-code（只有 changelog、插件示例，不含核心源码） | 文档抓取于 2026-12-25；仓库 `49394378` |
-| 腾讯 WorkBuddy | 本会话网络不允许访问腾讯官方站点，**没有拿到一手资料** | — |
+| 腾讯 WorkBuddy | 官方文档 https://www.codebuddy.cn/docs/workbuddy/*（简介、默认权限与安全沙箱、记忆、模型配置、定时任务、云电脑、连接器、专家、技能、多人多 Agent 协作、Worktree 任务）；闭源，**只有产品文档** | 抓取于 2026-12-25 |
 
-> 说明：Claude Code 的核心源码不公开，本报告只引用官方文档，不使用任何非官方来源。WorkBuddy 一节全部标为 U，等网络放行后补齐。
+> 说明：Claude Code 与 WorkBuddy 的核心源码不公开，本报告只引用官方文档（D），不使用任何非官方来源；它们的内部实现一律视为 U。
 
 ---
 
@@ -124,6 +124,35 @@
 
 ---
 
+## 2.5 WorkBuddy（桌面办公 Agent，证据等级 D）
+
+WorkBuddy 和 FlyknitBuddy 的产品形态最接近：都是桌面端、面向办公、交付文档 / 表格 / PPT。下表只记录官方文档写明的行为。
+
+| 方面 | 官方文档声明 | 和 FlyknitBuddy 对照 |
+| --- | --- | --- |
+| 定位 | 「全场景 AI 工作台」，自然语言 → 自主规划执行 → 交付文档、表格、PPT；支持多任务并行；右侧「结果区」看产物、全部文件、变更（Overview） | 形态一致；FlyknitBuddy 有右侧面板和产物预览 |
+| 权限 | 只有两档：「默认权限」和「允许完全访问」。默认权限以**工作空间**为边界，敏感路径、重要删除、脚本命令、网络访问需要确认；命令「优先在沙箱约束下执行」；修改已有文件前先备份；删除尽量进回收站。完全访问对当前客户端所有任务生效（Permission-Modes） | FlyknitBuddy 档位更细（命令副作用分级、规则、AI 审核员、AI 专用文件夹），并且多了服务端三层下发。WorkBuddy 的「沙箱」具体是什么系统机制，文档没写（U） |
+| 记忆 | 每晚从当天会话里抽取事实、偏好、人物关系、跟进事项；生成的记忆注入系统提示词；支持检索会话历史；用户可以查看、对话式编辑、删除、一键关闭、从其他 AI 导入；文档明说「可能存在概括偏差，重要判断前建议先核验」（Memory） | 和 FlyknitBuddy 的 AutoDream / 复盘相近。WorkBuddy 把记忆**当作可能出错的东西**并交给用户控制，这一点值得对照 06 |
+| 模型与上下文 | 快速 / 均衡 / 极致三档；思考强度可调；上下文窗口有多档，「越大单轮消耗越多」，只对当前任务生效；显示模型繁忙程度；自定义模型的 Key 只存在本地 models.json（Model） | FlyknitBuddy 的压缩线、场景路由起类似作用；**Key 存放是反的**：FlyknitBuddy 的 Key 只在服务端（企业要求），这是优势 |
+| 定时任务 | 本地、项目、云端三种来源；有最大执行时长和并发控制；模型下线后自动切换；结果可以推送到企业微信（Automation-Guide） | FlyknitBuddy 有定时任务和看门狗；云端执行对应执行池（目前只跑评测） |
+| 云电脑 | 任务可以在云端运行、跨设备共享（BETA）（Cloud-Computer） | FlyknitBuddy 的员工端是本机执行 + 对话漫游同步；云端执行只开放了评测 |
+| 连接器 | MCP + CLI、Skill + CLI 两种形态；**授权失效时弹出「重新连接」卡片，授权后自动重试刚才失败的那一步**（Connector） | FlyknitBuddy 有 MCP 连接器；「授权恢复后自动重试失败步骤」这种交互值得借鉴 |
+| 专家 / 专家团 | 专家 =「人设 + 方法论 + 工具链」，用来切换角色；专家团由团长拆解任务、并行执行、整合交付；专家本身不拿系统权限（Expert-Center） | 和 FlyknitBuddy 的专家 / 团队几乎一一对应 |
+| 技能 | 有技能市场；可以在对话里搜索并安装技能；技能开关按账号在多台设备间同步；文档提醒第三方技能有风险（Skills-Market） | FlyknitBuddy 的技能库由 IT 审核后下发，**管控更严** |
+| 协作 | 团队空间分四档权限；Agent 沿用当前用户的权限，用户看不到的 Agent 也读不到；企业版可以限制只在组织内协作（Library/Collaboration） | 「Agent 继承用户权限」和 FlyknitBuddy 按部门隔离的思路一致 |
+| 并行开发 | 每个任务一个 Git worktree，文件系统层面隔离（Worktree-Task） | FlyknitBuddy 有沙箱任务，但没有 worktree 并行 |
+
+**可以借鉴（产品层）**
+1. 连接器授权失效后，用卡片引导重新授权，授权完成就自动重试刚才那一步，不用重新开始任务。
+2. 记忆页面明确告诉用户「可能有偏差」，并支持对话式更正。
+3. 定时任务配置「模型下线后自动切换」和「最大执行时长」。
+
+**不借鉴**
+- 只有两档的粗粒度权限（FlyknitBuddy 的分级更细，企业更需要）。
+- 自定义模型 Key 存在本地（违反 FlyknitBuddy 的密钥边界）。
+
+---
+
 ## 3. 可以借鉴的设计（按投入产出排序）
 
 | # | 设计 | 来源 | 对应 FlyknitBuddy | 证据 |
@@ -150,7 +179,7 @@
 ## 5. 不能确认的内部实现
 
 - Claude Code：压缩的具体阈值算法、摘要提示词、工具输出截短的数值、权限判断的实现、子代理调度方式——**全部 U**，只有文档里的行为描述（D）。
-- WorkBuddy：产品形态、任务交付方式、办公自动化的实现、企业能力——**全部 U**。网络放行腾讯官方站点后补充；没有一手资料之前，不拿它做对标结论。
+- WorkBuddy：只有产品文档（D）。沙箱用的是哪种系统机制、记忆如何抽取和检索、专家团怎么调度、上下文怎么压缩——**全部 U**。
 - Codex：`memories` 第二阶段合并的具体判断规则只看了文档，没有逐行读（I）。
 
 ## 6. 推荐采用的架构模式
