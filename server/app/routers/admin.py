@@ -255,6 +255,7 @@ async def test_model(model_id: int, request: Request, session: AsyncSession = De
         supports_vision=m.supports_vision,
         thinking_param=m.thinking_param or "enable_thinking",
         reasoning_echo=m.reasoning_echo or "auto",
+        prompt_cache=m.prompt_cache or "auto",
     )
     if await _is_tts_model(session, m):
         return await _test_tts(request, target)

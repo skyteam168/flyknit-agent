@@ -6,7 +6,7 @@ import { api } from '@/api'
 import type { DeviceUsage } from '@/api/types'
 import { num, short } from '@/utils/format'
 
-const quota = reactive({ daily_tokens: 0, contact_name: '', contact_email: '', contact_phone: '' })
+const quota = reactive({ daily_tokens: 0, contact_name: '', contact_email: '', contact_phone: '', cached_discount: false })
 const saving = ref(false)
 const days = ref(7)
 const usage = ref<DeviceUsage[]>([])
@@ -111,6 +111,10 @@ function status(p: number) {
               >{{ p ? short(p) : '不限制' }}</el-check-tag>
             </div>
             <p class="hint">0 表示不限制。按工厂所在时区（UTC+8）每天零点重置。单独设置过上限的电脑不受这里影响，在右边列表里调整。</p>
+          </el-form-item>
+          <el-form-item label="缓存命中按一成计入额度">
+            <el-switch v-model="quota.cached_discount" />
+            <p class="hint">AI 每走一步都要把整段对话重发一遍，其中前面没变的部分命中模型服务商的提示词缓存，按缓存价收费（一般是原价的一成左右）。打开后，这部分只按一成算进每台电脑的每日额度，长对话不会因为这些便宜的部分很快「额度用完」；员工端任务预算本来就是这么算的。关着时按原始用量算（默认）。只影响额度，用量统计照旧记原始数字。</p>
           </el-form-item>
           <el-divider content-position="left">额度用完时显示的联系人</el-divider>
           <el-form-item label="联系人"><el-input v-model="quota.contact_name" placeholder="IT 管理员" /></el-form-item>

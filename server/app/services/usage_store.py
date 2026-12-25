@@ -24,7 +24,21 @@ DEFAULT_QUOTA = {
     "contact_name": "IT 管理员",
     "contact_email": "jamesyang@shenzhougroup.com",
     "contact_phone": "7815",
+    # 缓存命中的输入按一成计入每日额度（和员工端的任务预算同一个口径）。默认关：照旧按原始用量算
+    "cached_discount": False,
 }
+
+# 缓存命中的输入按这个比例计入额度（模型服务商按缓存价收费，一般是原价的一成左右；员工端 TokenUsage.CachedWeight 同值）
+CACHED_WEIGHT = 0.1
+
+
+def counted(prompt: int, completion: int, cached: int, discount: bool) -> int:
+    """计入每日额度的用量。打开折算时，输入里命中缓存的部分按一成计。"""
+    prompt, completion = max(0, int(prompt or 0)), max(0, int(completion or 0))
+    if not discount:
+        return prompt + completion
+    hit = min(max(0, int(cached or 0)), prompt)
+    return prompt - round(hit * (1 - CACHED_WEIGHT)) + completion
 
 # 统计里展示的场景（title 场景只是生成标题，并入对话）
 SCENES = ("agent", "code", "chat", "translate", "vision", "title", "asr", "embedding", "background", "image", "image_edit", "tts", "asr_realtime", "asr_file", "guard",
@@ -62,6 +76,7 @@ async def get_quota(session: AsyncSession) -> dict:
         quota["daily_tokens"] = max(0, int(quota["daily_tokens"]))
     except (TypeError, ValueError):
         quota["daily_tokens"] = 0
+    quota["cached_discount"] = quota.get("cached_discount") is True
     return quota
 
 
@@ -69,6 +84,7 @@ async def set_quota(session: AsyncSession, quota: dict) -> dict:
     merged = await get_quota(session)
     merged.update({k: v for k, v in quota.items() if v is not None})
     merged["daily_tokens"] = max(0, int(merged.get("daily_tokens") or 0))
+    merged["cached_discount"] = merged.get("cached_discount") is True
     await settings_store.set_value(session, QUOTA_KEY, merged)
     return merged
 
@@ -81,12 +97,15 @@ def limit_for(quota: dict, device: Device | None) -> int:
 
 
 async def used_today(session: AsyncSession, device_id: int, day: str | None = None) -> int:
+    """今天计入额度的用量（额度设置打开「缓存命中按一成计」时折算）。"""
     day = day or today()
-    total = await session.scalar(
-        select(func.coalesce(func.sum(UsageDaily.prompt_tokens + UsageDaily.completion_tokens), 0))
+    discount = (await get_quota(session))["cached_discount"]
+    row = (await session.execute(
+        select(func.coalesce(func.sum(UsageDaily.prompt_tokens), 0), func.coalesce(func.sum(UsageDaily.completion_tokens), 0),
+               func.coalesce(func.sum(UsageDaily.cached_tokens), 0))
         .where(UsageDaily.device_id == device_id, UsageDaily.day == day)
-    )
-    return int(total or 0)
+    )).one()
+    return counted(row[0], row[1], row[2], discount)
 
 
 async def record(
@@ -100,7 +119,8 @@ async def record(
     day = today()
     scene = scene if scene in SCENES else "chat"
     await _bump(session, UsageDaily, {"device_id": device_id, "day": day, "scene": scene},
-                {"prompt_tokens": max(0, prompt), "completion_tokens": max(0, completion), "requests": 1})
+                {"prompt_tokens": max(0, prompt), "completion_tokens": max(0, completion),
+                 "cached_tokens": max(0, min(cached, prompt)), "requests": 1})
     if model_name:
         await _add_model_usage(session, day, model_id, model_name, scene, max(0, prompt), max(0, completion), 1,
                                cached=max(0, min(cached, prompt)))
@@ -215,27 +235,30 @@ async def device_stats(session: AsyncSession, device_id: int, days: int = 7) -> 
     start = (date.fromisoformat(today()) - timedelta(days=days - 1)).isoformat()
     rows = (
         await session.execute(
-            select(UsageDaily.day, UsageDaily.scene, UsageDaily.prompt_tokens, UsageDaily.completion_tokens, UsageDaily.requests)
+            select(UsageDaily.day, UsageDaily.scene, UsageDaily.prompt_tokens, UsageDaily.completion_tokens, UsageDaily.requests,
+                   UsageDaily.cached_tokens)
             .where(UsageDaily.device_id == device_id, UsageDaily.day >= start)
             .order_by(UsageDaily.day)
         )
     ).all()
     quota = await get_quota(session)
+    discount = quota["cached_discount"]
     limit = limit_for(quota, await session.get(Device, device_id))
     day = today()
 
     by_scene: dict[str, dict[str, int]] = {}
     by_day: dict[str, int] = {}
     total_today = 0
-    for d, scene, prompt, completion, requests in rows:
-        total = prompt + completion
+    for d, scene, prompt, completion, requests, cached in rows:
+        # 今天用了多少、每天用了多少：和额度同一个口径（打开折算时缓存命中按一成）；按场景分的明细照旧是原始用量
+        total = counted(prompt, completion, cached, discount)
         by_day[d] = by_day.get(d, 0) + total
         if d == day:
             entry = by_scene.setdefault(scene, {"prompt": 0, "completion": 0, "requests": 0, "total": 0})
             entry["prompt"] += prompt
             entry["completion"] += completion
             entry["requests"] += requests
-            entry["total"] += total
+            entry["total"] += prompt + completion
             total_today += total
 
     return {
@@ -250,6 +273,7 @@ async def device_stats(session: AsyncSession, device_id: int, days: int = 7) -> 
         "contact_name": quota["contact_name"],
         "contact_email": quota["contact_email"],
         "contact_phone": quota["contact_phone"],
+        "cached_discount": discount,
     }
 
 
@@ -265,22 +289,26 @@ async def all_stats(session: AsyncSession, days: int = 7) -> list[dict]:
             select(
                 UsageDaily.device_id,
                 UsageDaily.day,
-                func.sum(UsageDaily.prompt_tokens + UsageDaily.completion_tokens),
+                func.sum(UsageDaily.prompt_tokens),
+                func.sum(UsageDaily.completion_tokens),
+                func.sum(UsageDaily.cached_tokens),
                 func.sum(UsageDaily.requests),
             )
             .where(UsageDaily.day >= start)
             .group_by(UsageDaily.device_id, UsageDaily.day)
         )
     ).all()
+    quota = await get_quota(session)
     used: dict[int, dict[str, int]] = {}
-    for device_id, d, tokens, requests in rows:
+    for device_id, d, prompt, completion, cached, requests in rows:
+        # 和额度同一个口径：打开「缓存命中按一成计」时折算
+        tokens = counted(prompt, completion, cached, quota["cached_discount"])
         entry = used.setdefault(device_id, {"tokens": 0, "requests": 0, "today_tokens": 0})
-        entry["tokens"] += int(tokens or 0)
+        entry["tokens"] += tokens
         entry["requests"] += int(requests or 0)
         if d == day:
-            entry["today_tokens"] += int(tokens or 0)
+            entry["today_tokens"] += tokens
 
-    quota = await get_quota(session)
     devices = {d.id: d for d in await session.scalars(select(Device))}
     out = []
     for device_id in set(used) | {i for i, d in devices.items() if not d.disabled or d.daily_tokens is not None}:

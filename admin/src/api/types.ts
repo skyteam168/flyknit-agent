@@ -40,6 +40,8 @@ export interface ModelConfig {
   enabled: boolean
   thinking_param: 'enable_thinking' | 'thinking' | 'chat_template_kwargs' | 'none'
   reasoning_echo: 'auto' | 'strip'
+  /** 提示词缓存：auto 不动；mark 加 cache_control 标记 */
+  prompt_cache?: 'auto' | 'mark'
 }
 
 export interface RouteRule {
@@ -53,6 +55,8 @@ export interface Quota {
   contact_name: string
   contact_email: string
   contact_phone: string
+  /** 缓存命中的输入按一成计入每日额度 */
+  cached_discount?: boolean
 }
 
 export interface DeviceUsage {

@@ -128,3 +128,35 @@ async def test_code_scene_can_be_routed(client, device_headers):
     assert r.status_code == 200, r.text
     assert backup.called
     assert "code" in model_router.SCENES
+
+
+async def test_prompt_cache_marks_are_added_only_when_the_model_asks_for_them():
+    messages = [{"role": "system", "content": "你是助手"}, *HISTORY]
+    plain = build_body({"messages": messages}, _target())
+    assert plain["messages"] == messages                       # 默认不动（DeepSeek 这类自动缓存）
+
+    out = build_body({"messages": messages}, _target(prompt_cache="mark"))["messages"]
+    mark = {"type": "ephemeral"}
+    assert out[0]["content"] == [{"type": "text", "text": "你是助手", "cache_control": mark}]
+    assert out[-1]["content"] == [{"type": "text", "text": "a.txt", "cache_control": mark}]
+    assert out[-1]["tool_call_id"] == "c1"
+    assert out[1] == messages[1] and out[2] == messages[2]     # 中间的不动
+    assert messages[0]["content"] == "你是助手"                   # 原始请求不改（归档还要用）
+
+
+async def test_prompt_cache_mark_goes_on_the_last_text_part():
+    parts = [{"type": "text", "text": "看图"}, {"type": "image_url", "image_url": {"url": "data:,"}}]
+    out = model_router.mark_prompt_cache([{"role": "user", "content": parts}])
+    assert out[0]["content"][0]["cache_control"] == {"type": "ephemeral"}
+    assert "cache_control" not in out[0]["content"][1]
+    assert "cache_control" not in parts[0]
+    assert model_router.mark_prompt_cache([]) == []
+
+
+async def test_prompt_cache_setting_is_saved_on_the_model(client):
+    m1, _ = await setup_models(client)
+    assert m1.get("prompt_cache", "auto") == "auto"
+    r = await client.patch(f"/api/v1/admin/models/{m1['id']}", headers=ADMIN, json={"prompt_cache": "mark"})
+    assert r.status_code == 200 and r.json()["prompt_cache"] == "mark"
+    bad = await client.patch(f"/api/v1/admin/models/{m1['id']}", headers=ADMIN, json={"prompt_cache": "always"})
+    assert bad.status_code == 422

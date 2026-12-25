@@ -17,6 +17,7 @@ SCENES: tuple[str, ...] = ("chat", "agent", "code", "translate", "title", "visio
 ThinkingParam = Literal["enable_thinking", "thinking", "chat_template_kwargs", "none"]
 # 思考内容回传：auto 照客户端发来的转发（只有模型返回过思考内容时客户端才会带）；strip 转发前去掉
 ReasoningEcho = Literal["auto", "strip"]
+PromptCache = Literal["auto", "mark"]
 
 
 def Clip(n: int):  # noqa: N802  当类型用
@@ -66,6 +67,7 @@ class ModelIn(BaseModel):
     enabled: bool = True
     thinking_param: ThinkingParam = "enable_thinking"
     reasoning_echo: ReasoningEcho = "auto"
+    prompt_cache: PromptCache = "auto"
 
 
 class ModelPatch(BaseModel):
@@ -78,6 +80,7 @@ class ModelPatch(BaseModel):
     enabled: bool | None = None
     thinking_param: ThinkingParam | None = None
     reasoning_echo: ReasoningEcho | None = None
+    prompt_cache: PromptCache | None = None
 
 
 class ModelOut(BaseModel):
@@ -94,6 +97,7 @@ class ModelOut(BaseModel):
     enabled: bool
     thinking_param: str = "enable_thinking"
     reasoning_echo: str = "auto"
+    prompt_cache: str = "auto"
 
 
 # ---------- 路由 ----------
@@ -382,6 +386,8 @@ class QuotaIn(BaseModel):
     contact_name: str | None = None
     contact_email: str | None = None
     contact_phone: str | None = None
+    #: 缓存命中的输入按一成计入每日额度
+    cached_discount: bool | None = None
 
 
 class QuotaOut(BaseModel):
@@ -389,6 +395,7 @@ class QuotaOut(BaseModel):
     contact_name: str = ""
     contact_email: str = ""
     contact_phone: str = ""
+    cached_discount: bool = False
 
 
 class SceneUsage(BaseModel):
@@ -417,6 +424,8 @@ class UsageOut(BaseModel):
     contact_name: str = ""
     contact_email: str = ""
     contact_phone: str = ""
+    #: 今天用了多少是不是按「缓存命中按一成」折算过的
+    cached_discount: bool = False
 
 
 class DeviceUsageOut(BaseModel):

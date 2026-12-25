@@ -70,7 +70,15 @@
 - 后台首页：「后台整理」场景没配模型、而压缩 / 复盘 / 整理记忆这些调用有用量时，提醒 IT 去「模型路由」配一个便宜的模型。
 - 单次任务的 token 上限（默认 200 万）没有调低：它只是防失控的兜底，调低了大任务会做到一半停下；IT 可以在安全中心自己调。
 
-### 2.6 工具结果太长（已有，没改）
+### 2.6 额度按缓存折算、模型缓存标记（服务端）
+
+- 额度设置 `quota.cached_discount`（默认关）：打开后 `usage_store.used_today` / `device_stats` / `all_stats` 用
+  `counted()` 计：输入里命中缓存的部分按一成（`CACHED_WEIGHT`，和员工端 `TokenUsage.CachedWeight` 同值）。
+  `usage_daily` 新增 `cached_tokens` 列记缓存命中；按场景的明细、按模型 / 用途 / 对话的统计照旧是原始用量。
+- 模型设置 `prompt_cache`：`auto` 不动（默认）；`mark` 时 `model_router.mark_prompt_cache` 给系统提示和最后一条消息
+  加 `cache_control: {"type": "ephemeral"}`（字符串正文换成一段 text，分段正文标在最后一段文字上），不改原始请求。
+
+### 2.7 工具结果太长（已有，没改）
 
 工具结果超过 8000 字时完整内容存成文件，交给模型的是开头、结尾和路径，要看中间再分段读（`ToolOutputSpill`）；
 `read_file` 本身最多 1.2 万字（`ToolResult.DefaultMaxChars`）。
