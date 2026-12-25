@@ -60,6 +60,7 @@ import DemoTrialBar from '../features/demo/DemoTrialBar.vue'
 // 编码模式下方案由 features/code 的方案卡片显示（这一行「方案好了」就不重复了）
 import { codeIntent, ide, ideActive, planCardVisible, rememberCodeView, toggleIde } from '../features/code/store'
 import UsageWarning from './UsageWarning.vue'
+import LongChatHint from './LongChatHint.vue'
 import { openVoice, voice } from '../features/voice/store'
 import ExpertAvatar from './ExpertAvatar.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
@@ -867,6 +868,7 @@ function openFromMore(which: 'skills' | 'mcp', close: () => void) {
     <ConfirmBar v-if="!props.home" />
     <AskBar v-if="!props.home" />
     <UsageWarning />
+    <LongChatHint v-if="!props.home" />
     <div class="card" :class="{ busy }">
       <!-- 上次没做完：已经做过的步骤都存着，可以接着做 -->
       <div v-if="interrupted && !props.home" class="paused-bar interrupted-bar">

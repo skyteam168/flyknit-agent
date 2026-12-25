@@ -35,6 +35,34 @@ public sealed class ContextUsageReport
 
     public DateTimeOffset MeasuredAt { get; init; } = DateTimeOffset.Now;
 
+    /// <summary>最近一次回答实际花了多少（模型服务报的）；没有时为 null。</summary>
+    public RunCost? LastRun { get; init; }
+
+    /// <summary>这个对话在办事过程中自动整理过几次（员工手动整理不算）。</summary>
+    public int Compactions { get; init; }
+
+    /// <summary>
+    /// 该提醒员工换个新对话了：自动整理过 <see cref="SuggestAfterCompactions"/> 次，
+    /// 或者最近一次回答就发了 <see cref="SuggestAboveRunTokens"/> 以上。界面在输入框上方提醒一句，只提醒不拦。
+    /// </summary>
+    public bool SuggestNewTask => Compactions >= SuggestAfterCompactions || (LastRun?.PromptTokens ?? 0) >= SuggestAboveRunTokens;
+
+    public const int SuggestAfterCompactions = 2;
+    public const long SuggestAboveRunTokens = 1_000_000;
+
+    /// <summary>带上这次回答的花费；这次回答里自动整理过的，整理次数加一（接着上一份记录数）。</summary>
+    public ContextUsageReport WithRun(RunCost? run, bool compacted, ContextUsageReport? previous) => new()
+    {
+        ContextLength = ContextLength,
+        ReserveOutput = ReserveOutput,
+        CompactAt = CompactAt,
+        Parts = Parts,
+        LastPromptTokens = LastPromptTokens,
+        MeasuredAt = MeasuredAt,
+        LastRun = run ?? previous?.LastRun,
+        Compactions = (previous?.Compactions ?? 0) + (compacted ? 1 : 0),
+    };
+
     /// <summary>对话部分换掉（压缩之后、又聊了几句），系统提示和工具不变。</summary>
     public ContextUsageReport WithConversation(IReadOnlyList<ChatMessage> conversation, int? lastPromptTokens = null) => new()
     {
@@ -44,7 +72,16 @@ public sealed class ContextUsageReport
         Parts = Parts.Where(p => p.Key is not (ContextUsage.Messages or ContextUsage.ToolOutputs))
             .Concat(ContextUsage.ConversationParts(conversation)).ToList(),
         LastPromptTokens = lastPromptTokens ?? LastPromptTokens,
+        LastRun = LastRun,
+        Compactions = Compactions,
     };
+}
+
+/// <summary>一次回答实际花的 token：调了几次模型、一共发了多少（其中缓存命中多少）、模型写了多少。</summary>
+public sealed record RunCost(int Steps, long PromptTokens, long CachedTokens, long CompletionTokens)
+{
+    public static RunCost? Of(Gateway.TokenUsage? usage, int steps) =>
+        usage is { PromptTokens: > 0 } u ? new RunCost(Math.Max(1, steps), u.PromptTokens, Math.Clamp(u.CachedTokens, 0, u.PromptTokens), u.CompletionTokens) : null;
 }
 
 public static class ContextUsage
