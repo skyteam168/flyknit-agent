@@ -78,3 +78,17 @@ AgentLoop.CallModelAsync
 - 断流不自动重试（G-03）。
 
 三项修改都很小、局部，不涉及协议变更。
+
+---
+
+## 附：P1-05 专项（任务书点名的五个问题）
+
+| 问题 | 结论 | 证据 |
+| --- | --- | --- |
+| 解析器是否覆盖全部已接入的模型 | **结构化 tool_calls 走标准协议，所有模型都能用**；`ToolMarkup` 只是「模型把调用写成文本」时的兜底，覆盖 DSML（单竖线）、DeepSeek-V3 特殊 token、Hermes `<tool_call>`；**漏了 DSML 双竖线** | `ToolMarkup.cs:32-60`；`ToolMarkupTests` 7 个用例 |
+| 是否过度依赖正则 | 兜底层全靠正则（4 组）；正则只负责「切出调用块、取出参数」，参数再按 JSON 或类型解析。兜底场景下这样做是合理的，问题在于分隔符写死了一种 | 同上 |
+| 要不要按 Provider 写专用 Parser | **不建议**。员工端不知道上游是哪家（只认场景名，模型由服务端路由，`X-Flyknit-Model` 只是展示用）；按 Provider 分 Parser 会让员工端感知上游。正确的做法是：服务端在转发时对已知模型做规范化（把文本写法转成标准 tool_calls），员工端保留现有兜底作为第二道防线 | `model_router.py` 已经有按模型适配思考参数的先例（`adapt_thinking:197`） |
+| 有没有统一的 ToolCall 中间对象 | **有**：`ToolCall(Id, Name, ArgumentsJson)`，结构化和文本兜底两条路径都产出这个对象，后面的执行逻辑只认它 | `SseAccumulator.Build:41-44`；`ToolMarkup.Parse` |
+| 有没有协议兼容测试 | 有单测（7 个 ToolMarkup 用例 + 4 个循环层面的恢复用例）；**没有**「真实模型输出样本库」回放测试 | `ToolMarkupTests.cs` |
+
+**P1-05 的严重度修正**：Phase 1 把「空转停下」归因到 DSML 解析，经核实是错的（04 R-01：真正原因是 LoopGuard 的重写同一文件规则）。双竖线漏识别本身仍然存在：中途出现时会被误判为「答完了」，所以保留 **P1**。
