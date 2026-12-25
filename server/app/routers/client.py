@@ -35,7 +35,7 @@ from ..schemas import (
     MachineInfoIn,
     SceneInfo,
 )
-from ..services import config_events, device_identity, hook_service, telemetry, device_security, item_scope, plugin_scope, legal_store, model_router, security_settings, settings_store, skill_library, usage_store, web_search, runtime_pack, user_connector_service
+from ..services import config_events, device_identity, hook_service, telemetry, device_security, item_scope, plugin_scope, legal_store, model_router, security_settings, settings_store, skill_library, usage_store, web_search, runtime_pack, user_connector_service, roaming_service
 from ..services.settings_store import get_policy
 
 from . import tool_rules
@@ -93,6 +93,7 @@ async def register_device(data: DeviceRegisterIn, session: AsyncSession = Depend
     device.legal_agreed = data.agreed_legal if ticket else ""
     device.legal_agreed_at = datetime.now(timezone.utc) if ticket else None
     device.signed_out_at = None
+    roaming_service.refresh(device)  # 跨电脑同步：域账号的自动认人（docs/roaming.md）
     if ticket is not None:
         ticket.uses += 1
         ticket.last_used_at = datetime.now(timezone.utc)
@@ -164,6 +165,7 @@ async def heartbeat(
     device.observed_ip = _client_ip(request)
     # 以前每次登录都新建一行，同一台电脑同一个员工的旧行在这里并过来（用量相加）
     await device_identity.merge_duplicates(session, device)
+    roaming_service.refresh(device)
     await session.commit()
 
 

@@ -150,6 +150,9 @@ public sealed partial class AgentHost : IDisposable
     /// <summary>换电脑的迁移包（Core/Migration）：导出 / 导入对话、项目、定时任务。安全中心 data_migration 默认关。</summary>
     public Flyknit.Core.Migration.MigrationFeature Migration { get; }
 
+    /// <summary>跨电脑同步（docs/roaming.md）。</summary>
+    public Flyknit.Core.Roaming.RoamingFeature Roaming { get; }
+
     /// <summary>密码保管箱（IT 打开 password_vault 才有入口和代填工具）。</summary>
     public Flyknit.Core.Credentials.CredentialVault Vault { get; } =
         new(AppPaths.Credentials, new Flyknit.Core.Credentials.DpapiSecretProtector());
@@ -647,6 +650,7 @@ public sealed partial class AgentHost : IDisposable
                 return added;
             },
         };
+        Roaming = CreateRoaming();
         TrustedFolders = new Flyknit.Core.Security.TrustedFolderFeature(
             new Flyknit.Core.Security.TrustedFolders(Path.Combine(AppPaths.Root, "trusted-folders.json")),
             () => Security.On(Flyknit.Core.Security.SecuritySettings.TrustedFolders, fallback: false),
@@ -662,7 +666,7 @@ public sealed partial class AgentHost : IDisposable
         };
         Shares = new Flyknit.Core.Sharing.ShareFeature(Server, Store);
         var meetingStore = new Flyknit.Core.Meetings.MeetingStore(AppPaths.Meetings);
-        BridgeModules = new Flyknit.Core.Hosting.BridgeModuleRegistry().Register(Teams).Register(Notices).Register(Outcomes).Register(Demonstrations).Register(HomeScenes).Register(Insights).Register(Assets).Register(Code).Register(UserTerminals).Register(Projects).Register(SourceControl).Register(Lsp).Register(TrustedFolders).Register(Migration)
+        BridgeModules = new Flyknit.Core.Hosting.BridgeModuleRegistry().Register(Teams).Register(Notices).Register(Outcomes).Register(Demonstrations).Register(HomeScenes).Register(Insights).Register(Assets).Register(Code).Register(UserTerminals).Register(Projects).Register(SourceControl).Register(Lsp).Register(TrustedFolders).Register(Migration).Register(Roaming)
             .Register(new Flyknit.Core.Credentials.CredentialVaultFeature(() => VaultEnabled, Vault))
             .Register(AutoReview = new Flyknit.Core.Security.AutoReviewFeature(
                 () => Security.On(SecuritySettings.AutoReview, fallback: false),
@@ -896,6 +900,8 @@ public sealed partial class AgentHost : IDisposable
             HomeScenes.NotifyChanged();
             // 同步公司技能库里管理员标记为必装的技能
             _ = SkillManager.SyncRequiredAsync(CancellationToken.None);
+            // 跨电脑同步（docs/roaming.md）：IT 打开了才跑，和同一个人的其它电脑对一下快捷指令、学会的技能、技能库装了哪些
+            _ = Task.Run(() => Roaming.SyncNowAsync(CancellationToken.None));
             // MCP 连接器另走一条：下架的断开、改了配置的重连
             _ = Task.Run(Mcp.SyncAsync);
             _ = Task.Run(SyncExpertsAsync);

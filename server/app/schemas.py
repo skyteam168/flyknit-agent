@@ -231,6 +231,9 @@ class DeviceOut(BaseModel):
     running_count: int = 0
     heartbeat_at: datetime | None = None
     stalled: bool = False
+    #: 跨电脑同步（docs/roaming.md）：person_key 相同的算同一个人；person_manual = IT 手动关联 / 解除过
+    person_key: str = ""
+    person_manual: bool = False
 
 
 class DevicePatch(BaseModel):

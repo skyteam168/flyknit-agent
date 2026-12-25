@@ -10,6 +10,7 @@ import { agentOnline, kindLabel, statusMeta } from '@/utils/tasks'
 import DispatchDialog from '@/components/DispatchDialog.vue'
 import InstructionDialog from '@/components/InstructionDialog.vue'
 import PolicyEditor from '@/components/PolicyEditor.vue'
+import RoamingPerson from '@/components/RoamingPerson.vue'
 
 type Row = Device & { agent: MachineAgent | null }
 
@@ -471,6 +472,8 @@ function summaryText(): string {
             </div>
           </div>
         </section>
+
+        <RoamingPerson :device="detailDevice" :devices="devices" @changed="load" />
 
         <section class="block">
           <h3>安全设置（这台电脑单独） <small>优先于部门和全厂</small></h3>

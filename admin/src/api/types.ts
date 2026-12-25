@@ -217,6 +217,18 @@ export interface Device {
   owner: string
   department: string
   note: string
+  /** 跨电脑同步：person_key 相同的算同一个人；person_manual = IT 手动关联 / 解除过 */
+  person_key?: string
+  person_manual?: boolean
+}
+
+/** 跨电脑同步（docs/roaming.md）：这台电脑算谁、和哪些电脑是同一个人 */
+export interface RoamingPerson {
+  person_key: string
+  manual: boolean
+  /** 按域账号自动认出来的；本机账号为空 */
+  auto_key: string
+  devices: { id: number; machine_name: string; user_name: string; last_seen: string | null }[]
 }
 
 // ---------- 运维代理与下发任务 ----------

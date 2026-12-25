@@ -1,0 +1,65 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Flyknit.Core.Roaming;
+using Flyknit.Core.Skills;
+
+namespace Flyknit.Client.Services;
+
+/// <summary>跨电脑同步（docs/roaming.md）：快捷指令、AI 学会的技能、从公司技能库装的技能。自己加的连接器由服务端按人下发，不经过这里。</summary>
+public sealed partial class AgentHost
+{
+    private RoamingFeature CreateRoaming()
+    {
+        var sources = new IRoamingSource[]
+        {
+            new CommandRoamingSource(CommandStore),
+            new LearnedSkillRoamingSource(AppPaths.LearnedSkills),
+            new DelegateRoamingSource("library_skill", LibrarySkillsForRoaming, InstallLibrarySkillForRoamingAsync, RemoveLibrarySkillForRoaming),
+        };
+        var sync = new RoamingSync(Server, sources, Path.Combine(AppPaths.Root, "roaming-state.json"));
+        return new RoamingFeature(sync, () => Security.On(Flyknit.Core.Security.SecuritySettings.Roaming, fallback: false))
+        {
+            Synced = result =>
+            {
+                SkillManager.Refresh();
+                Log.Info($"跨电脑同步：拿下 {result.Downloaded} 项、删掉 {result.Removed} 项");
+            },
+        };
+    }
+
+    /// <summary>员工自己从公司技能库装的（个人目录里、来源是技能库）；必装的在 org 目录，每台电脑都会自动装，不用同步。</summary>
+    private IReadOnlyDictionary<string, string> LibrarySkillsForRoaming()
+    {
+        var root = Path.GetFullPath(SkillService.UserRoot).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
+        var learned = Path.GetFullPath(AppPaths.LearnedSkills).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
+        var out_ = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var skill in SkillManager.List())
+        {
+            var dir = Path.GetFullPath(skill.Directory);
+            if (skill.Origin == LibrarySkillScope.Origin && dir.StartsWith(root, StringComparison.OrdinalIgnoreCase)
+                && !dir.StartsWith(learned, StringComparison.OrdinalIgnoreCase))
+            {
+                out_[Path.GetFileName(dir.TrimEnd('\\', '/'))] = "";
+            }
+        }
+        return out_;
+    }
+
+    private async System.Threading.Tasks.Task<bool> InstallLibrarySkillForRoamingAsync(string name, string data, System.Threading.CancellationToken ct)
+    {
+        // 照常从服务端下载：不在这台电脑范围里的（别的部门的技能）服务端回 404，装不上
+        var result = await SkillManager.InstallFromLibraryAsync(name, ct);
+        return result.Ok;
+    }
+
+    private bool RemoveLibrarySkillForRoaming(string name)
+    {
+        var root = Path.GetFullPath(SkillService.UserRoot).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
+        var skill = SkillManager.List().FirstOrDefault(s => s.Origin == LibrarySkillScope.Origin
+            && Path.GetFullPath(s.Directory).StartsWith(root, StringComparison.OrdinalIgnoreCase)
+            && LibrarySkillScope.Matches(s, name));
+        return skill is null || SkillManager.Uninstall(skill.Name).Ok;
+    }
+}

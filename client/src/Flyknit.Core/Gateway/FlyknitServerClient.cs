@@ -307,7 +307,7 @@ public sealed class ChannelBindCode
 public sealed class FlyknitServerClient : IChatGateway, IEmbeddingGateway, Flyknit.Core.Mcp.IMcpRuntimeSource, Flyknit.Core.Experts.Delegation.ISubtaskRegistry,
     Flyknit.Core.Teams.ITeamService, Flyknit.Core.Notices.INoticeService, Flyknit.Core.Security.IHookClient, Flyknit.Core.Sharing.IShareServer,
     Flyknit.Core.Speech.ISpeechSynthesisService, Flyknit.Core.Meetings.IPhoneMeetingServer, Flyknit.Core.Home.IHomeSceneService,
-    Flyknit.Core.Brand.IBrandService, Flyknit.Core.Outcomes.IRunOutcomeService
+    Flyknit.Core.Brand.IBrandService, Flyknit.Core.Outcomes.IRunOutcomeService, Flyknit.Core.Roaming.IRoamingServer
 {
     private HttpClient _http;
     private string? _token;
@@ -913,6 +913,36 @@ public sealed class FlyknitServerClient : IChatGateway, IEmbeddingGateway, Flykn
         using var resp = await SendAsync(req, ct);
         await EnsureOk(resp, ct);
         return await resp.Content.ReadFromJsonAsync<List<Flyknit.Core.Mcp.McpVendor>>(cancellationToken: ct) ?? new();
+    }
+
+    // ---------- 跨电脑同步（docs/roaming.md）：认人、开关都在服务端 ----------
+
+    /// <summary>这个人的个人资产。老服务端没有这个接口时当作没打开。</summary>
+    public async Task<Flyknit.Core.Roaming.RoamingState> GetRoamingAsync(CancellationToken ct)
+    {
+        using var req = Authorized(HttpMethod.Get, "api/v1/client/roaming");
+        using var resp = await SendAsync(req, ct);
+        if (resp.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return new Flyknit.Core.Roaming.RoamingState();
+        }
+        await EnsureOk(resp, ct);
+        return await resp.Content.ReadFromJsonAsync<Flyknit.Core.Roaming.RoamingState>(cancellationToken: ct) ?? new();
+    }
+
+    public async Task PutRoamingAsync(string kind, string name, string data, CancellationToken ct)
+    {
+        using var req = Authorized(HttpMethod.Put, "api/v1/client/roaming/items");
+        req.Content = JsonContent.Create(new { kind, name, data });
+        using var resp = await SendAsync(req, ct);
+        await EnsureOk(resp, ct);
+    }
+
+    public async Task DeleteRoamingAsync(string kind, string name, CancellationToken ct)
+    {
+        using var req = Authorized(HttpMethod.Delete, $"api/v1/client/roaming/items/{Uri.EscapeDataString(kind)}/{Uri.EscapeDataString(name)}");
+        using var resp = await SendAsync(req, ct);
+        await EnsureOk(resp, ct);
     }
 
     // ---------- 员工自己添加的连接器（docs/user-connectors.md）：开关、检查都在服务端，这里只转发 ----------

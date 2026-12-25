@@ -1,5 +1,5 @@
 import { del, download, downloadPost, get, patch, post, put, request, upload } from './http'
-import type { ObservabilityConfig, ObservabilityIn, EvalLibraryImport, EvalLibraryItem, EvalRunDetail, EvalRunSummary, EvalSuite, EvalSuiteIn, RunnerNode, HookCallRow, HookIn, HookItem, HookTestResult, Department, DeviceAccess, ItemScope, LayerPolicy, ScopeKind, SlashCommand, ToolRule, PluginItem, PluginMarket, PluginPreview, TaskGrant, EventTrigger, EventRun, UnattendedJob, UnattendedJobIn, UnattendedRun,
+import type { RoamingPerson, ObservabilityConfig, ObservabilityIn, EvalLibraryImport, EvalLibraryItem, EvalRunDetail, EvalRunSummary, EvalSuite, EvalSuiteIn, RunnerNode, HookCallRow, HookIn, HookItem, HookTestResult, Department, DeviceAccess, ItemScope, LayerPolicy, ScopeKind, SlashCommand, ToolRule, PluginItem, PluginMarket, PluginPreview, TaskGrant, EventTrigger, EventRun, UnattendedJob, UnattendedJobIn, UnattendedRun,
   ChannelBinding,
   ChannelMessageRow,
   DingTalkConfig,
@@ -430,6 +430,11 @@ export const api = {
     put<LayerPolicy>(`/devices/${id}/policy`, body),
   clearDevicePolicy: (id: number) => del(`/devices/${id}/policy`),
   deviceAccess: (id: number) => get<DeviceAccess>(`/devices/${id}/access`),
+  // 跨电脑同步（docs/roaming.md）：一台电脑和哪些电脑算同一个人、手动关联 / 解除 / 恢复自动认人
+  roamingPerson: (id: number) => get<RoamingPerson>(`/roaming/devices/${id}`),
+  roamingLink: (id: number, otherId: number) => post<RoamingPerson>(`/roaming/devices/${id}/link`, { other_id: otherId }),
+  roamingUnlink: (id: number) => post<RoamingPerson>(`/roaming/devices/${id}/unlink`, {}),
+  roamingAuto: (id: number) => post<RoamingPerson>(`/roaming/devices/${id}/auto`, {}),
   scopes: () => get<Record<ScopeKind, Record<string, ItemScope>>>('/scopes'),
   setScope: (kind: ScopeKind, id: string, body: ItemScope) =>
     put<ItemScope>(`/scopes/${kind}/${encodeURIComponent(id)}`, body),

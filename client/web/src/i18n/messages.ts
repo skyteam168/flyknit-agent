@@ -2136,6 +2136,10 @@ const zh = {
           title: '分享对话可以给本部门以外的人',
           risk: '开启后分享的对话可以设成全公司可看，或邀请其他部门的同事。关着时只能分享给本部门。',
         },
+        roaming: {
+          title: '跨电脑同步',
+          risk: '开启后，你用同一个账号登录的几台电脑共用快捷指令、AI 学会的技能、从技能库装的技能和自己加的连接器（连接器的密钥要在每台电脑上各填一次）。对话记录、密码、确认规则不同步。',
+        },
         data_migration: {
           title: '数据迁移（换电脑）',
           risk: '开启后可以在「设置 → 数据管理」把对话、项目、定时任务导出成加密的迁移包，拿到新电脑上导入。每次导出、导入都会记录审计。',
@@ -3525,6 +3529,19 @@ const zh = {
     },
     feedback: { up: '回答得好', learn: '已记下，会复盘这次回答并吸取教训', down: '回答得不好', regenerate: '重新生成', thanks: '感谢你的反馈' },
     edit: { title: '编辑', hint: 'Enter 发送，Esc 取消。之后的对话会被替换', cancel: '取消', send: '发送' },
+    roaming: {
+      title: '跨电脑同步',
+      hint: '你用同一个账号登录的几台电脑（比如台式机和笔记本）共用：我的快捷指令、AI 学会的技能、从技能库装的技能、自己加的连接器。连接器的密钥要在每台电脑上各填一次。对话记录、密码保管箱、确认规则不同步。',
+      notAllowed: 'IT 还没有打开「跨电脑同步」，需要的话请联系 IT 在安全中心打开。',
+      notLinked: '服务器还没认出你的其它电脑：用本机账号登录的电脑要请 IT 在后台「设备」里关联；另一台电脑也要打开同步。',
+      devices: '一起同步的电脑：{names}',
+      noDevices: '还没有其它电脑一起同步',
+      last: '上次同步：{when}（上传 {up}，拿下 {down}，删掉 {removed}）',
+      failed: '{n} 项没同步成功，稍后会再试',
+      sync: '立即同步',
+      syncing: '正在同步…',
+      never: '还没同步过',
+    },
     migration: {
       title: '换电脑',
       hint: '换新电脑时，把这台电脑上的对话记录、项目、定时任务打包带过去。迁移包是加密文件，不经过服务器，自己用 U 盘或共享盘拷到新电脑；技能、专家、连接器在新电脑登录后自动就有。工作区里的文件不在包里，要自己拷过去。',
@@ -5761,6 +5778,10 @@ const vi: Messages = {
           title: 'Chia sẻ cuộc trò chuyện ra ngoài bộ phận',
           risk: 'Bật lên thì cuộc trò chuyện chia sẻ có thể để toàn công ty xem, hoặc mời đồng nghiệp bộ phận khác. Khi tắt chỉ chia sẻ được trong bộ phận.',
         },
+        roaming: {
+          title: 'Đồng bộ giữa các máy',
+          risk: 'Khi bật, các máy bạn đăng nhập cùng một tài khoản sẽ dùng chung lệnh nhanh, kỹ năng AI đã học, kỹ năng cài từ thư viện và connector tự thêm (khóa của connector phải nhập lại trên từng máy). Lịch sử trò chuyện, mật khẩu, quy tắc xác nhận không đồng bộ.',
+        },
         data_migration: {
           title: 'Chuyển dữ liệu (đổi máy tính)',
           risk: 'Bật lên thì có thể xuất hội thoại, dự án, nhiệm vụ định kỳ thành gói mã hoá trong «Cài đặt → Quản lý dữ liệu» rồi nhập vào máy mới. Mỗi lần xuất, nhập đều được ghi kiểm toán.',
@@ -7150,6 +7171,19 @@ const vi: Messages = {
     },
     feedback: { up: 'Câu trả lời tốt', learn: 'Đã ghi nhận, AI sẽ rút kinh nghiệm từ câu trả lời này', down: 'Câu trả lời chưa tốt', regenerate: 'Tạo lại', thanks: 'Cảm ơn phản hồi của bạn' },
     edit: { title: 'Sửa', hint: 'Enter để gửi, Esc để hủy. Phần hội thoại sau sẽ được thay thế', cancel: 'Hủy', send: 'Gửi' },
+    roaming: {
+      title: 'Đồng bộ giữa các máy',
+      hint: 'Các máy bạn đăng nhập cùng một tài khoản (ví dụ máy bàn và laptop) dùng chung: lệnh nhanh của tôi, kỹ năng AI đã học, kỹ năng cài từ thư viện, connector tự thêm. Khóa của connector phải nhập lại trên từng máy. Lịch sử trò chuyện, kho mật khẩu, quy tắc xác nhận không đồng bộ.',
+      notAllowed: 'IT chưa bật «Đồng bộ giữa các máy». Nếu cần, hãy nhờ IT bật trong Trung tâm bảo mật.',
+      notLinked: 'Máy chủ chưa nhận ra các máy khác của bạn: máy đăng nhập bằng tài khoản cục bộ cần IT liên kết trong mục «Thiết bị»; máy kia cũng phải bật đồng bộ.',
+      devices: 'Các máy đồng bộ cùng: {names}',
+      noDevices: 'Chưa có máy nào khác đồng bộ cùng',
+      last: 'Lần đồng bộ trước: {when} (tải lên {up}, tải về {down}, xóa {removed})',
+      failed: '{n} mục chưa đồng bộ được, sẽ thử lại sau',
+      sync: 'Đồng bộ ngay',
+      syncing: 'Đang đồng bộ…',
+      never: 'Chưa đồng bộ lần nào',
+    },
     migration: {
       title: 'Đổi máy tính',
       hint: 'Khi đổi máy mới, đóng gói lịch sử hội thoại, dự án, nhiệm vụ định kỳ trên máy này để mang sang. Gói chuyển dữ liệu được mã hoá, không đi qua máy chủ; bạn tự chép sang máy mới bằng USB hoặc ổ chia sẻ. Kỹ năng, chuyên gia, kết nối sẽ tự có sau khi đăng nhập máy mới. Tệp trong thư mục làm việc không nằm trong gói, cần tự chép.',
@@ -9384,6 +9418,10 @@ const en: Messages = {
           title: 'Share conversations outside your department',
           risk: 'Once on, a shared conversation can be opened to the whole company or shared with people in other departments. When off, sharing stays within your department.',
         },
+        roaming: {
+          title: 'Sync across computers',
+          risk: 'When on, the computers you sign in to with the same account share quick commands, skills the AI learned, skills installed from the library and connectors you added (connector keys must be entered on each computer). Chats, passwords and approval rules are not synced.',
+        },
         data_migration: {
           title: 'Data migration (new computer)',
           risk: 'Once on, you can export conversations, projects and scheduled tasks into an encrypted package under Settings → Data and import it on a new computer. Every export and import is recorded in the audit log.',
@@ -10773,6 +10811,19 @@ const en: Messages = {
     },
     feedback: { up: 'Good response', learn: 'Noted. The AI will review this answer and learn from it', down: 'Bad response', regenerate: 'Regenerate', thanks: 'Thanks for your feedback' },
     edit: { title: 'Edit', hint: 'Enter to send, Esc to cancel. Later messages will be replaced', cancel: 'Cancel', send: 'Send' },
+    roaming: {
+      title: 'Sync across computers',
+      hint: 'Computers you sign in to with the same account (say a desktop and a laptop) share: my quick commands, skills the AI learned, skills installed from the library, connectors you added. Connector keys must be entered on each computer. Chats, the password vault and approval rules are not synced.',
+      notAllowed: 'IT hasn\'t turned on “Sync across computers”. Ask IT to turn it on in the security center if you need it.',
+      notLinked: 'The server hasn\'t matched your other computers yet: computers signed in with a local account must be linked by IT under Devices, and the other computer must have sync turned on too.',
+      devices: 'Syncing with: {names}',
+      noDevices: 'No other computer is syncing yet',
+      last: 'Last synced {when} ({up} up, {down} down, {removed} removed)',
+      failed: '{n} item(s) didn\'t sync; will retry later',
+      sync: 'Sync now',
+      syncing: 'Syncing…',
+      never: 'Not synced yet',
+    },
     migration: {
       title: 'Moving to a new computer',
       hint: 'When you switch computers, pack up the conversations, projects and scheduled tasks on this one and take them along. The package is an encrypted file that never goes through the server; copy it to the new computer yourself (USB stick or shared drive). Skills, experts and connectors appear automatically once you sign in on the new computer. Files in your workspaces are not in the package; copy those yourself.',

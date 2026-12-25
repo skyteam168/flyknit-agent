@@ -579,6 +579,10 @@ class Bridge {
   /** 重命名在没打开的文件里的改动：宿主写进工作区里的文件 */
   lspApplyEdit = (conversationId: string, edits: { path: string; edits: unknown[] }[]) =>
     this.call<LspReply & { changed?: string[] }>('lsp.applyEdit', { conversationId, edits }, undefined, 60_000)
+  // ---------- 跨电脑同步（features/roaming，宿主 Core/Roaming，docs/roaming.md） ----------
+  roamingStatus = () => this.call<RoamingStatus>('roaming.status')
+  roamingSync = () => this.call<RoamingStatus>('roaming.sync', {}, undefined, 2 * 60_000)
+
   // ---------- 换电脑的迁移包（features/migration，宿主 Core/Migration） ----------
   migrationStatus = () => this.call<{ allowed: boolean; history: import('./features/migration/store').MigrationHistoryEntry[] }>('migration.status')
   /** 宿主弹「保存到哪」：等员工选，超时放长 */
@@ -781,3 +785,16 @@ class Bridge {
 }
 
 export const bridge = new Bridge()
+
+/** 跨电脑同步的状态（宿主 RoamingFeature.Status）。allowed：IT 开没开；enabled：服务端认出了这个人并且同意同步 */
+export interface RoamingStatus {
+  allowed: boolean
+  enabled: boolean
+  devices: string[]
+  lastAt: string | null
+  uploaded: number
+  downloaded: number
+  removed: number
+  failed: number
+  error: string
+}

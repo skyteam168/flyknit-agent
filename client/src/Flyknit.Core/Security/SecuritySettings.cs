@@ -108,6 +108,10 @@ public sealed class SecuritySettings
     /// <summary>员工自己添加连接器（只收在线服务，见 docs/user-connectors.md）。默认关闭；放行和检查在服务端，客户端只用来显不显示入口。</summary>
     public const string UserConnectors = "user_connectors";
 
+    /// <summary>跨电脑同步（docs/roaming.md）：同一个人的几台电脑共用快捷指令、AI 学会的技能、技能库装了哪些、自己加的连接器。
+    /// 默认关闭；认人、放行在服务端，客户端只用来决定同不同步、显不显示。</summary>
+    public const string Roaming = "roaming";
+
     /// <summary>AI 专用文件夹：员工标过的工作区里普通操作不再逐个确认（见 TrustedFolders）。默认关闭。</summary>
     public const string TrustedFolders = "trusted_folders";
 
