@@ -44,6 +44,8 @@ class RoamingAssetOut(BaseModel):
 
 class RoamingStateOut(BaseModel):
     enabled: bool
+    #: 这台电脑能不能同步长期记忆（roaming_memory 也开着）；false 时 items 里没有记忆
+    memory: bool = False
     #: 同一个人的其它电脑（也打开了同步的）
     devices: list[RoamingDeviceOut] = []
     items: list[RoamingAssetOut] = []
@@ -74,8 +76,11 @@ async def state(device: Device = Depends(require_device), session: AsyncSession 
         return RoamingStateOut(enabled=False)
     others = (await roaming_service.same_person(session, device))[1:]
     items = await roaming_service.list_assets(session, person)
+    memory = await roaming_service.memory_enabled(session, device)
+    if not memory:
+        items = [r for r in items if r.kind != roaming_service.MEMORY]
     return RoamingStateOut(
-        enabled=True, devices=[_dev(d) for d in others],
+        enabled=True, memory=memory, devices=[_dev(d) for d in others],
         items=[RoamingAssetOut(**roaming_service.asset_out(r)) for r in items],
     )
 

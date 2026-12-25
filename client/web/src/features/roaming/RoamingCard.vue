@@ -30,6 +30,16 @@ async function syncNow() {
   }
 }
 
+async function toggleMemory(event: Event) {
+  const on = (event.target as HTMLInputElement).checked
+  state.busy = true
+  try {
+    state.status = await bridge.roamingMemory(on)
+  } finally {
+    state.busy = false
+  }
+}
+
 const when = computed(() => {
   const at = state.status?.lastAt
   const d = at ? new Date(at) : null
@@ -53,6 +63,13 @@ const when = computed(() => {
         <small v-if="state.status.error" class="warn">{{ state.status.error }}</small>
       </template>
       <small v-else>{{ t('ui.roaming.never') }}</small>
+      <label v-if="state.status.memoryAllowed" class="memory">
+        <input type="checkbox" :checked="!!state.status.memory" :disabled="state.busy" @change="toggleMemory" />
+        <span>
+          {{ t('ui.roaming.memory') }}
+          <small>{{ t('ui.roaming.memoryHint') }}</small>
+        </span>
+      </label>
       <div class="row">
         <button type="button" class="btn" :disabled="state.busy" @click="syncNow">
           <RefreshCw :size="14" /> {{ state.busy ? t('ui.roaming.syncing') : t('ui.roaming.sync') }}
@@ -74,6 +91,16 @@ const when = computed(() => {
 }
 .roaming .line {
   margin: 8px 0 2px;
+}
+.memory {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin-top: 10px;
+  cursor: pointer;
+}
+.memory input {
+  margin-top: 3px;
 }
 .row {
   display: flex;

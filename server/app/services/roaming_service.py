@@ -23,12 +23,21 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import Device, PersonAsset
-from . import device_identity, device_security
+from ..crypto import decrypt, encrypt
+from . import device_identity, device_security, team_service
 
 log = logging.getLogger("flyknit.roaming")
 
 SETTING = "roaming"
-KINDS = ("command", "skill", "library_skill")
+#: 第二期：长期记忆另有一个开关（还要 roaming 开着），只有打开了的电脑能传、能拿记忆
+MEMORY_SETTING = "roaming_memory"
+MEMORY = "memory"
+KINDS = ("command", "skill", "library_skill", MEMORY)
+MEMORY_KINDS = ("preference", "fact", "success", "lesson")
+#: 记忆单独算条数（员工端每类最多 500 条，四类，再留些墓碑）
+MAX_MEMORY_ITEMS = 2400
+#: 记忆一条的上限（员工端一条记忆最多几百字，留余量）
+MAX_MEMORY = 4 * 1024
 #: 一个人最多存多少条（含墓碑）
 MAX_ITEMS = 600
 #: 一条的内容上限（AI 学会的技能只有 SKILL.md，迁移包也是 64KB）
@@ -60,6 +69,12 @@ def refresh(device: Device) -> None:
 async def enabled(session: AsyncSession, device: Device) -> bool:
     effective = await device_security.effective_for(session, device)
     return bool(effective.get(SETTING, {}).get("value"))
+
+
+async def memory_enabled(session: AsyncSession, device: Device) -> bool:
+    """这台电脑能不能同步长期记忆：两个开关都开着。"""
+    effective = await device_security.effective_for(session, device)
+    return bool(effective.get(SETTING, {}).get("value")) and bool(effective.get(MEMORY_SETTING, {}).get("value"))
 
 
 async def group(session: AsyncSession, device: Device) -> list[Device]:
@@ -140,8 +155,21 @@ def digest(data: str) -> str:
     return hashlib.sha256(data.encode("utf-8")).hexdigest()
 
 
+def _plain(row: PersonAsset) -> str:
+    if row.deleted:
+        return ""
+    # 记忆是个人的话，库里加密存（和模型 Key 同一把密钥）；其余是员工自己写的指令 / 技能，明文
+    if row.kind == MEMORY:
+        try:
+            return decrypt(row.data)
+        except ValueError:
+            log.warning("同步的记忆解不开（密钥换过？），当作没有 id=%s", row.id)
+            return ""
+    return row.data
+
+
 def asset_out(row: PersonAsset) -> dict[str, Any]:
-    return {"kind": row.kind, "name": row.name, "data": "" if row.deleted else row.data,
+    return {"kind": row.kind, "name": row.name, "data": _plain(row),
             "digest": row.digest, "deleted": row.deleted, "updated_at": row.updated_at}
 
 
@@ -162,6 +190,9 @@ def _check(kind: str, name: str, data: str) -> None:
         raise RoamingError("内容看不懂") from exc
     if not isinstance(parsed, dict):
         raise RoamingError("内容看不懂")
+    if kind == MEMORY:
+        _check_memory(name, parsed, data)
+        return
     if kind == "skill":
         # 只收 AI 复盘出来的那种（员工端导入时还会再查一遍，和迁移包同一套规则）
         content = parsed.get("content")
@@ -169,22 +200,62 @@ def _check(kind: str, name: str, data: str) -> None:
             raise RoamingError("只同步 AI 学会的技能")
 
 
+_MEMORY_ID = re.compile(r"^[0-9a-f]{12}$")
+_MEMORY_SLOT = re.compile(r"^slot:[a-z_]{1,40}$")
+
+
+def _check_memory(name: str, parsed: dict[str, Any], data: str) -> None:
+    """长期记忆：密码 / 密钥 / 令牌一类的整条拒收（员工端写记忆时查过，服务端不信客户端再查一遍），来自文件网页的拒收。"""
+    if len(data.encode("utf-8")) > MAX_MEMORY:
+        raise RoamingError("这条记忆太长，不同步")
+    if not (_MEMORY_ID.match(name) or _MEMORY_SLOT.match(name)):
+        raise RoamingError("名字不对")
+    text = parsed.get("text")
+    if not isinstance(text, str) or len(text.strip()) < 2:
+        raise RoamingError("记忆内容不对")
+    if parsed.get("kind") not in MEMORY_KINDS:
+        raise RoamingError("不认识的记忆类别")
+    if parsed.get("origin") == "from_content":
+        raise RoamingError("来自文件或网页的内容不是员工说的，不同步")
+    evidence = parsed.get("evidence") or ""
+    if not isinstance(evidence, str):
+        raise RoamingError("记忆内容不对")
+    found = team_service.secrets_in(text) + team_service.secrets_in(evidence)
+    if found:
+        raise RoamingError(f"包含{'、'.join(dict.fromkeys(found))}，不同步")
+
+
 async def list_assets(session: AsyncSession, person: str) -> list[PersonAsset]:
     rows = await session.scalars(select(PersonAsset).where(PersonAsset.person_key == person).order_by(PersonAsset.id))
     return list(rows.all())
 
 
+async def _make_room(session: AsyncSession, person: str, kind: str) -> None:
+    """满了先清最早的墓碑（员工端三方合并时，服务端「没有」且本机同步过 = 另一台删了，墓碑清掉也不会翻回来）；还满就拒收。"""
+    memory = kind == MEMORY
+    limit = MAX_MEMORY_ITEMS if memory else MAX_ITEMS
+    rows = [r for r in await list_assets(session, person) if (r.kind == MEMORY) == memory]
+    if len(rows) < limit:
+        return
+    tombs = sorted((r for r in rows if r.deleted), key=lambda r: (r.updated_at is None, r.updated_at, r.id))
+    for r in tombs[: len(rows) - limit + 1]:
+        await session.delete(r)
+    if len(rows) - len(tombs[: len(rows) - limit + 1]) >= limit:
+        raise RoamingError(f"每人最多同步 {limit} {'条记忆' if memory else '项'}")
+    await session.flush()
+
+
 async def put_asset(session: AsyncSession, device: Device, person: str, kind: str, name: str, data: str) -> PersonAsset:
     _check(kind, name, data)
+    if kind == MEMORY and not await memory_enabled(session, device):
+        raise RoamingError("这台电脑没有打开同步长期记忆")
     row = await session.scalar(select(PersonAsset).where(
         PersonAsset.person_key == person, PersonAsset.kind == kind, PersonAsset.name == name))
     if row is None:
-        count = len(await list_assets(session, person))
-        if count >= MAX_ITEMS:
-            raise RoamingError(f"每人最多同步 {MAX_ITEMS} 项")
+        await _make_room(session, person, kind)
         row = PersonAsset(person_key=person, kind=kind, name=name)
         session.add(row)
-    row.data = data
+    row.data = encrypt(data) if kind == MEMORY else data
     row.digest = digest(data)
     row.deleted = False
     row.device_id = device.id
@@ -195,6 +266,8 @@ async def put_asset(session: AsyncSession, device: Device, person: str, kind: st
 async def delete_asset(session: AsyncSession, device: Device, person: str, kind: str, name: str) -> None:
     if kind not in KINDS:
         raise RoamingError("不认识的类型")
+    if kind == MEMORY and not await memory_enabled(session, device):
+        raise RoamingError("这台电脑没有打开同步长期记忆")
     row = await session.scalar(select(PersonAsset).where(
         PersonAsset.person_key == person, PersonAsset.kind == kind, PersonAsset.name == name))
     if row is None or row.deleted:

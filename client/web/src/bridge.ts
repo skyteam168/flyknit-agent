@@ -582,6 +582,8 @@ class Bridge {
   // ---------- 跨电脑同步（features/roaming，宿主 Core/Roaming，docs/roaming.md） ----------
   roamingStatus = () => this.call<RoamingStatus>('roaming.status')
   roamingSync = () => this.call<RoamingStatus>('roaming.sync', {}, undefined, 2 * 60_000)
+  /** 员工自己勾 / 取消「同步长期记忆」（还要 IT 打开 roaming_memory），勾上后马上同步一次 */
+  roamingMemory = (on: boolean) => this.call<RoamingStatus>('roaming.memory', { on }, undefined, 2 * 60_000)
 
   // ---------- 换电脑的迁移包（features/migration，宿主 Core/Migration） ----------
   migrationStatus = () => this.call<{ allowed: boolean; history: import('./features/migration/store').MigrationHistoryEntry[] }>('migration.status')
@@ -789,6 +791,10 @@ export const bridge = new Bridge()
 /** 跨电脑同步的状态（宿主 RoamingFeature.Status）。allowed：IT 开没开；enabled：服务端认出了这个人并且同意同步 */
 export interface RoamingStatus {
   allowed: boolean
+  /** IT 允许同步长期记忆（显示勾选框）；旧版宿主没有这个字段 */
+  memoryAllowed?: boolean
+  /** 员工自己勾了「同步长期记忆」 */
+  memory?: boolean
   enabled: boolean
   devices: string[]
   lastAt: string | null

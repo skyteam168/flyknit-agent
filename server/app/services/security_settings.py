@@ -110,6 +110,13 @@ SETTINGS: tuple[Setting, ...] = (
              "两台电脑都打开了才互相同步。默认关闭。",
     ),
     Setting(
+        key="roaming_memory", kind="bool", default=False, locked=True,
+        title="跨电脑同步长期记忆",
+        risk="还要「跨电脑同步」打开。打开后，AI 记住的偏好、常用信息、经验教训也在同一个员工的几台电脑之间同步，"
+             "加密存在服务器上；员工还要在「设置 → 数据管理 → 跨电脑同步」自己勾上。像密码、密钥、令牌的内容"
+             "员工端和服务器都会拒收；员工在一台电脑上删掉的记忆，另一台也删。默认关闭。",
+    ),
+    Setting(
         key="conversation_share", kind="bool", default=False, locked=True,
         title="分享对话",
         risk="打开后，员工可以把对话里选中的消息生成链接分享给同事：选中的内容会上传一份到服务器，"

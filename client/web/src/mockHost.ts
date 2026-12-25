@@ -600,6 +600,7 @@ export function createMockHost(): HostTransport {
     { id: 'a1b2c3d4e5f6', name: 'ERP 系统', username: 'nguyen.van.a', sites: ['erp.flyknit.local'], apps: ['erp'], autoUse: true, createdAt: '2026-12-01T08:00:00Z', lastUsedAt: null },
   ]
   // 迁移包（migration.*）
+let mockRoamingMemory = false
 const mockMigrationHistory: Record<string, unknown>[] = []
   // 开发预览用的假产出文件
   const mockOutputs = [
@@ -2276,9 +2277,12 @@ const mockMigrationHistory: Record<string, unknown>[] = []
         }
       case 'conversations.plan':
         return []
+      case 'roaming.memory':
+        mockRoamingMemory = Boolean(p.on)
+        return { allowed: true, memoryAllowed: true, memory: mockRoamingMemory, enabled: true, devices: ['LAPTOP-02'], lastAt: new Date().toISOString(), uploaded: mockRoamingMemory ? 23 : 0, downloaded: mockRoamingMemory ? 15 : 0, removed: 0, failed: 0, error: '' }
       case 'roaming.status':
       case 'roaming.sync':
-        return { allowed: true, enabled: true, devices: ['LAPTOP-02'], lastAt: new Date().toISOString(), uploaded: 1, downloaded: 2, removed: 0, failed: 0, error: '' }
+        return { allowed: true, memoryAllowed: true, memory: mockRoamingMemory, enabled: true, devices: ['LAPTOP-02'], lastAt: new Date().toISOString(), uploaded: 1, downloaded: 2, removed: 0, failed: 0, error: '' }
       case 'migration.status':
         return { allowed: true, history: mockMigrationHistory }
       case 'migration.export':

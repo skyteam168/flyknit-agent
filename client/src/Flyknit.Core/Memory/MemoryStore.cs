@@ -198,7 +198,7 @@ public sealed record MemoryPrompt(string Text, IReadOnlyList<string> ItemIds);
 /// 放进提示词时：按与当前任务的相关度、确认次数、评价和新旧挑选，避免记忆越多上下文越乱。
 /// 超出上限时淘汰价值最低的（很久没出现、只确认过一次、没被用过、评价差的），而不是最早的。
 /// </summary>
-public sealed class MemoryStore
+public sealed partial class MemoryStore
 {
     public const string AgentFile = "agent.md";
     public const string SoulFile = "soul.md";
