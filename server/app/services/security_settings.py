@@ -117,6 +117,13 @@ SETTINGS: tuple[Setting, ...] = (
              "员工端和服务器都会拒收；员工在一台电脑上删掉的记忆，另一台也删。默认关闭。",
     ),
     Setting(
+        key="roaming_chats", kind="bool", default=False, locked=True,
+        title="跨电脑同步对话记录",
+        risk="还要「跨电脑同步」打开。打开后，员工的对话记录（标题和全部消息，含 AI 读到的文件内容、工具输出）加密存在服务器上，"
+             "同一个员工的几台电脑都能看到、接着聊；员工可以在「设置 → 数据管理 → 跨电脑同步」里取消。"
+             "对话的权限、工作区、用量照旧按电脑；放进回收站的对话另一台也放进回收站。后台看不到对话内容。默认关闭。",
+    ),
+    Setting(
         key="conversation_share", kind="bool", default=False, locked=True,
         title="分享对话",
         risk="打开后，员工可以把对话里选中的消息生成链接分享给同事：选中的内容会上传一份到服务器，"

@@ -1023,6 +1023,31 @@ class PersonAsset(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
+class PersonChat(Base):
+    """
+    跟人走的对话记录（跨电脑同步第三期，docs/roaming.md）：一个对话一份快照（对话标题 + 全部消息），
+    gzip 后用服务器密钥加密存。员工端按 digest 判断哪边改过；两边都改了由员工端合并（两边的消息都留），带 base 写回，
+    base 对不上回 409。删除（进回收站）留墓碑。用量、权限、工作区不在快照里。
+    """
+
+    __tablename__ = "person_chats"
+    __table_args__ = (UniqueConstraint("person_key", "chat_id", name="uq_person_chat"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    person_key: Mapped[str] = mapped_column(String(200), index=True)
+    #: 员工端的对话 ID
+    chat_id: Mapped[str] = mapped_column(String(64))
+    #: gzip + 加密后的快照（Fernet 令牌）。墓碑为空
+    data: Mapped[str] = mapped_column(Text, default="")
+    #: 快照原文的 SHA-256
+    digest: Mapped[str] = mapped_column(String(64), default="")
+    #: 快照原文的字节数（算每个人的总量）
+    size: Mapped[int] = mapped_column(Integer, default=0)
+    deleted: Mapped[bool] = mapped_column(Boolean, default=False)
+    device_id: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
 class Expert(Base):
     """
     专家：管理员在后台定义、发布的垂直场景智能体（MES 生产分析专家、IT 运维专家……）。

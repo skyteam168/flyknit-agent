@@ -2140,6 +2140,10 @@ const zh = {
           title: '跨电脑同步',
           risk: '开启后，你用同一个账号登录的几台电脑共用快捷指令、AI 学会的技能、从技能库装的技能和自己加的连接器（连接器的密钥要在每台电脑上各填一次）。对话记录、密码、确认规则不同步。',
         },
+        roaming_chats: {
+          title: '跨电脑同步对话记录',
+          risk: '还要「跨电脑同步」打开。你的对话记录会加密存在服务器上，在你的几台电脑上都能看到、接着聊；可以在「设置 → 数据管理 → 跨电脑同步」取消。IT 看不到对话内容。',
+        },
         roaming_memory: {
           title: '跨电脑同步长期记忆',
           risk: '还要「跨电脑同步」打开，并且你自己在「设置 → 数据管理 → 跨电脑同步」勾上。AI 记住的偏好、常用信息和经验会加密存在服务器上，在你的几台电脑之间同步；像密码、密钥的内容不会同步。',
@@ -3535,7 +3539,7 @@ const zh = {
     edit: { title: '编辑', hint: 'Enter 发送，Esc 取消。之后的对话会被替换', cancel: '取消', send: '发送' },
     roaming: {
       title: '跨电脑同步',
-      hint: '你用同一个账号登录的几台电脑（比如台式机和笔记本）共用：我的快捷指令、AI 学会的技能、从技能库装的技能、自己加的连接器。连接器的密钥要在每台电脑上各填一次。对话记录、密码保管箱、确认规则不同步。',
+      hint: '你用同一个账号登录的几台电脑（比如台式机和笔记本）共用：我的快捷指令、AI 学会的技能、从技能库装的技能、自己加的连接器。连接器的密钥要在每台电脑上各填一次。密码保管箱、确认规则不同步。',
       notAllowed: 'IT 还没有打开「跨电脑同步」，需要的话请联系 IT 在安全中心打开。',
       notLinked: '服务器还没认出你的其它电脑：用本机账号登录的电脑要请 IT 在后台「设备」里关联；另一台电脑也要打开同步。',
       devices: '一起同步的电脑：{names}',
@@ -3546,6 +3550,10 @@ const zh = {
       syncing: '正在同步…',
       never: '还没同步过',
       memory: '同步长期记忆',
+      chats: '同步对话记录',
+      chatsHint: '对话记录加密存在服务器上，在这几台电脑上都能看到、接着聊；放进回收站的对话其它电脑也放进回收站。对话的权限和工作区每台电脑各设各的。IT 看不到对话内容。',
+      chatsLast: '对话：上传 {up}，拿下 {down}，放进回收站 {removed}。',
+      chatsMore: '还有对话没同步完，稍后会接着同步。',
       memoryHint: 'AI 记住的偏好、常用信息和经验也在这几台电脑之间同步，加密存在服务器上。像密码、密钥的内容不会同步；在一台电脑上删掉的记忆，其它电脑也会删掉。',
     },
     migration: {
@@ -5788,6 +5796,10 @@ const vi: Messages = {
           title: 'Đồng bộ giữa các máy',
           risk: 'Khi bật, các máy bạn đăng nhập cùng một tài khoản sẽ dùng chung lệnh nhanh, kỹ năng AI đã học, kỹ năng cài từ thư viện và connector tự thêm (khóa của connector phải nhập lại trên từng máy). Lịch sử trò chuyện, mật khẩu, quy tắc xác nhận không đồng bộ.',
         },
+        roaming_chats: {
+          title: 'Đồng bộ lịch sử trò chuyện giữa các máy',
+          risk: 'Cần bật «Đồng bộ giữa các máy». Lịch sử trò chuyện của bạn được lưu mã hóa trên máy chủ, xem và trò chuyện tiếp được trên các máy của bạn; có thể tắt trong «Cài đặt → Quản lý dữ liệu → Đồng bộ giữa các máy». IT không xem được nội dung trò chuyện.',
+        },
         roaming_memory: {
           title: 'Đồng bộ trí nhớ dài hạn giữa các máy',
           risk: 'Cần bật «Đồng bộ giữa các máy» và bạn tự đánh dấu trong «Cài đặt → Quản lý dữ liệu → Đồng bộ giữa các máy». Sở thích, thông tin hay dùng và kinh nghiệm AI ghi nhớ được lưu mã hóa trên máy chủ và đồng bộ giữa các máy của bạn; nội dung giống mật khẩu, khóa bí mật không được đồng bộ.',
@@ -7183,7 +7195,7 @@ const vi: Messages = {
     edit: { title: 'Sửa', hint: 'Enter để gửi, Esc để hủy. Phần hội thoại sau sẽ được thay thế', cancel: 'Hủy', send: 'Gửi' },
     roaming: {
       title: 'Đồng bộ giữa các máy',
-      hint: 'Các máy bạn đăng nhập cùng một tài khoản (ví dụ máy bàn và laptop) dùng chung: lệnh nhanh của tôi, kỹ năng AI đã học, kỹ năng cài từ thư viện, connector tự thêm. Khóa của connector phải nhập lại trên từng máy. Lịch sử trò chuyện, kho mật khẩu, quy tắc xác nhận không đồng bộ.',
+      hint: 'Các máy bạn đăng nhập cùng một tài khoản (ví dụ máy bàn và laptop) dùng chung: lệnh nhanh của tôi, kỹ năng AI đã học, kỹ năng cài từ thư viện, connector tự thêm. Khóa của connector phải nhập lại trên từng máy. Kho mật khẩu, quy tắc xác nhận không đồng bộ.',
       notAllowed: 'IT chưa bật «Đồng bộ giữa các máy». Nếu cần, hãy nhờ IT bật trong Trung tâm bảo mật.',
       notLinked: 'Máy chủ chưa nhận ra các máy khác của bạn: máy đăng nhập bằng tài khoản cục bộ cần IT liên kết trong mục «Thiết bị»; máy kia cũng phải bật đồng bộ.',
       devices: 'Các máy đồng bộ cùng: {names}',
@@ -7194,6 +7206,10 @@ const vi: Messages = {
       syncing: 'Đang đồng bộ…',
       never: 'Chưa đồng bộ lần nào',
       memory: 'Đồng bộ trí nhớ dài hạn',
+      chats: 'Đồng bộ lịch sử trò chuyện',
+      chatsHint: 'Lịch sử trò chuyện được lưu mã hóa trên máy chủ, xem và trò chuyện tiếp được trên các máy này; cuộc trò chuyện bỏ vào thùng rác thì các máy khác cũng bỏ vào thùng rác. Quyền và thư mục làm việc của cuộc trò chuyện do từng máy tự đặt. IT không xem được nội dung trò chuyện.',
+      chatsLast: 'Trò chuyện: tải lên {up}, tải về {down}, bỏ vào thùng rác {removed}.',
+      chatsMore: 'Vẫn còn cuộc trò chuyện chưa đồng bộ xong, sẽ tiếp tục sau.',
       memoryHint: 'Những sở thích, thông tin hay dùng và kinh nghiệm AI đã ghi nhớ cũng được đồng bộ giữa các máy này, lưu mã hóa trên máy chủ. Nội dung giống mật khẩu, khóa bí mật sẽ không được đồng bộ; xóa một ghi nhớ trên một máy thì các máy khác cũng xóa.',
     },
     migration: {
@@ -9434,6 +9450,10 @@ const en: Messages = {
           title: 'Sync across computers',
           risk: 'When on, the computers you sign in to with the same account share quick commands, skills the AI learned, skills installed from the library and connectors you added (connector keys must be entered on each computer). Chats, passwords and approval rules are not synced.',
         },
+        roaming_chats: {
+          title: 'Sync chat history across computers',
+          risk: 'Needs “Sync across computers” on. Your chats are stored encrypted on the server so you can read and continue them on your computers; you can turn this off in Settings → Data → Sync across computers. IT can\'t read your chats.',
+        },
         roaming_memory: {
           title: 'Sync long-term memory across computers',
           risk: 'Needs “Sync across computers” on, and you tick it yourself in Settings → Data → Sync across computers. Preferences, frequently used info and lessons the AI remembers are stored encrypted on the server and synced between your computers; anything that looks like a password or key is never synced.',
@@ -10829,7 +10849,7 @@ const en: Messages = {
     edit: { title: 'Edit', hint: 'Enter to send, Esc to cancel. Later messages will be replaced', cancel: 'Cancel', send: 'Send' },
     roaming: {
       title: 'Sync across computers',
-      hint: 'Computers you sign in to with the same account (say a desktop and a laptop) share: my quick commands, skills the AI learned, skills installed from the library, connectors you added. Connector keys must be entered on each computer. Chats, the password vault and approval rules are not synced.',
+      hint: 'Computers you sign in to with the same account (say a desktop and a laptop) share: my quick commands, skills the AI learned, skills installed from the library, connectors you added. Connector keys must be entered on each computer. The password vault and approval rules are not synced.',
       notAllowed: 'IT hasn\'t turned on “Sync across computers”. Ask IT to turn it on in the security center if you need it.',
       notLinked: 'The server hasn\'t matched your other computers yet: computers signed in with a local account must be linked by IT under Devices, and the other computer must have sync turned on too.',
       devices: 'Syncing with: {names}',
@@ -10840,6 +10860,10 @@ const en: Messages = {
       syncing: 'Syncing…',
       never: 'Not synced yet',
       memory: 'Sync long-term memory',
+      chats: 'Sync chat history',
+      chatsHint: 'Chats are stored encrypted on the server so you can read and continue them on these computers; a chat moved to the trash goes to the trash on the others too. Each computer keeps its own permission and workspace settings for a chat. IT can\'t read your chats.',
+      chatsLast: 'Chats: {up} uploaded, {down} downloaded, {removed} moved to trash.',
+      chatsMore: 'Some chats aren\'t synced yet; syncing will continue shortly.',
       memoryHint: 'Preferences, frequently used info and lessons the AI remembers are synced between these computers too, stored encrypted on the server. Anything that looks like a password or key is never synced; a memory you delete on one computer is deleted on the others.',
     },
     migration: {

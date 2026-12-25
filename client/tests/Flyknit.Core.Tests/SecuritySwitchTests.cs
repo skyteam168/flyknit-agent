@@ -261,6 +261,8 @@ public class SecuritySwitchTests
             SecuritySettings.Roaming,
             // AgentHost.CreateRoaming / RoamingFeature 读它：IT 打开了、员工自己也勾了才同步长期记忆（服务端再判断一次）
             SecuritySettings.RoamingMemory,
+            // AgentHost.CreateRoaming / RoamingFeature 读它：IT 打开了才同步对话记录（员工可以取消；服务端再判断一次）
+            SecuritySettings.RoamingChats,
             // AgentHost 给 VoiceExtras 读这三项：唤醒词要语音对话 + 唤醒词都开（WakeAllowed）；语音确认（ConfirmAllowed，见 VoicePhase2Tests）
             SecuritySettings.VoiceChat,
             SecuritySettings.VoiceWakeWord,

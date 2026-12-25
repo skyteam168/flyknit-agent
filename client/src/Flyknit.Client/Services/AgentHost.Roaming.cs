@@ -7,7 +7,7 @@ using Flyknit.Core.Skills;
 
 namespace Flyknit.Client.Services;
 
-/// <summary>跨电脑同步（docs/roaming.md）：快捷指令、AI 学会的技能、从公司技能库装的技能、（员工勾了的）长期记忆。自己加的连接器由服务端按人下发，不经过这里。</summary>
+/// <summary>跨电脑同步（docs/roaming.md）：快捷指令、AI 学会的技能、从公司技能库装的技能、（员工勾了的）长期记忆、（IT 打开了的）对话记录。自己加的连接器由服务端按人下发，不经过这里。</summary>
 public sealed partial class AgentHost
 {
     private RoamingFeature CreateRoaming()
@@ -27,8 +27,22 @@ public sealed partial class AgentHost
         feature = new RoamingFeature(sync,
             () => Security.On(Flyknit.Core.Security.SecuritySettings.Roaming, fallback: false),
             () => Security.On(Flyknit.Core.Security.SecuritySettings.RoamingMemory, fallback: false),
-            Path.Combine(AppPaths.Root, "roaming-choice.json"))
+            Path.Combine(AppPaths.Root, "roaming-choice.json"),
+            // 对话记录（第三期）：正在跑的对话这一轮不碰
+            new ChatRoamingSync(Server, Store, Path.Combine(AppPaths.Root, "chat-roaming-state.json"), IsRunning),
+            () => Security.On(Flyknit.Core.Security.SecuritySettings.RoamingChats, fallback: false))
         {
+            ChatsChanged = ids =>
+            {
+                foreach (var id in ids)
+                {
+                    if (Store.Get(id) is { } conv)
+                    {
+                        Events?.Post(new { type = "conversation.updated", conversation = Flyknit.Client.Bridge.ConversationDto.From(conv) });
+                    }
+                }
+                Log.Info($"跨电脑同步：{ids.Count} 个对话有更新");
+            },
             Synced = result =>
             {
                 SkillManager.Refresh();

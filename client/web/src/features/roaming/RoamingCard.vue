@@ -40,6 +40,16 @@ async function toggleMemory(event: Event) {
   }
 }
 
+async function toggleChats(event: Event) {
+  const on = (event.target as HTMLInputElement).checked
+  state.busy = true
+  try {
+    state.status = await bridge.roamingChats(on)
+  } finally {
+    state.busy = false
+  }
+}
+
 const when = computed(() => {
   const at = state.status?.lastAt
   const d = at ? new Date(at) : null
@@ -68,6 +78,18 @@ const when = computed(() => {
         <span>
           {{ t('ui.roaming.memory') }}
           <small>{{ t('ui.roaming.memoryHint') }}</small>
+        </span>
+      </label>
+      <label v-if="state.status.chatsAllowed" class="memory">
+        <input type="checkbox" :checked="!!state.status.chats" :disabled="state.busy" @change="toggleChats" />
+        <span>
+          {{ t('ui.roaming.chats') }}
+          <small>{{ t('ui.roaming.chatsHint') }}</small>
+          <small v-if="state.status.chats && state.status.chatResult">
+            {{ t('ui.roaming.chatsLast', { up: state.status.chatResult.uploaded, down: state.status.chatResult.downloaded, removed: state.status.chatResult.removed }) }}
+            <template v-if="state.status.chatResult.more">{{ t('ui.roaming.chatsMore') }}</template>
+          </small>
+          <small v-if="state.status.chats && state.status.chatResult?.failed" class="warn">{{ t('ui.roaming.failed', { n: state.status.chatResult.failed }) }}</small>
         </span>
       </label>
       <div class="row">
