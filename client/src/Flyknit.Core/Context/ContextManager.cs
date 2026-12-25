@@ -391,12 +391,28 @@ public sealed class ContextManager
         TurnContext = turnContext,
     };
 
+    /// <summary>
+    /// 裁剪时原样保留的工具结果条数：最近 keepRecent 条，且不少于末尾那一批模型还没看过的结果。
+    /// 模型一步并行读好几个文件时，结果全排在历史末尾；只按「最近 N 条」算的话，下一次调用模型前就把这一批里
+    /// 靠前的几条裁成开头 1200 字，模型一眼都没看到原文，只能凭开头猜（评测里读班报统计，台账里混进了原文没有的条目）。
+    /// 每条结果已经被 ToolOutputSpill 限过长度，一批原样留着撑不爆上下文。
+    /// </summary>
+    private static int Protected(IReadOnlyList<ChatMessage> history, int keepRecent)
+    {
+        var unseen = 0;
+        for (var i = history.Count - 1; i >= 0 && history[i].Role == ChatRole.Tool; i--)
+        {
+            unseen++;
+        }
+        return Math.Max(keepRecent, unseen);
+    }
+
     /// <summary>现在裁剪能省下多少 token（估算，未校准）。</summary>
     public static int PrunableTokens(IReadOnlyList<ChatMessage> history, int keepRecent, int keepChars)
     {
         var toolIndexes = history.Select((m, i) => (m, i)).Where(x => x.m.Role == ChatRole.Tool).Select(x => x.i).ToList();
         var saved = 0;
-        foreach (var i in toolIndexes.Take(Math.Max(0, toolIndexes.Count - keepRecent)))
+        foreach (var i in toolIndexes.Take(Math.Max(0, toolIndexes.Count - Protected(history, keepRecent))))
         {
             var content = history[i].Content;
             if (content.Length > keepChars + 200)
@@ -412,7 +428,7 @@ public sealed class ContextManager
     {
         var toolIndexes = history.Select((m, i) => (m, i)).Where(x => x.m.Role == ChatRole.Tool).Select(x => x.i).ToList();
         var pruned = 0;
-        foreach (var i in toolIndexes.Take(Math.Max(0, toolIndexes.Count - keepRecent)))
+        foreach (var i in toolIndexes.Take(Math.Max(0, toolIndexes.Count - Protected(history, keepRecent))))
         {
             var m = history[i];
             if (m.Content.Length <= keepChars + 200)
