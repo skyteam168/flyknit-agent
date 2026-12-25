@@ -12,7 +12,12 @@ public class TemplateRoamingTests : IDisposable
 {
     private readonly string _dir = Directory.CreateTempSubdirectory("flyknit-tpl-roaming").FullName;
 
-    public void Dispose() => Directory.Delete(_dir, true);
+    public void Dispose()
+    {
+        // Windows 上连接池还占着 history.db，先放掉再删临时目录
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        Directory.Delete(_dir, true);
+    }
 
     /// <summary>照服务端的规矩：模板那一项要文件先传上来；文件按 SHA-256 存一份。</summary>
     private sealed class FakeServer : IRoamingServer, IRoamingFileServer
