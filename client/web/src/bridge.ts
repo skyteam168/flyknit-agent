@@ -797,6 +797,8 @@ export interface RoamingStatus {
   memoryAllowed?: boolean
   /** 员工自己勾了「同步长期记忆」 */
   memory?: boolean
+  /** IT 打开了模板同步、个人资产也开着（显示一句说明；模板随「立即同步」一起） */
+  templatesAllowed?: boolean
   /** IT 允许同步对话记录（显示勾选框） */
   chatsAllowed?: boolean
   /** 员工没取消「同步对话记录」（默认同步） */

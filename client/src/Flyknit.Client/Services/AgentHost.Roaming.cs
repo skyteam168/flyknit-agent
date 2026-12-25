@@ -7,7 +7,7 @@ using Flyknit.Core.Skills;
 
 namespace Flyknit.Client.Services;
 
-/// <summary>跨电脑同步（docs/roaming.md）：快捷指令、AI 学会的技能、从公司技能库装的技能、（员工勾了的）长期记忆、（IT 打开了的）对话记录。自己加的连接器由服务端按人下发，不经过这里。</summary>
+/// <summary>跨电脑同步（docs/roaming.md）：快捷指令、AI 学会的技能、从公司技能库装的技能、（员工勾了的）长期记忆、（IT 打开了的）对话记录和模板。自己加的连接器由服务端按人下发，不经过这里。</summary>
 public sealed partial class AgentHost
 {
     private RoamingFeature CreateRoaming()
@@ -19,10 +19,23 @@ public sealed partial class AgentHost
             new DelegateRoamingSource("library_skill", LibrarySkillsForRoaming, InstallLibrarySkillForRoamingAsync, RemoveLibrarySkillForRoaming),
         };
         var memory = new MemoryRoamingSource(Memory);
+        var templates = new TemplateRoamingSource(Assets.Templates, Library.Store, Server);
         RoamingFeature? feature = null;
-        // 长期记忆（第二期）：IT 允许 + 员工自己勾了才带上；没带上时整类不碰
+        // 长期记忆（第二期）：IT 允许 + 员工自己勾了才带上；模板（第四期）：IT 打开 + 个人资产开着才带上。没带上时整类不碰
         var sync = new RoamingSync(Server,
-            () => feature?.MemoryOn == true ? [.. fixedSources, memory] : fixedSources,
+            () =>
+            {
+                var list = new List<IRoamingSource>(fixedSources);
+                if (feature?.MemoryOn == true)
+                {
+                    list.Add(memory);
+                }
+                if (TemplatesRoamingOn())
+                {
+                    list.Add(templates);
+                }
+                return list;
+            },
             Path.Combine(AppPaths.Root, "roaming-state.json"));
         feature = new RoamingFeature(sync,
             () => Security.On(Flyknit.Core.Security.SecuritySettings.Roaming, fallback: false),
@@ -32,6 +45,7 @@ public sealed partial class AgentHost
             new ChatRoamingSync(Server, Store, Path.Combine(AppPaths.Root, "chat-roaming-state.json"), IsRunning),
             () => Security.On(Flyknit.Core.Security.SecuritySettings.RoamingChats, fallback: false))
         {
+            TemplatesAllowed = TemplatesRoamingOn,
             ChatsChanged = ids =>
             {
                 foreach (var id in ids)
@@ -51,6 +65,13 @@ public sealed partial class AgentHost
         };
         return feature;
     }
+
+    /// <summary>
+    /// 模板同步要两个都开：安全中心 roaming_templates，和后台「个人资产」（模板功能本身）。
+    /// 个人资产关着时本机模板列表读不到东西，不能带上——否则会当成「本机删光了」去删服务端的。
+    /// </summary>
+    private bool TemplatesRoamingOn() =>
+        Security.On(Flyknit.Core.Security.SecuritySettings.RoamingTemplates, fallback: false) && HomeScenes.Last.PersonalAssets;
 
     /// <summary>员工自己从公司技能库装的（个人目录里、来源是技能库）；必装的在 org 目录，每台电脑都会自动装，不用同步。</summary>
     private IReadOnlyDictionary<string, string> LibrarySkillsForRoaming()

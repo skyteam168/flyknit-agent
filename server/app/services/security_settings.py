@@ -124,6 +124,12 @@ SETTINGS: tuple[Setting, ...] = (
              "对话的权限、工作区、用量照旧按电脑；放进回收站的对话另一台也放进回收站。后台看不到对话内容。默认关闭。",
     ),
     Setting(
+        key="roaming_templates", kind="bool", default=False, locked=True,
+        title="跨电脑同步模板",
+        risk="还要「跨电脑同步」打开，员工端还要打开「个人资产」。打开后，员工存的模板（Word、Excel、PPT、PDF、图片等文件，"
+             "每个不超过 25MB）加密存在服务器上，同一个员工的几台电脑都能用；在一台电脑上删掉的模板，另一台也删。默认关闭。",
+    ),
+    Setting(
         key="conversation_share", kind="bool", default=False, locked=True,
         title="分享对话",
         risk="打开后，员工可以把对话里选中的消息生成链接分享给同事：选中的内容会上传一份到服务器，"

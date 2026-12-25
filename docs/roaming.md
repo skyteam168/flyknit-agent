@@ -6,7 +6,8 @@
 | --- | --- | --- |
 | 1 | 认人（域账号自动、本机账号 IT 手动关联）、开关；员工自己加的连接器、从公司技能库装的技能、我的快捷指令、AI 学会的技能 | 已做 |
 | 2 | 长期记忆（另一个开关 + 员工自己勾） | 已做 |
-| 3 | 对话记录（全部存服务端，两台电脑都能看、接着聊） | 本期 |
+| 3 | 对话记录（全部存服务端，两台电脑都能看、接着聊） | 已做 |
+| 4 | 我的模板（连文件一起，另一个开关） | 本期 |
 
 已定的规则：用量和额度**继续按电脑算**；本机账号登录的员工也支持，由 IT 在后台手动关联。
 
@@ -34,7 +35,7 @@
 | 我的快捷指令 | 一条一项（`command`），写回照常过名字 / 长度 / 总数校验 |
 | AI 学会的技能 | 只同步 SKILL.md（`skill`），和迁移包同一套规则：名字只认 a-z0-9-、必须 `source: learned`、不超过 64KB。「试用中 / 已启用」每台电脑自己用出来，不同步（比对时去掉 status 行）；拿下来的从「试用中」开始 |
 
-**不同步**：模板（文件大，以后再说）；设备令牌、密码保管箱、「以后自动」规则、AI 专用文件夹、定时任务预授权（安全相关，每台电脑自己定）；用量、额度、安全设置。
+**不同步**：设备令牌、密码保管箱、「以后自动」规则、AI 专用文件夹、定时任务预授权（安全相关，每台电脑自己定）；用量、额度、安全设置。
 
 ## 长期记忆（第二期）
 
@@ -76,20 +77,39 @@
 
 已知取舍：两台电脑同时在同一个对话里聊，合并后消息按「先服务端那份、再本机多出来的」排，两段对话会前后接起来而不是按时间穿插；对话里附件、产出文件的路径是原来那台电脑上的，另一台不一定打得开。
 
+## 模板（第四期）
+
+安全中心 `roaming` + `roaming_templates`（默认关、锁定，全厂 / 部门 / 单台）都开、员工端「个人资产」也开着才同步；没有员工自己的勾选框，随「立即同步」一起。
+个人资产关着时本机模板列表读不出来，这时整类不带（不能当成「本机删光了」去删服务端的）；服务端说这台没开（`templates=false`）也整类不碰。
+
+| 规则 | 怎么做 |
+| --- | --- |
+| 单位 | 一个模板一项（`kind=template`，键是模板编号 `tpl_` + 12 位十六进制，两台电脑上同一个模板编号相同），走第一期同一套三方合并 |
+| 带什么 | 名字、用法、文件名、文件的 SHA-256 和大小、建立时间；用了几次每台电脑自己算 |
+| 文件 | 推这一项之前先问服务端有没有这份文件（`HEAD /files/{sha256}`），没有才传；所以只改名字、用法不重传文件。服务端写这一项时文件必须已经在（同一个人的），对不上拒收 |
+| 只收 | 和「存为我的模板」同一张表：Word、Excel、PPT、PDF、文本 / 表格、常见图片；网页、脚本、可执行文件不收。文件名不许带路径。一个不超过 25MB，更大的只留在本机；每人文件加起来不超过 1GB |
+| 存 | 服务端按「人 + SHA-256」存一份（`person_files` 表），内容加密（服务器密钥）放在 `data_dir/roaming/files/<id>`；收到时按 SHA-256 核对，员工端拿下来再核对一遍、大小也要对 |
+| 拿下来 | 写到临时目录，收进资料库（复制一份自己保管），临时文件删掉；文件没变的只改名字、用法 |
+| 删除 | 一台删了另一台也删（资料库里为模板复制的那份进回收站，30 天内能还原）；服务端留墓碑，没有模板再用到的文件清掉（刚传上来、那一项还没写的留一天） |
+| 文件丢了 | 本机模板还在、文件被删了：这个模板这次不算本机的（`IRoamingPartial`），**不删服务端的**，服务端有就拿下来补上 |
+| 关联 / 解除 | IT 关联两组电脑时文件一起并过去（同样内容只留一份） |
+
 ## 员工端（`client/src/Flyknit.Core/Roaming`）
 
 - `RoamingSync`：三方合并——本机现在的、服务端的、上次同步好时的（本机 `%APPDATA%\Flyknit\roaming-state.json`，只存摘要）。
   只有一边变了照这边改另一边；新加的传 / 拿；删掉的另一边也删（服务端留墓碑）；**两边都改了以服务端为准**（一小段文字，换来不来回打架）。
   服务端拒收的、本机校验不过的本机不动，下次再试。
 - 来源：`CommandRoamingSource`、`LearnedSkillRoamingSource`、`MemoryRoamingSource`（第二期，每次同步时按开关和员工的勾选决定带不带）、技能库技能由宿主给（`AgentHost.Roaming.cs`，装卸走 `SkillService`）。
+- 模板：`TemplateRoamingSource`（`IRoamingUploader` 推之前先传文件、`IRoamingPartial` 报文件丢了的），文件接口 `IRoamingFileServer`；写回走 `TemplateStore.ApplySynced`。
 - 对话记录：`ChatRoamingSync`（自己一套三方比对，见上面「对话记录」），本机库操作在 `ConversationStore.Sync.cs`（`ExportSnapshot` / `ApplySnapshot` / `TrashFromSync`），拿下来的对话发 `conversation.updated` 刷新列表。
 - 什么时候同步：每次拉配置（启动、IT 改配置推下来、定时）之后；设置 →「数据」里「跨电脑同步」卡片可以马上同步一次（`roaming.status` / `roaming.sync`，`RoamingFeature`）。
 
 ## 接口
 
 - 员工端：`GET /api/v1/client/roaming`（`enabled`、同步的其它电脑、这个人的个人资产含墓碑）；`PUT /api/v1/client/roaming/items`；`DELETE /api/v1/client/roaming/items/{kind}/{name}`。
-  没打开 / 没认出是谁：GET 回 `enabled=false`，写接口 403。只收 `command` / `skill` / `library_skill` / `memory`，一条不超过 64KB（记忆 4KB），每人最多 600 项 + 2400 条记忆（含墓碑，满了先清最早的墓碑）。
+  没打开 / 没认出是谁：GET 回 `enabled=false`，写接口 403。只收 `command` / `skill` / `library_skill` / `memory` / `template`，一条不超过 64KB（记忆 4KB），每人最多 600 项 + 2400 条记忆（含墓碑，满了先清最早的墓碑）。
 - 对话：`GET /api/v1/client/roaming/chats`（只有 ID、摘要、删没删）；`GET /chats/{id}`（快照原文）；`PUT /chats/{id} {data, base}`（base 对不上 409，`detail.digest` 是服务端现在那份）；`DELETE /chats/{id}`（墓碑）。
+- 模板文件：`HEAD /api/v1/client/roaming/files/{sha256}`（有没有）、`PUT /files/{sha256}`（请求体就是文件，超过 25MB 回 413）、`GET /files/{sha256}`；没开 `roaming_templates` 一律 403。
 - 后台：`GET /api/v1/admin/roaming/devices/{id}`、`POST …/link {other_id}`、`POST …/unlink`、`POST …/auto`。
 
 ## 测试
@@ -100,4 +120,6 @@
   Core `MemoryConvergesAndSlotPreferencesReplaceEachOther`、`MemoryIsLeftAloneWhenTheServerDoesNotAllowIt`、`SyncedMemoryIsCheckedLikeAnyOtherMemory`、`MemoryNeedsTheEmployeesOwnChoice`。
 - 第三期：服务端 `test_chats_need_their_switch_and_detect_conflicts`（两个开关、别人看不到、base 冲突、加密压缩存、墓碑与重建、关掉后读写都不行）、`test_chats_reject_bad_shapes`、`test_chats_limits_and_linking`；
   Core `ChatRoamingTests`：对话跟人走但权限 / 工作区不跟、两台都接着聊谁的消息都不丢、回收站跟过去不彻底删且改过的赢、正在跑的不碰 + 截短 + 分批、服务端说不行时不动、员工可以取消。
+- 第四期：服务端 `test_templates_need_their_switch_and_carry_the_file`（两个开关、先传文件、摘要核对、别人拿不到、加密存、换文件和删除后清掉旧文件、关掉后读写都不行）、`test_templates_reject_bad_shapes`、`test_template_files_limits_and_linking`；
+  Core `TemplateRoamingTests`：模板连文件过去且改名不重传、删除跟过去且文件丢了是补回来不是删掉、服务端不让时不动、外来的文件名 / 类型 / 编号不对不写、文件和摘要对不上不收。
 - 真机没试过。

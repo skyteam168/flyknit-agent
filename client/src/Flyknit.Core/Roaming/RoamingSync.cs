@@ -28,6 +28,8 @@ public sealed class RoamingState
     [JsonPropertyName("enabled")] public bool Enabled { get; set; }
     /// <summary>服务端说这台电脑能不能同步长期记忆（roaming_memory 也开着）。false 时整类不碰。</summary>
     [JsonPropertyName("memory")] public bool Memory { get; set; }
+    /// <summary>服务端说这台电脑能不能同步模板（roaming_templates 也开着）。false 时整类不碰。</summary>
+    [JsonPropertyName("templates")] public bool Templates { get; set; }
     [JsonPropertyName("devices")] public List<RoamingRemoteDevice> Devices { get; set; } = new();
     [JsonPropertyName("items")] public List<RoamingRemoteItem> Items { get; set; } = new();
 }
@@ -50,6 +52,22 @@ public interface IRoamingSource
     IReadOnlyDictionary<string, string> Load();
     Task<bool> ApplyAsync(string name, string data, CancellationToken ct);
     bool Remove(string name);
+}
+
+/// <summary>
+/// 这一类的内容要先把别的东西传上去（模板的文件）才能写那一项：推之前调 <see cref="PrepareAsync"/>，失败就这一项不推、下次再试。
+/// </summary>
+public interface IRoamingUploader
+{
+    Task PrepareAsync(string name, string data, CancellationToken ct);
+}
+
+/// <summary>
+/// 本机有、但这次不同步的项（比如模板的文件不在了）：不能当成「本机删了」去删服务端的；服务端有就拿下来补上。
+/// </summary>
+public interface IRoamingPartial
+{
+    IReadOnlySet<string> Skipped();
 }
 
 /// <summary>一次同步要做的事。</summary>
@@ -209,6 +227,11 @@ public sealed class RoamingSync
             // 服务端没给记忆（开关关着）：本机的记忆整类不碰，不能当成「服务端删光了」
             sources = sources.Where(s => s.Kind != MemoryRoamingSource.KindName).ToList();
         }
+        if (!state.Templates)
+        {
+            // 模板（第四期）同理
+            sources = sources.Where(s => s.Kind != TemplateRoamingSource.KindName).ToList();
+        }
         var bySource = sources.ToDictionary(s => s.Kind);
         var localData = new Dictionary<string, string>();
         foreach (var source in sources)
@@ -224,6 +247,16 @@ public sealed class RoamingSync
         var remoteBy = remote.GroupBy(r => Key(r.Kind, r.Name)).ToDictionary(g => g.Key, g => g.Last());
         var last = LoadState();
         var plan = Plan(local, remote, last);
+        var skipped = sources.OfType<IRoamingPartial>().SelectMany(p => p.Skipped().Select(n => Key(((IRoamingSource)p).Kind, n))).ToHashSet();
+        if (skipped.Count > 0)
+        {
+            // 本机有但这次没读出来的：服务端那份不删，拿下来补上
+            plan = plan with
+            {
+                DeleteRemote = plan.DeleteRemote.Where(k => !skipped.Contains(k)).ToList(),
+                Pull = plan.Pull.Concat(plan.DeleteRemote.Where(skipped.Contains)).ToList(),
+            };
+        }
 
         int up = 0, down = 0, removed = 0, failed = 0;
         var next = new Dictionary<string, string>(last);
@@ -240,6 +273,10 @@ public sealed class RoamingSync
             var (kind, name) = Split(key);
             try
             {
+                if (bySource[kind] is IRoamingUploader uploader)
+                {
+                    await uploader.PrepareAsync(name, localData[key], ct);
+                }
                 await _server.PutRoamingAsync(kind, name, localData[key], ct);
                 next[key] = local[key];
                 up++;

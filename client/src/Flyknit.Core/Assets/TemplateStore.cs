@@ -197,15 +197,7 @@ public sealed class TemplateStore
             del.Parameters.AddWithValue("$id", id);
             del.ExecuteNonQuery();
         }
-        using (var still = c.CreateCommand())
-        {
-            still.CommandText = "SELECT COUNT(*) FROM asset_templates WHERE library_item_id = $l";
-            still.Parameters.AddWithValue("$l", itemId);
-            if (Convert.ToInt64(still.ExecuteScalar(), CultureInfo.InvariantCulture) == 0 && _library.Get(itemId) is { Source: "template" })
-            {
-                _library.Delete(new[] { itemId });
-            }
-        }
+        TrashIfUnused(itemId);
         return true;
     }
 
@@ -249,6 +241,99 @@ public sealed class TemplateStore
         cmd.Parameters.AddWithValue("$at", createdAt);
         cmd.ExecuteNonQuery();
         return true;
+    }
+
+    /// <summary>
+    /// 跨电脑同步（docs/roaming.md「模板」）：按另一台电脑的模板写回，编号用那边的（两台电脑上是同一个模板）。
+    /// <paramref name="filePath"/> 为 null = 文件没变，只改名字、用法；否则把这份文件收进资料库换上，
+    /// 原来那份没有别的模板用、又是为模板复制的，移进回收站。
+    /// </summary>
+    public bool ApplySynced(string id, string name, string usage, string fileName, string createdAt, string? filePath)
+    {
+        var display = Clean(name, MaxName);
+        if (display.Length == 0 || !Extensions.Contains(Path.GetExtension(fileName)))
+        {
+            return false;
+        }
+        string? oldItem;
+        using (var c = Open())
+        using (var q = c.CreateCommand())
+        {
+            q.CommandText = "SELECT library_item_id FROM asset_templates WHERE id = $id";
+            q.Parameters.AddWithValue("$id", id);
+            oldItem = q.ExecuteScalar() as string;
+        }
+        if (filePath is null)
+        {
+            if (oldItem is null)
+            {
+                return false;
+            }
+            using var c = Open();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = "UPDATE asset_templates SET name = $n, usage = $u, file_name = $f WHERE id = $id";
+            cmd.Parameters.AddWithValue("$id", id);
+            cmd.Parameters.AddWithValue("$n", display);
+            cmd.Parameters.AddWithValue("$u", Clean(usage, MaxUsage));
+            cmd.Parameters.AddWithValue("$f", fileName);
+            return cmd.ExecuteNonQuery() > 0;
+        }
+        if (oldItem is null && Count() >= MaxTemplates)
+        {
+            return false;
+        }
+        var item = _library.Add(filePath, "template", copy: true, displayName: fileName);
+        if (item is null || !item.Managed)
+        {
+            return false;
+        }
+        using (var c = Open())
+        using (var cmd = c.CreateCommand())
+        {
+            cmd.CommandText = """
+                INSERT INTO asset_templates(id, library_item_id, name, usage, file_name, created_at) VALUES ($id, $l, $n, $u, $f, $at)
+                ON CONFLICT(id) DO UPDATE SET library_item_id = excluded.library_item_id, name = excluded.name, usage = excluded.usage, file_name = excluded.file_name
+                """;
+            cmd.Parameters.AddWithValue("$id", id);
+            cmd.Parameters.AddWithValue("$l", item.Id);
+            cmd.Parameters.AddWithValue("$n", display);
+            cmd.Parameters.AddWithValue("$u", Clean(usage, MaxUsage));
+            cmd.Parameters.AddWithValue("$f", fileName);
+            cmd.Parameters.AddWithValue("$at", createdAt);
+            cmd.ExecuteNonQuery();
+        }
+        if (oldItem is not null && oldItem != item.Id)
+        {
+            TrashIfUnused(oldItem);
+        }
+        return true;
+    }
+
+    /// <summary>同步要的原始字段（名字、用法、文件名、建立时间按库里存的原样，两台电脑算出来的内容才一样）。</summary>
+    public List<(string Id, string Name, string Usage, string FileName, string CreatedAt, string LibraryItemId)> Rows()
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT id, name, usage, file_name, created_at, library_item_id FROM asset_templates ORDER BY id";
+        using var r = cmd.ExecuteReader();
+        var list = new List<(string, string, string, string, string, string)>();
+        while (r.Read())
+        {
+            list.Add((r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5)));
+        }
+        return list;
+    }
+
+    private void TrashIfUnused(string itemId)
+    {
+        using var c = Open();
+        using var still = c.CreateCommand();
+        still.CommandText = "SELECT COUNT(*) FROM asset_templates WHERE library_item_id = $l";
+        still.Parameters.AddWithValue("$l", itemId);
+        if (Convert.ToInt64(still.ExecuteScalar(), CultureInfo.InvariantCulture) == 0 && _library.Get(itemId) is { Source: "template" })
+        {
+            _library.Delete(new[] { itemId });
+        }
     }
 
     internal static string Clean(string? text, int max)

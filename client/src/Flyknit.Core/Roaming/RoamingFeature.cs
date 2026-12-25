@@ -9,6 +9,7 @@ namespace Flyknit.Core.Roaming;
 /// - roaming.sync → 马上同步一次，回同样的状态；
 /// - roaming.memory { on } → 员工自己勾 / 取消「同步长期记忆」（还要安全中心 roaming_memory 开着，服务端再判断一次）；
 /// - roaming.chats { on } → 员工自己取消 / 恢复「同步对话记录」（IT 打开 roaming_chats 后默认同步）。
+/// 模板（第四期）随第一期那套一起同步，IT 打开 roaming_templates 就同步，没有员工自己的勾选框。
 /// allowed 只看这台电脑的安全中心开关（界面显不显示）；真正能不能同步、和谁同步由服务端判断（enabled、devices）。
 /// </summary>
 public sealed class RoamingFeature : IBridgeModule
@@ -43,6 +44,9 @@ public sealed class RoamingFeature : IBridgeModule
 
     /// <summary>对话同步后本机有对话被改了：宿主刷新对话列表。</summary>
     public Action<IReadOnlyList<string>>? ChatsChanged { get; set; }
+
+    /// <summary>界面上显不显示「模板也会同步」：安全中心 roaming_templates 开着、个人资产也开着（宿主给）。</summary>
+    public Func<bool> TemplatesAllowed { get; init; } = () => false;
 
     /// <summary>这次同步要不要带上长期记忆：IT 允许 + 员工自己勾了。默认不带。</summary>
     public bool MemoryOn => _memoryAllowed() && MemoryChosen;
@@ -162,6 +166,7 @@ public sealed class RoamingFeature : IBridgeModule
             memory = MemoryChosen,
             chatsAllowed = _chats is not null && _allowed() && _chatsAllowed(),
             chats = ChatsChosen,
+            templatesAllowed = _allowed() && TemplatesAllowed(),
             chatResult = ChatsOn && _chats!.Last is { Enabled: true } c
                 ? new { uploaded = c.Uploaded, downloaded = c.Downloaded, removed = c.Removed, failed = c.Failed, more = c.More, error = c.Error ?? "" }
                 : null,

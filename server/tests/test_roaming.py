@@ -52,7 +52,7 @@ async def test_off_by_default_locked_and_nothing_shared(client):
     # 同一个域账号已经认成同一个人，但开关关着：什么都不同步
     assert (await admin_device(client, a))["person_key"] == "domain:corp\\lan"
     assert (await admin_device(client, b))["person_key"] == "domain:corp\\lan"
-    assert (await client.get("/api/v1/client/roaming", headers=ha)).json() == {"enabled": False, "memory": False, "chats": False, "devices": [], "items": []}
+    assert (await client.get("/api/v1/client/roaming", headers=ha)).json() == {"enabled": False, "memory": False, "chats": False, "templates": False, "devices": [], "items": []}
     r = await client.put("/api/v1/client/roaming/items", headers=ha, json={"kind": "skill", "name": "月报", "data": SKILL})
     assert r.status_code == 403
 
@@ -382,3 +382,128 @@ async def test_chats_limits_and_linking(client, monkeypatch):
     assert r.status_code == 400 and "太多" in r.json()["detail"]
     ids = {i["id"] for i in (await client.get("/api/v1/client/roaming/chats", headers=hb)).json()["items"]}
     assert ids == {"c2", "c3"}
+
+
+# ---------- 第四期：模板 ----------
+def template(content: bytes, name: str = "周报模板", file_name: str = "周报.docx", **extra) -> str:
+    import hashlib
+    body = {"name": name, "usage": "写周报时用", "file_name": file_name,
+            "sha256": hashlib.sha256(content).hexdigest(), "size": len(content), "created_at": "2026-12-01T08:00:00+07:00"}
+    body.update(extra)
+    return json.dumps(body, ensure_ascii=False)
+
+
+def sha(content: bytes) -> str:
+    import hashlib
+    return hashlib.sha256(content).hexdigest()
+
+
+async def test_templates_need_their_switch_and_carry_the_file(client, tmp_path):
+    a, ha = await register(client, "DESK", "CORP\\lan", domain="CORP")
+    b, hb = await register(client, "LAPTOP", "CORP\\lan", domain="CORP")
+    other, ho = await register(client, "PC-WANG", "CORP\\wang", domain="CORP")
+    doc = b"PK\x03\x04 weekly report template"
+    for d in (a, b, other):
+        await policy(client, d, roaming=True)
+    # 只开了跨电脑同步：模板文件、模板那一项都不收
+    assert (await client.put(f"/api/v1/client/roaming/files/{sha(doc)}", headers=ha, content=doc)).status_code == 403
+    r = await client.put("/api/v1/client/roaming/items", headers=ha, json={"kind": "template", "name": "tpl_0123456789ab", "data": template(doc)})
+    assert r.status_code == 400 and "模板" in r.json()["detail"]
+    assert (await client.get("/api/v1/client/roaming", headers=ha)).json()["templates"] is False
+    for d in (a, b, other):
+        await policy(client, d, roaming=True, roaming_templates=True)
+    assert (await client.get("/api/v1/client/roaming", headers=ha)).json()["templates"] is True
+
+    # 先写模板那一项、文件还没传：拒收
+    r = await client.put("/api/v1/client/roaming/items", headers=ha, json={"kind": "template", "name": "tpl_0123456789ab", "data": template(doc)})
+    assert r.status_code == 400 and "还没传" in r.json()["detail"]
+    # 内容和摘要对不上：拒收
+    assert (await client.put(f"/api/v1/client/roaming/files/{sha(b'x')}", headers=ha, content=doc)).status_code == 400
+    assert (await client.head(f"/api/v1/client/roaming/files/{sha(doc)}", headers=ha)).status_code == 404
+    assert (await client.put(f"/api/v1/client/roaming/files/{sha(doc)}", headers=ha, content=doc)).status_code == 204
+    assert (await client.head(f"/api/v1/client/roaming/files/{sha(doc)}", headers=hb)).status_code == 200
+    assert (await client.head(f"/api/v1/client/roaming/files/{sha(doc)}", headers=ho)).status_code == 404
+    r = await client.put("/api/v1/client/roaming/items", headers=ha, json={"kind": "template", "name": "tpl_0123456789ab", "data": template(doc)})
+    assert r.status_code == 200, r.text
+
+    # 笔记本看得到这一项、拿得到文件；别人拿不到
+    items = (await client.get("/api/v1/client/roaming", headers=hb)).json()["items"]
+    assert [(i["kind"], i["name"]) for i in items] == [("template", "tpl_0123456789ab")]
+    got = await client.get(f"/api/v1/client/roaming/files/{sha(doc)}", headers=hb)
+    assert got.status_code == 200 and got.content == doc
+    assert (await client.get(f"/api/v1/client/roaming/files/{sha(doc)}", headers=ho)).status_code == 404
+    assert (await client.get("/api/v1/client/roaming", headers=ho)).json()["items"] == []
+
+    # 服务器上的文件是加密的
+    from app.config import get_settings
+    stored = list((tmp_path / "data" / "roaming" / "files").iterdir()) if (tmp_path / "data").exists() else \
+        list((__import__("pathlib").Path(get_settings().data_dir) / "roaming" / "files").iterdir())
+    assert len(stored) == 1 and b"weekly report" not in stored[0].read_bytes()
+
+    # 换了文件：旧文件没人用了，清掉（刚传的留一天 → 把它们的时间往前拨）
+    from datetime import timedelta
+    from app.db import get_sessionmaker
+    from app.models import PersonFile, utcnow
+    from sqlalchemy import select, update
+    new = b"PK\x03\x04 weekly report template v2"
+    assert (await client.put(f"/api/v1/client/roaming/files/{sha(new)}", headers=hb, content=new)).status_code == 204
+    async with get_sessionmaker()() as session:
+        await session.execute(update(PersonFile).values(created_at=utcnow() - timedelta(days=2)))
+        await session.commit()
+    r = await client.put("/api/v1/client/roaming/items", headers=hb, json={"kind": "template", "name": "tpl_0123456789ab", "data": template(new, name="周报模板 v2")})
+    assert r.status_code == 200
+    async with get_sessionmaker()() as session:
+        assert [f.sha256 for f in (await session.scalars(select(PersonFile))).all()] == [sha(new)]
+    assert (await client.get(f"/api/v1/client/roaming/files/{sha(doc)}", headers=ha)).status_code == 404
+
+    # 删了模板：墓碑，文件也清掉
+    assert (await client.delete("/api/v1/client/roaming/items/template/tpl_0123456789ab", headers=ha)).status_code == 204
+    async with get_sessionmaker()() as session:
+        assert (await session.scalars(select(PersonFile))).all() == []
+
+    # 关掉开关：读写都不行，列表里也没有模板
+    await policy(client, b, roaming=True, roaming_templates=False)
+    assert (await client.get(f"/api/v1/client/roaming/files/{sha(new)}", headers=hb)).status_code == 403
+    assert all(i["kind"] != "template" for i in (await client.get("/api/v1/client/roaming", headers=hb)).json()["items"])
+    assert (await client.delete("/api/v1/client/roaming/items/template/tpl_0123456789ab", headers=hb)).status_code == 400
+
+
+@pytest.mark.parametrize("name,extra,why", [
+    ("tpl_bad", {}, "编号"),
+    ("tpl_0123456789ab", {"file_name": "run.exe"}, "不能存成模板"),
+    ("tpl_0123456789ab", {"file_name": "page.html"}, "不能存成模板"),
+    ("tpl_0123456789ab", {"file_name": "..\\..\\x.docx"}, "文件名"),
+    ("tpl_0123456789ab", {"name": ""}, "名字"),
+    ("tpl_0123456789ab", {"usage": "长" * 301}, "用法"),
+    ("tpl_0123456789ab", {"size": 26 * 1024 * 1024}, "大小"),
+    ("tpl_0123456789ab", {"sha256": "abc"}, "摘要"),
+])
+async def test_templates_reject_bad_shapes(client, name, extra, why):
+    a, ha = await register(client, "DESK", "CORP\\lan", domain="CORP")
+    await policy(client, a, roaming=True, roaming_templates=True)
+    r = await client.put("/api/v1/client/roaming/items", headers=ha, json={"kind": "template", "name": name, "data": template(b"x", **extra)})
+    assert r.status_code == 400 and why in r.json()["detail"], r.text
+
+
+async def test_template_files_limits_and_linking(client, monkeypatch):
+    from app.services import roaming_file_service
+    monkeypatch.setattr(roaming_file_service, "MAX_FILE_BYTES", 100)
+    monkeypatch.setattr(roaming_file_service, "MAX_PERSON_BYTES", 150)
+    a, ha = await register(client, "DESK", "lan")  # 本机账号
+    b, hb = await register(client, "LAPTOP", "lan2")
+    for d in (a, b):
+        await policy(client, d, roaming=True, roaming_templates=True)
+    one, two, big = b"1" * 80, b"2" * 80, b"3" * 101
+    # 没认出是谁：不能传
+    assert (await client.put(f"/api/v1/client/roaming/files/{sha(one)}", headers=ha, content=one)).status_code == 403
+    assert (await client.put(f"/api/v1/client/roaming/files/{sha(one)}", headers=hb, content=one)).status_code == 403
+    # 关联前各自都还没认出；关联后共用
+    assert (await client.post(f"/api/v1/admin/roaming/devices/{a}/link", headers=ADMIN, json={"other_id": b})).status_code == 200
+    assert (await client.put(f"/api/v1/client/roaming/files/{sha(big)}", headers=ha, content=big)).status_code == 413
+    assert (await client.put(f"/api/v1/client/roaming/files/{sha(one)}", headers=ha, content=one)).status_code == 204
+    # 同样内容再传一次：不重复占地方
+    assert (await client.put(f"/api/v1/client/roaming/files/{sha(one)}", headers=hb, content=one)).status_code == 204
+    # 加起来超了：拒收
+    r = await client.put(f"/api/v1/client/roaming/files/{sha(two)}", headers=hb, content=two)
+    assert r.status_code == 400 and "太多" in r.json()["detail"]
+    assert (await client.get(f"/api/v1/client/roaming/files/{sha(one)}", headers=hb)).content == one

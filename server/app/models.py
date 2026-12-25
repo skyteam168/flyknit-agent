@@ -1048,6 +1048,25 @@ class PersonChat(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
+class PersonFile(Base):
+    """
+    跟人走的模板文件（跨电脑同步第四期，docs/roaming.md「模板」）：模板的名字、用法记在 PersonAsset（kind=template），
+    文件本身按内容的 SHA-256 存一份，加密后放在 data_dir/roaming/files/<id>。同一个人同样内容只存一份；
+    没有模板再用到的（删了、换了文件）由 roaming_file_service 清掉。
+    """
+
+    __tablename__ = "person_files"
+    __table_args__ = (UniqueConstraint("person_key", "sha256", name="uq_person_file"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    person_key: Mapped[str] = mapped_column(String(200), index=True)
+    sha256: Mapped[str] = mapped_column(String(64))
+    #: 原文件字节数
+    size: Mapped[int] = mapped_column(Integer, default=0)
+    device_id: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class Expert(Base):
     """
     专家：管理员在后台定义、发布的垂直场景智能体（MES 生产分析专家、IT 运维专家……）。

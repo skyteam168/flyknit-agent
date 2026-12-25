@@ -80,6 +80,7 @@ const when = computed(() => {
           <small>{{ t('ui.roaming.memoryHint') }}</small>
         </span>
       </label>
+      <p v-if="state.status.templatesAllowed" class="hint">{{ t('ui.roaming.templates') }}</p>
       <label v-if="state.status.chatsAllowed" class="memory">
         <input type="checkbox" :checked="!!state.status.chats" :disabled="state.busy" @change="toggleChats" />
         <span>
