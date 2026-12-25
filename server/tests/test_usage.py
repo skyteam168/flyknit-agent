@@ -185,6 +185,7 @@ async def test_quota_defaults_and_update(client):
         "contact_name": "IT 管理员",
         "contact_email": "jamesyang@shenzhougroup.com",
         "contact_phone": "7815",
+        "cached_discount": False,   # 默认关：照旧按原始用量算
     }
     updated = (await client.put("/api/v1/admin/quota", headers=ADMIN, json={"daily_tokens": 500000})).json()
     assert updated["daily_tokens"] == 500000
@@ -283,3 +284,41 @@ def test_turn_context_is_not_archived_as_the_employees_words():
     assert web_search.last_user_query([{"role": "user", "content": "越南今天的汇率\n\n" + block}]) == "越南今天的汇率"
     # 没有参考资料的消息原样不动
     assert chat_archive.strip_turn_context("普通的一句话") == "普通的一句话"
+
+
+def test_cached_input_counts_a_tenth_only_when_discount_is_on():
+    assert usage_store.counted(1000, 200, 800, False) == 1200
+    assert usage_store.counted(1000, 200, 800, True) == 1000 - 720 + 200
+    # 上游报的缓存比输入还多（不该发生）时不倒扣
+    assert usage_store.counted(100, 0, 500, True) == 10
+
+
+@respx.mock
+async def test_the_cached_discount_switch_changes_what_the_daily_quota_counts(client, device_headers):
+    """额度设置打开「缓存命中按一成计」后，长对话里大量命中缓存的输入不再按全价吃额度；关着时照旧。"""
+    await setup_models(client)
+    route = respx.post("http://primary.local/v1/chat/completions").mock(return_value=httpx.Response(
+        200, json={"choices": [{"message": {"content": "ok"}}],
+                   "usage": {"prompt_tokens": 1000, "completion_tokens": 100, "prompt_tokens_details": {"cached_tokens": 900}}}))
+    await client.put("/api/v1/admin/quota", headers=ADMIN, json={"daily_tokens": 1500})
+
+    async def ask():
+        return await client.post("/api/v1/chat/completions", headers=device_headers,
+                                 json={"model": "chat", "messages": [{"role": "user", "content": "hi"}]})
+
+    assert (await ask()).status_code == 200
+    assert (await ask()).status_code == 200      # 关着：用了 2200，下一次被拒
+    assert (await ask()).status_code == 429
+    usage = (await client.get("/api/v1/client/usage", headers=device_headers)).json()
+    assert usage["today_tokens"] == 2200 and usage["cached_discount"] is False
+
+    r = await client.put("/api/v1/admin/quota", headers=ADMIN, json={"cached_discount": True})
+    assert r.json()["cached_discount"] is True and r.json()["daily_tokens"] == 1500
+    usage = (await client.get("/api/v1/client/usage", headers=device_headers)).json()
+    # 每次计 1000 - 810 + 100 = 290，两次 580
+    assert usage["today_tokens"] == 580 and usage["remaining"] == 920 and usage["cached_discount"] is True
+    assert usage["by_scene"][0]["total"] == 2200          # 按场景的明细照旧是原始用量
+    assert (await ask()).status_code == 200
+    assert route.call_count == 3
+    devices = (await client.get("/api/v1/admin/usage", headers=ADMIN)).json()
+    assert next(d for d in devices if d["machine_name"] == "PC-001")["today_tokens"] == 870

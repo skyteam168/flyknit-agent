@@ -70,6 +70,7 @@ const modelForm = reactive({
   enabled: true,
   thinking_param: 'enable_thinking' as ModelConfig['thinking_param'],
   reasoning_echo: 'auto' as ModelConfig['reasoning_echo'],
+  prompt_cache: 'auto' as NonNullable<ModelConfig['prompt_cache']>,
   extra: '{}',
 })
 function openModel(m?: ModelConfig) {
@@ -84,6 +85,7 @@ function openModel(m?: ModelConfig) {
     enabled: m?.enabled ?? true,
     thinking_param: m?.thinking_param ?? 'enable_thinking',
     reasoning_echo: m?.reasoning_echo ?? 'auto',
+    prompt_cache: m?.prompt_cache ?? 'auto',
     extra: JSON.stringify(m?.extra_body ?? {}, null, 2),
   })
   modelDialog.value = true
@@ -360,6 +362,13 @@ async function syncModels(p: Provider) {
             <el-radio value="strip">不回传</el-radio>
           </el-radio-group>
           <div class="hint">推理模型连续调用工具时，员工端会把上一步的思考内容（reasoning_content）一起发回去，有的模型缺了它会报错。上游不认这个字段（报参数错误）时选「不回传」。</div>
+        </el-form-item>
+        <el-form-item label="缓存标记">
+          <el-radio-group v-model="modelForm.prompt_cache">
+            <el-radio value="auto">不加</el-radio>
+            <el-radio value="mark">加缓存标记</el-radio>
+          </el-radio-group>
+          <div class="hint">DeepSeek、OpenAI 这类会自动缓存，选「不加」。千问部分模型（显式缓存）、Claude 这类要在请求里手动标记才缓存，选「加缓存标记」：网关给系统提示和最后一条消息加 cache_control，之后每一步重发的前面那段按缓存价计费。上游不认这个字段（报参数错误）时改回「不加」。保存后在模型列表里点「测试」，能看出上游认不认。</div>
         </el-form-item>
         <el-form-item label="额外参数">
           <el-input v-model="modelForm.extra" type="textarea" :rows="4" class="mono" placeholder='透传给上游的参数，如 {"enable_thinking": false}' />

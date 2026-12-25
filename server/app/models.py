@@ -42,6 +42,9 @@ class ModelConfig(Base):
     thinking_param: Mapped[str] = mapped_column(String(32), default="enable_thinking")
     # 思考内容回传：auto 照客户端发来的转发；strip 转发前去掉 messages 里的 reasoning_content（上游不认这个字段时用）
     reasoning_echo: Mapped[str] = mapped_column(String(16), default="auto")
+    # 提示词缓存：auto 不动（DeepSeek 这类自动缓存）；mark 给系统提示和最后一条消息加 cache_control 标记
+    # （千问部分模型、Claude 这类要手动标记才缓存），见 model_router.mark_prompt_cache
+    prompt_cache: Mapped[str] = mapped_column(String(16), default="auto")
 
     provider: Mapped[Provider] = relationship(back_populates="models", lazy="joined")
 
@@ -159,6 +162,9 @@ class UsageDaily(Base):
     scene: Mapped[str] = mapped_column(String(20))
     prompt_tokens: Mapped[int] = mapped_column(Integer, default=0)
     completion_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    #: 输入里命中提示词缓存的部分（包含在 prompt_tokens 里）。额度设置打开「缓存命中按一成计」时用它折算。
+    #: server_default：升级时没跟着更新的写法（老版本、迁移脚本里的原始 INSERT）不写这一列也能插入
+    cached_tokens: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
     requests: Mapped[int] = mapped_column(Integer, default=0)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 

@@ -38,6 +38,7 @@ class Target:
     context_length: int = 131072
     thinking_param: str = "enable_thinking"
     reasoning_echo: str = "auto"
+    prompt_cache: str = "auto"
 
 
 class NoRouteError(Exception):
@@ -63,6 +64,7 @@ def _to_target(m: ModelConfig) -> Target | None:
         context_length=m.context_length or 131072,
         thinking_param=m.thinking_param or "enable_thinking",
         reasoning_echo=m.reasoning_echo or "auto",
+        prompt_cache=m.prompt_cache or "auto",
     )
 
 
@@ -215,12 +217,54 @@ def strip_reasoning(messages):
     ]
 
 
+CACHE_MARK = {"type": "ephemeral"}
+
+
+def _with_cache_mark(message: dict) -> dict:
+    """给一条消息的正文加 cache_control（返回新的消息）。字符串正文换成一段 text；已经是分段的，标在最后一段文字上。"""
+    content = message.get("content")
+    if isinstance(content, str):
+        if not content:
+            return message
+        return {**message, "content": [{"type": "text", "text": content, "cache_control": CACHE_MARK}]}
+    if isinstance(content, list):
+        parts = list(content)
+        for i in range(len(parts) - 1, -1, -1):
+            part = parts[i]
+            if isinstance(part, dict) and part.get("type") == "text":
+                parts[i] = {**part, "cache_control": CACHE_MARK}
+                return {**message, "content": parts}
+    return message
+
+
+def mark_prompt_cache(messages):
+    """
+    要手动标记才缓存的模型（千问部分模型、Claude 这类）：给系统提示和最后一条消息加 cache_control。
+
+    客户端已经保证「系统提示 + 历史」每一步都一样、只在后面追加。标在最后一条上，这次请求就把到这里为止的内容
+    存进缓存，下一步的请求开头一样，就能命中；系统提示单独标一次，换了话题也能命中这一段。
+    返回新列表，不改调用方的原始请求（归档还要用）。
+    """
+    if not isinstance(messages, list) or not messages:
+        return messages
+    out = list(messages)
+    system = next((i for i, m in enumerate(out) if isinstance(m, dict) and m.get("role") == "system"), None)
+    if system is not None:
+        out[system] = _with_cache_mark(out[system])
+    last = len(out) - 1
+    if last != system and isinstance(out[last], dict):
+        out[last] = _with_cache_mark(out[last])
+    return out
+
+
 def build_body(body: dict, target: Target) -> dict:
     # flyknit_* 都是给网关自己看的（选模型、子任务 ID……），上游不认，有的还会因为多出来的字段报 400
     out = {k: v for k, v in body.items() if k != "scene" and not k.startswith("flyknit_")}
     adapt_thinking(out, target.thinking_param)
     if target.reasoning_echo == "strip" and "messages" in out:
         out["messages"] = strip_reasoning(out["messages"])
+    if target.prompt_cache == "mark" and "messages" in out:
+        out["messages"] = mark_prompt_cache(out["messages"])
     for k, v in target.extra_body.items():
         out.setdefault(k, v)
     out["model"] = target.upstream_model
