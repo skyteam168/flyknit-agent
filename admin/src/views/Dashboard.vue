@@ -417,6 +417,49 @@ const userShare = (tokens: number) => (rangeTotal.value ? Math.round((tokens / r
               <template #default="{ row }">{{ row.prompt ? Math.round((row.cached / row.prompt) * 100) + '%' : '—' }}</template>
             </el-table-column>
           </el-table>
+          <el-alert
+            v-if="data.background_configured === false && (data.background_tokens ?? 0) > 0"
+            class="bg-hint"
+            type="warning"
+            :closable="false"
+            show-icon
+            :title="`近 ${days} 天压缩、复盘、整理记忆这类后台调用用了 ${short(data.background_tokens ?? 0)}，都按办事模型的价钱算`"
+          >
+            <template #default>
+              在 <router-link to="/models" class="link">模型路由</router-link> 里给「后台整理」配一个便宜、上下文够长的模型，这些调用就改走它；带工具或图片、太长的请求仍按原场景走。
+            </template>
+          </el-alert>
+        </section>
+
+        <section class="panel span-3">
+          <div class="panel-title">
+            <h3>最费 token 的对话 <small>近 {{ days }} 天。AI 每走一步都要把整段对话重发一遍，「平均每次发」很大说明对话太长，可以提醒员工换个新对话</small></h3>
+          </div>
+          <el-table :data="data.conversations ?? []" size="default" empty-text="还没有按对话的数据（新版服务端才会记）">
+            <el-table-column label="员工 / 电脑" min-width="180">
+              <template #default="{ row }">
+                <div class="who">
+                  <strong>{{ row.user_name || row.machine_name || row.label }}</strong>
+                  <small>{{ row.machine_name }} · 对话 {{ row.conversation_id.slice(0, 8) }}</small>
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column label="日期" width="150">
+              <template #default="{ row }">{{ row.first_day === row.last_day ? row.first_day : `${row.first_day} ~ ${row.last_day.slice(5)}` }}</template>
+            </el-table-column>
+            <el-table-column label="合计" width="100" align="right">
+              <template #default="{ row }">{{ short(row.tokens) }}</template>
+            </el-table-column>
+            <el-table-column label="调模型次数" width="110" align="right">
+              <template #default="{ row }">{{ num(row.requests) }}</template>
+            </el-table-column>
+            <el-table-column label="平均每次发" width="110" align="right">
+              <template #default="{ row }">{{ short(row.avg_prompt) }}</template>
+            </el-table-column>
+            <el-table-column label="缓存命中" width="100" align="right">
+              <template #default="{ row }">{{ row.prompt ? Math.round((row.cached / row.prompt) * 100) + '%' : '—' }}</template>
+            </el-table-column>
+          </el-table>
         </section>
       </div>
     </template>
@@ -424,6 +467,9 @@ const userShare = (tokens: number) => (rangeTotal.value ? Math.round((tokens / r
 </template>
 
 <style scoped>
+.bg-hint {
+  margin-top: 12px;
+}
 .stats {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

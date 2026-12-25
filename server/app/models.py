@@ -212,6 +212,29 @@ class UsagePurposeDaily(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
+class UsageConversationDaily(Base):
+    """
+    Token 用量按对话分：每天、每台电脑、每个对话一行，只有数字、不存内容。
+
+    AI 每走一步都要把整段对话重发一遍，钱往往花在少数几个很长的对话上。按电脑统计看不出来，
+    这里按客户端的会话 id 累加，后台「最费 token 的对话」用它找出这些对话：请求次数（步数）、
+    平均每次发多少、缓存命中多少。只用于统计，不参与配额。没带会话 id 的调用（压缩、标题等）不记。
+    """
+
+    __tablename__ = "usage_conversation_daily"
+    __table_args__ = (UniqueConstraint("day", "device_id", "conversation_id", name="uq_usage_conversation_day"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    day: Mapped[str] = mapped_column(String(10), index=True)  # YYYY-MM-DD（本地时区）
+    device_id: Mapped[int | None] = mapped_column(ForeignKey("devices.id", ondelete="CASCADE"), nullable=True, index=True)
+    conversation_id: Mapped[str] = mapped_column(String(64), default="")
+    prompt_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    completion_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    cached_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    requests: Mapped[int] = mapped_column(Integer, default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
 class SkillPackage(Base):
     """公司技能库里的一个技能包（zip 存在磁盘上，这里只存元数据）。"""
 

@@ -444,7 +444,31 @@ export interface Dashboard {
   model_series?: { model: string; data: number[] }[]
   /** 按用途：正常对话 / 压缩 / 复盘 / 标题……近 N 天合计（按 token 从多到少） */
   purposes?: PurposeUsage[]
+  /** 最费 token 的对话（近 N 天，只有数字不含内容） */
+  conversations?: ConversationUsage[]
+  /** 「后台整理」场景有没有配模型；没配时压缩、复盘这些后台调用按办事模型算 */
+  background_configured?: boolean
+  /** 近 N 天会改走「后台整理」的那些后台调用用了多少 */
+  background_tokens?: number
   online: { device_id: number; machine_name: string; user_name: string; client_version: string; last_seen: string }[]
+}
+
+export interface ConversationUsage {
+  device_id: number | null
+  machine_name: string
+  user_name: string
+  label: string
+  conversation_id: string
+  tokens: number
+  prompt: number
+  completion: number
+  cached: number
+  /** 调了几次模型（步数） */
+  requests: number
+  /** 平均每次发多少：对话越长越大 */
+  avg_prompt: number
+  first_day: string
+  last_day: string
 }
 
 export interface PurposeUsage {

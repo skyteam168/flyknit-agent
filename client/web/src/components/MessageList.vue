@@ -58,6 +58,26 @@ const waiting = computed(() => Object.values(s.value?.tools ?? {}).some((t) => t
 /** 专家正在跑：专家任务卡片自己有进度，不再另外显示三个点 */
 const expertRunning = computed(() => Object.values(s.value?.tools ?? {}).some((t) => isSubtaskTool(t.name) && t.state === 'running'))
 const busy = computed(() => s.value?.busy ?? false)
+// 这一轮已经用了多少：员工最后一句话之后，每次调模型的输入 + 输出（派出去的专家不算在里面，所以是「约」）
+const runUsage = computed(() => {
+  const list = s.value?.messages ?? []
+  let tokens = 0
+  let steps = 0
+  for (let i = list.length - 1; i >= 0 && list[i].role !== 'user'; i--) {
+    const m = list[i]
+    if (m.role !== 'assistant' || !m.promptTokens) continue
+    tokens += m.promptTokens + (m.completionTokens ?? 0)
+    steps++
+  }
+  return { tokens, steps }
+})
+function wanOf(n: number) {
+  return (n / 10_000).toFixed(n >= 1_000_000 ? 0 : n >= 10_000 ? 1 : 2)
+}
+function kOf(n: number) {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`
+  return n >= 1000 ? `${Math.round(n / 1000)}K` : String(n)
+}
 // 流式字块每来一段，下面这几个算出来的值大多不变：模板只读它们，整个列表就不会跟着重画（字本身在 LiveDraft 里画）
 const hasDraftText = computed(() => !!stripToolMarkup(s.value?.draft?.content ?? ''))
 const hasDraftContent = computed(() => !!s.value?.draft?.content)
@@ -687,6 +707,7 @@ const isImage = (mime: string) => mime.startsWith('image/')
         <LiveDraft v-if="hasDraftText" :conv="s" part="content" />
         <div v-else-if="!hasReasoning && !s.draft?.sources?.length && !hasOrphans && !waiting && !expertRunning" class="dots" aria-label="…"><i /><i /><i /></div>
         <LiveTools :conv="s" :conversation-id="current!.id" />
+        <p v-if="runUsage.steps > 0" class="run-usage">{{ t('message.runUsage', { n: wanOf(runUsage.tokens), k: kOf(runUsage.tokens), steps: runUsage.steps }) }}</p>
       </div>
 
       <div v-for="n in s.notices" :key="n" class="notice run-notice">
@@ -718,6 +739,11 @@ const isImage = (mime: string) => mime.startsWith('image/')
 </template>
 
 <style scoped>
+.run-usage {
+  margin: 6px 0 0;
+  font-size: calc(12px * var(--font-scale));
+  color: var(--ink-faint, var(--ink-soft));
+}
 .earlier {
   display: flex;
   align-items: center;
