@@ -7,6 +7,7 @@
   IT 给某个部门关掉，这个部门电脑上的东西也不会被同一个人的其它电脑拿到。
 - 只同步跟人走、不涉及这台电脑安全设置的东西：员工自己加的连接器、公司技能库装了哪些、我的快捷指令、AI 学会的技能。
   用量、额度、安全设置、密码保管箱、「以后自动」规则、AI 专用文件夹不同步。
+- 第二期长期记忆、第三期对话记录、第四期模板各有自己的开关（还要 roaming 开着）。
 - 所有「属于谁」的判断都在这里按服务端的表算，员工端只拿自己的设备令牌，自称不了是谁。
 """
 
@@ -32,7 +33,9 @@ SETTING = "roaming"
 #: 第二期：长期记忆另有一个开关（还要 roaming 开着），只有打开了的电脑能传、能拿记忆
 MEMORY_SETTING = "roaming_memory"
 MEMORY = "memory"
-KINDS = ("command", "skill", "library_skill", MEMORY)
+#: 第四期：模板（名字、用法、文件摘要；文件本身走 roaming_file_service），另有开关 roaming_templates
+TEMPLATE = "template"
+KINDS = ("command", "skill", "library_skill", MEMORY, TEMPLATE)
 MEMORY_KINDS = ("preference", "fact", "success", "lesson")
 #: 记忆单独算条数（员工端每类最多 500 条，四类，再留些墓碑）
 MAX_MEMORY_ITEMS = 2400
@@ -148,6 +151,10 @@ async def _merge_assets(session: AsyncSession, old: str, new: str) -> None:
             await session.delete(row)
         else:
             row.person_key = new
+    # 模板文件（第四期）
+    from . import roaming_file_service
+
+    await roaming_file_service.merge(session, old, new)
     # 对话记录（第三期）也并过来；对话 ID 是随机的，同名的只可能是同一个对话，留新那边的
     chats = {r.chat_id for r in (await session.scalars(select(PersonChat).where(PersonChat.person_key == new))).all()}
     for row in (await session.scalars(select(PersonChat).where(PersonChat.person_key == old))).all():
@@ -199,6 +206,11 @@ def _check(kind: str, name: str, data: str) -> None:
         raise RoamingError("内容看不懂")
     if kind == MEMORY:
         _check_memory(name, parsed, data)
+        return
+    if kind == TEMPLATE:
+        from . import roaming_file_service
+
+        roaming_file_service.check_template(name, data)
         return
     if kind == "skill":
         # 只收 AI 复盘出来的那种（员工端导入时还会再查一遍，和迁移包同一套规则）
@@ -256,6 +268,12 @@ async def put_asset(session: AsyncSession, device: Device, person: str, kind: st
     _check(kind, name, data)
     if kind == MEMORY and not await memory_enabled(session, device):
         raise RoamingError("这台电脑没有打开同步长期记忆")
+    if kind == TEMPLATE:
+        from . import roaming_file_service
+
+        if not await roaming_file_service.enabled(session, device):
+            raise RoamingError("这台电脑没有打开同步模板")
+        await roaming_file_service.require_file(session, person, json.loads(data))
     row = await session.scalar(select(PersonAsset).where(
         PersonAsset.person_key == person, PersonAsset.kind == kind, PersonAsset.name == name))
     if row is None:
@@ -266,6 +284,11 @@ async def put_asset(session: AsyncSession, device: Device, person: str, kind: st
     row.digest = digest(data)
     row.deleted = False
     row.device_id = device.id
+    if kind == TEMPLATE:
+        from . import roaming_file_service
+
+        await session.flush()
+        await roaming_file_service.cleanup(session, person)  # 换了文件：旧文件没人用了
     await session.commit()
     return row
 
@@ -275,6 +298,11 @@ async def delete_asset(session: AsyncSession, device: Device, person: str, kind:
         raise RoamingError("不认识的类型")
     if kind == MEMORY and not await memory_enabled(session, device):
         raise RoamingError("这台电脑没有打开同步长期记忆")
+    if kind == TEMPLATE:
+        from . import roaming_file_service
+
+        if not await roaming_file_service.enabled(session, device):
+            raise RoamingError("这台电脑没有打开同步模板")
     row = await session.scalar(select(PersonAsset).where(
         PersonAsset.person_key == person, PersonAsset.kind == kind, PersonAsset.name == name))
     if row is None or row.deleted:
@@ -283,4 +311,9 @@ async def delete_asset(session: AsyncSession, device: Device, person: str, kind:
     row.digest = ""
     row.deleted = True
     row.device_id = device.id
+    if kind == TEMPLATE:
+        from . import roaming_file_service
+
+        await session.flush()
+        await roaming_file_service.cleanup(session, person)
     await session.commit()

@@ -637,6 +637,19 @@ public sealed class LibraryStore
         return safe.Length == 0 ? "file" : safe;
     }
 
+    /// <summary>资料库保管的那份文件的内容摘要（SHA-256，小写；只登记位置的没有）。跨电脑同步模板用。</summary>
+    public string? HashOf(string id)
+    {
+        lock (_lock)
+        {
+            using var c = Open();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = "SELECT hash FROM library_items WHERE id = $id AND managed = 1 AND deleted_at IS NULL";
+            cmd.Parameters.AddWithValue("$id", id);
+            return cmd.ExecuteScalar() is string h && h.Length == 64 ? h.ToLowerInvariant() : null;
+        }
+    }
+
     private static string HashFile(string path)
     {
         using var stream = File.OpenRead(path);

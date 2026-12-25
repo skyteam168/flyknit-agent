@@ -14,6 +14,8 @@
 
 关着时已经存的模板不删，打开后还在。
 
+模板可以跨电脑同步（安全中心 `roaming_templates`，见 docs/roaming.md「模板」）。
+
 ## 我的模板（`Flyknit.Core/Assets/TemplateStore.cs`）
 
 - 只在办事产出的文件上出现「存为我的模板」（文件卡片的更多菜单）：Word / Excel / PPT / PDF / CSV / Markdown / 文本 / 图片。

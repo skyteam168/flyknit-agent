@@ -118,6 +118,9 @@ public sealed class SecuritySettings
     /// <summary>跨电脑同步对话记录（docs/roaming.md 第三期）：还要 <see cref="Roaming"/> 开着；员工可以自己取消。默认关闭；服务端再判断一次。</summary>
     public const string RoamingChats = "roaming_chats";
 
+    /// <summary>跨电脑同步第四期：模板（还要 roaming 和个人资产开着，docs/roaming.md「模板」）。</summary>
+    public const string RoamingTemplates = "roaming_templates";
+
     /// <summary>AI 专用文件夹：员工标过的工作区里普通操作不再逐个确认（见 TrustedFolders）。默认关闭。</summary>
     public const string TrustedFolders = "trusted_folders";
 

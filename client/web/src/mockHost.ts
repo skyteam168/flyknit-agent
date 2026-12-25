@@ -2280,13 +2280,13 @@ const mockMigrationHistory: Record<string, unknown>[] = []
         return []
       case 'roaming.memory':
         mockRoamingMemory = Boolean(p.on)
-        return { allowed: true, memoryAllowed: true, memory: mockRoamingMemory, chatsAllowed: true, chats: mockRoamingChats, chatResult: null, enabled: true, devices: ['LAPTOP-02'], lastAt: new Date().toISOString(), uploaded: mockRoamingMemory ? 23 : 0, downloaded: mockRoamingMemory ? 15 : 0, removed: 0, failed: 0, error: '' }
+        return { allowed: true, memoryAllowed: true, memory: mockRoamingMemory, templatesAllowed: true, chatsAllowed: true, chats: mockRoamingChats, chatResult: null, enabled: true, devices: ['LAPTOP-02'], lastAt: new Date().toISOString(), uploaded: mockRoamingMemory ? 23 : 0, downloaded: mockRoamingMemory ? 15 : 0, removed: 0, failed: 0, error: '' }
       case 'roaming.chats':
         mockRoamingChats = Boolean(p.on)
       // falls through
       case 'roaming.status':
       case 'roaming.sync':
-        return { allowed: true, memoryAllowed: true, memory: mockRoamingMemory, chatsAllowed: true, chats: mockRoamingChats, chatResult: mockRoamingChats ? { uploaded: 12, downloaded: 30, removed: 1, failed: 0, more: false, error: '' } : null, enabled: true, devices: ['LAPTOP-02'], lastAt: new Date().toISOString(), uploaded: 1, downloaded: 2, removed: 0, failed: 0, error: '' }
+        return { allowed: true, memoryAllowed: true, memory: mockRoamingMemory, templatesAllowed: true, chatsAllowed: true, chats: mockRoamingChats, chatResult: mockRoamingChats ? { uploaded: 12, downloaded: 30, removed: 1, failed: 0, more: false, error: '' } : null, enabled: true, devices: ['LAPTOP-02'], lastAt: new Date().toISOString(), uploaded: 1, downloaded: 2, removed: 0, failed: 0, error: '' }
       case 'migration.status':
         return { allowed: true, history: mockMigrationHistory }
       case 'migration.export':

@@ -141,7 +141,7 @@ def test_a_setting_only_exists_if_something_enforces_it():
         # 服务端 roaming_service.memory_enabled 按它决定收不收、给不给长期记忆；客户端 RoamingFeature 读它决定显不显示「同步长期记忆」
         "roaming_memory",
         # 服务端 roaming_chat_service 按它决定收不收、给不给对话记录；客户端 RoamingFeature 读它决定显不显示「同步对话记录」
-        "roaming_chats",
+        "roaming_chats", "roaming_templates",
         # 客户端 ToolContext.TrustedWorkspace 读它：员工标的 AI 专用文件夹里普通操作不再逐个确认（Security/TrustedFolders.cs）
         "trusted_folders",
         # 客户端 AgentHost.Migration 读它：换电脑的迁移包（导出 / 导入对话、项目、定时任务）

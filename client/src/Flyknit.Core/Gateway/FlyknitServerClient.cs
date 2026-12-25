@@ -307,7 +307,7 @@ public sealed class ChannelBindCode
 public sealed class FlyknitServerClient : IChatGateway, IEmbeddingGateway, Flyknit.Core.Mcp.IMcpRuntimeSource, Flyknit.Core.Experts.Delegation.ISubtaskRegistry,
     Flyknit.Core.Teams.ITeamService, Flyknit.Core.Notices.INoticeService, Flyknit.Core.Security.IHookClient, Flyknit.Core.Sharing.IShareServer,
     Flyknit.Core.Speech.ISpeechSynthesisService, Flyknit.Core.Meetings.IPhoneMeetingServer, Flyknit.Core.Home.IHomeSceneService,
-    Flyknit.Core.Brand.IBrandService, Flyknit.Core.Outcomes.IRunOutcomeService, Flyknit.Core.Roaming.IRoamingServer, Flyknit.Core.Roaming.IChatRoamingServer
+    Flyknit.Core.Brand.IBrandService, Flyknit.Core.Outcomes.IRunOutcomeService, Flyknit.Core.Roaming.IRoamingServer, Flyknit.Core.Roaming.IChatRoamingServer, Flyknit.Core.Roaming.IRoamingFileServer
 {
     private HttpClient _http;
     private string? _token;
@@ -943,6 +943,50 @@ public sealed class FlyknitServerClient : IChatGateway, IEmbeddingGateway, Flykn
         using var req = Authorized(HttpMethod.Delete, $"api/v1/client/roaming/items/{Uri.EscapeDataString(kind)}/{Uri.EscapeDataString(name)}");
         using var resp = await SendAsync(req, ct);
         await EnsureOk(resp, ct);
+    }
+
+    // ---------- 跨电脑同步：模板文件（docs/roaming.md 第四期） ----------
+
+    public async Task<bool> HasRoamingFileAsync(string sha256, CancellationToken ct)
+    {
+        using var req = Authorized(HttpMethod.Head, $"api/v1/client/roaming/files/{Uri.EscapeDataString(sha256)}");
+        using var resp = await SendAsync(req, ct);
+        if (resp.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return false;
+        }
+        await EnsureOk(resp, ct);
+        return true;
+    }
+
+    /// <summary>模板文件最大 25MB，工厂网络慢时普通请求的超时不够。</summary>
+    private static readonly TimeSpan FileTransferTimeout = TimeSpan.FromMinutes(10);
+
+    public async Task PutRoamingFileAsync(string sha256, string path, CancellationToken ct)
+    {
+        await using var stream = File.OpenRead(path);
+        using var req = Authorized(HttpMethod.Put, $"api/v1/client/roaming/files/{Uri.EscapeDataString(sha256)}");
+        req.Content = new StreamContent(stream);
+        req.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/octet-stream");
+        req.Content.Headers.ContentLength = stream.Length;
+        using var resp = await SendAsync(req, HttpCompletionOption.ResponseContentRead, FileTransferTimeout, ct);
+        await EnsureOk(resp, ct);
+    }
+
+    public async Task<byte[]?> GetRoamingFileAsync(string sha256, CancellationToken ct)
+    {
+        using var req = Authorized(HttpMethod.Get, $"api/v1/client/roaming/files/{Uri.EscapeDataString(sha256)}");
+        using var resp = await SendAsync(req, HttpCompletionOption.ResponseContentRead, FileTransferTimeout, ct);
+        if (resp.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+        await EnsureOk(resp, ct);
+        if (resp.Content.Headers.ContentLength > Flyknit.Core.Roaming.TemplateRoamingSource.MaxBytes)
+        {
+            return null;
+        }
+        return await resp.Content.ReadAsByteArrayAsync(ct);
     }
 
     // ---------- 跨电脑同步：对话记录（docs/roaming.md 第三期） ----------

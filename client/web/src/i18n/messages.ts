@@ -2140,6 +2140,10 @@ const zh = {
           title: '跨电脑同步',
           risk: '开启后，你用同一个账号登录的几台电脑共用快捷指令、AI 学会的技能、从技能库装的技能和自己加的连接器（连接器的密钥要在每台电脑上各填一次）。对话记录、密码、确认规则不同步。',
         },
+        roaming_templates: {
+          title: '跨电脑同步模板',
+          risk: '还要「跨电脑同步」打开。你存的模板（每个不超过 25MB）会加密存在服务器上，在你的几台电脑上都能用；在一台电脑上删掉的模板，另一台也删。',
+        },
         roaming_chats: {
           title: '跨电脑同步对话记录',
           risk: '还要「跨电脑同步」打开。你的对话记录会加密存在服务器上，在你的几台电脑上都能看到、接着聊；可以在「设置 → 数据管理 → 跨电脑同步」取消。IT 看不到对话内容。',
@@ -3550,6 +3554,7 @@ const zh = {
       syncing: '正在同步…',
       never: '还没同步过',
       memory: '同步长期记忆',
+      templates: '我的模板也会同步：在一台电脑上存的模板，另一台也能用；删掉的另一台也删。超过 25MB 的模板只留在这台电脑上。',
       chats: '同步对话记录',
       chatsHint: '对话记录加密存在服务器上，在这几台电脑上都能看到、接着聊；放进回收站的对话其它电脑也放进回收站。对话的权限和工作区每台电脑各设各的。IT 看不到对话内容。',
       chatsLast: '对话：上传 {up}，拿下 {down}，放进回收站 {removed}。',
@@ -5796,6 +5801,10 @@ const vi: Messages = {
           title: 'Đồng bộ giữa các máy',
           risk: 'Khi bật, các máy bạn đăng nhập cùng một tài khoản sẽ dùng chung lệnh nhanh, kỹ năng AI đã học, kỹ năng cài từ thư viện và connector tự thêm (khóa của connector phải nhập lại trên từng máy). Lịch sử trò chuyện, mật khẩu, quy tắc xác nhận không đồng bộ.',
         },
+        roaming_templates: {
+          title: 'Đồng bộ mẫu giữa các máy',
+          risk: 'Cần bật «Đồng bộ giữa các máy». Các mẫu bạn lưu (mỗi mẫu không quá 25MB) được lưu mã hóa trên máy chủ, dùng được trên các máy của bạn; xóa mẫu ở một máy thì máy kia cũng xóa.',
+        },
         roaming_chats: {
           title: 'Đồng bộ lịch sử trò chuyện giữa các máy',
           risk: 'Cần bật «Đồng bộ giữa các máy». Lịch sử trò chuyện của bạn được lưu mã hóa trên máy chủ, xem và trò chuyện tiếp được trên các máy của bạn; có thể tắt trong «Cài đặt → Quản lý dữ liệu → Đồng bộ giữa các máy». IT không xem được nội dung trò chuyện.',
@@ -7206,6 +7215,7 @@ const vi: Messages = {
       syncing: 'Đang đồng bộ…',
       never: 'Chưa đồng bộ lần nào',
       memory: 'Đồng bộ trí nhớ dài hạn',
+      templates: 'Mẫu của tôi cũng được đồng bộ: mẫu lưu trên một máy thì máy kia cũng dùng được; xóa ở một máy thì máy kia cũng xóa. Mẫu lớn hơn 25MB chỉ giữ trên máy này.',
       chats: 'Đồng bộ lịch sử trò chuyện',
       chatsHint: 'Lịch sử trò chuyện được lưu mã hóa trên máy chủ, xem và trò chuyện tiếp được trên các máy này; cuộc trò chuyện bỏ vào thùng rác thì các máy khác cũng bỏ vào thùng rác. Quyền và thư mục làm việc của cuộc trò chuyện do từng máy tự đặt. IT không xem được nội dung trò chuyện.',
       chatsLast: 'Trò chuyện: tải lên {up}, tải về {down}, bỏ vào thùng rác {removed}.',
@@ -9450,6 +9460,10 @@ const en: Messages = {
           title: 'Sync across computers',
           risk: 'When on, the computers you sign in to with the same account share quick commands, skills the AI learned, skills installed from the library and connectors you added (connector keys must be entered on each computer). Chats, passwords and approval rules are not synced.',
         },
+        roaming_templates: {
+          title: 'Sync templates across computers',
+          risk: 'Needs “Sync across computers” on. Templates you save (up to 25MB each) are stored encrypted on the server and can be used on your computers; deleting a template on one computer deletes it on the others.',
+        },
         roaming_chats: {
           title: 'Sync chat history across computers',
           risk: 'Needs “Sync across computers” on. Your chats are stored encrypted on the server so you can read and continue them on your computers; you can turn this off in Settings → Data → Sync across computers. IT can\'t read your chats.',
@@ -10860,6 +10874,7 @@ const en: Messages = {
       syncing: 'Syncing…',
       never: 'Not synced yet',
       memory: 'Sync long-term memory',
+      templates: 'My templates sync too: a template saved on one computer can be used on the others, and deleting it removes it everywhere. Templates over 25MB stay on this computer only.',
       chats: 'Sync chat history',
       chatsHint: 'Chats are stored encrypted on the server so you can read and continue them on these computers; a chat moved to the trash goes to the trash on the others too. Each computer keeps its own permission and workspace settings for a chat. IT can\'t read your chats.',
       chatsLast: 'Chats: {up} uploaded, {down} downloaded, {removed} moved to trash.',

@@ -10,14 +10,14 @@ from __future__ import annotations
 import logging
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db import get_session
 from ..deps import require_admin, require_device
 from ..models import Device
-from ..services import config_events, roaming_chat_service, roaming_service
+from ..services import config_events, roaming_chat_service, roaming_file_service, roaming_service
 from ..services.roaming_chat_service import ChatConflict
 from ..services.roaming_service import RoamingError
 
@@ -49,6 +49,8 @@ class RoamingStateOut(BaseModel):
     memory: bool = False
     #: 这台电脑能不能同步对话记录（roaming_chats 也开着），对话走 /chats
     chats: bool = False
+    #: 这台电脑能不能同步模板（roaming_templates 也开着）；false 时 items 里没有模板
+    templates: bool = False
     #: 同一个人的其它电脑（也打开了同步的）
     devices: list[RoamingDeviceOut] = []
     items: list[RoamingAssetOut] = []
@@ -114,8 +116,12 @@ async def state(device: Device = Depends(require_device), session: AsyncSession 
     memory = await roaming_service.memory_enabled(session, device)
     if not memory:
         items = [r for r in items if r.kind != roaming_service.MEMORY]
+    templates = await roaming_file_service.enabled(session, device)
+    if not templates:
+        items = [r for r in items if r.kind != roaming_service.TEMPLATE]
     return RoamingStateOut(
-        enabled=True, memory=memory, chats=await roaming_chat_service.enabled(session, device), devices=[_dev(d) for d in others],
+        enabled=True, memory=memory, chats=await roaming_chat_service.enabled(session, device), templates=templates,
+        devices=[_dev(d) for d in others],
         items=[RoamingAssetOut(**roaming_service.asset_out(r)) for r in items],
     )
 
@@ -137,6 +143,61 @@ async def delete_item(kind: str, name: str, device: Device = Depends(require_dev
         await roaming_service.delete_asset(session, device, person, kind, name)
     except RoamingError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
+
+# ---------- 模板文件（第四期） ----------
+async def _template_person(session: AsyncSession, device: Device) -> str:
+    person = await roaming_service.person_of(session, device)
+    if not person or not await roaming_file_service.enabled(session, device):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "这台电脑没有打开同步模板")
+    return person
+
+
+@client_router.put("/files/{sha256}", status_code=204)
+async def put_file(sha256: str, request: Request, device: Device = Depends(require_device),
+                   session: AsyncSession = Depends(get_session)):
+    """传一个模板文件（请求体就是文件内容）。先传文件，再写模板那一项。"""
+    person = await _template_person(session, device)
+    limit = roaming_file_service.MAX_FILE_BYTES
+    if int(request.headers.get("content-length") or 0) > limit:
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, f"文件超过 {limit // 1024 // 1024}MB，不同步")
+    chunks: list[bytes] = []
+    size = 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > limit:
+            raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, f"文件超过 {limit // 1024 // 1024}MB，不同步")
+        chunks.append(chunk)
+    try:
+        await roaming_file_service.put_file(session, device, person, sha256.lower(), b"".join(chunks))
+    except RoamingError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return Response(status_code=204)
+
+
+@client_router.head("/files/{sha256}")
+async def has_file(sha256: str, device: Device = Depends(require_device), session: AsyncSession = Depends(get_session)):
+    """服务器上有没有这个文件（员工端只改了模板名字时不用再传一遍文件）。"""
+    person = await _template_person(session, device)
+    try:
+        row = await roaming_file_service.find(session, person, sha256.lower())
+    except RoamingError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    if row is None or not roaming_file_service.has_blob(row):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "服务器上没有这个文件")
+    return Response(status_code=200)
+
+
+@client_router.get("/files/{sha256}")
+async def get_file(sha256: str, device: Device = Depends(require_device), session: AsyncSession = Depends(get_session)):
+    person = await _template_person(session, device)
+    try:
+        content = await roaming_file_service.read_file(session, person, sha256.lower())
+    except RoamingError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    if content is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "服务器上没有这个文件")
+    return Response(content=content, media_type="application/octet-stream")
 
 
 # ---------- 后台 ----------
