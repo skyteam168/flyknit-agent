@@ -257,6 +257,8 @@ public class SecuritySwitchTests
             SecuritySettings.McpTaskApproval,
             // McpUserConnectorFeature 读它：IT 打开了才显示「添加连接器」、才发添加 / 搜索请求（服务端再查一次，见 McpUserConnectorTests）
             SecuritySettings.UserConnectors,
+            // AgentHost.CreateRoaming 读它：IT 打开了才和同一个人的其它电脑同步（服务端再判断一次，见 RoamingTests）
+            SecuritySettings.Roaming,
             // AgentHost 给 VoiceExtras 读这三项：唤醒词要语音对话 + 唤醒词都开（WakeAllowed）；语音确认（ConfirmAllowed，见 VoicePhase2Tests）
             SecuritySettings.VoiceChat,
             SecuritySettings.VoiceWakeWord,

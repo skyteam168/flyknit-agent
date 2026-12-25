@@ -41,6 +41,7 @@ import CommandsPanel from './CommandsPanel.vue'
 import ChannelsPanel from './ChannelsPanel.vue'
 import MobilePanel from './MobilePanel.vue'
 import MigrationCard from '../features/migration/MigrationCard.vue'
+import RoamingCard from '../features/roaming/RoamingCard.vue'
 import MyTermsCard from '../features/privacy/MyTermsCard.vue'
 import VaultCard from '../features/vault/VaultCard.vue'
 
@@ -681,6 +682,8 @@ const SOUND_CUES = ['done', 'attention', 'failed'] as const
 
           <!-- 我的保护词（features/privacy） -->
           <MyTermsCard />
+          <!-- 跨电脑同步（features/roaming） -->
+          <RoamingCard />
           <!-- 换电脑：迁移包（features/migration） -->
           <MigrationCard />
         </template>

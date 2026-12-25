@@ -25,7 +25,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import Device, McpVendor, UserMcpConnector
-from . import device_security, mcp_catalog, mcp_link
+from . import device_security, mcp_catalog, mcp_link, roaming_service
 
 log = logging.getLogger("flyknit.mcp.user")
 
@@ -155,18 +155,28 @@ def _apply(row: UserMcpConnector, data: dict[str, Any]) -> None:
     row.registry_name = (data.get("registry_name") or "").strip()[:200]
 
 
+async def _owners(session: AsyncSession, device: Device) -> list[int]:
+    """
+    这台电脑能用哪些电脑加的连接器：自己的；跨电脑同步打开时（docs/roaming.md）加上同一个人其它电脑的。
+    密钥照旧只存在各自电脑上，另一台电脑上要重新填。
+    """
+    return [d.id for d in await roaming_service.same_person(session, device)]
+
+
 async def list_mine(session: AsyncSession, device: Device) -> list[UserMcpConnector]:
     rows = await session.scalars(
-        select(UserMcpConnector).where(UserMcpConnector.device_id == device.id).order_by(UserMcpConnector.created_at)
+        select(UserMcpConnector).where(UserMcpConnector.device_id.in_(await _owners(session, device)))
+        .order_by(UserMcpConnector.created_at)
     )
     return list(rows.all())
 
 
 async def create(session: AsyncSession, device: Device, data: dict[str, Any]) -> UserMcpConnector:
     validate(data)
-    count = await session.scalar(select(func.count()).select_from(UserMcpConnector).where(UserMcpConnector.device_id == device.id))
+    count = await session.scalar(select(func.count()).select_from(UserMcpConnector)
+                                 .where(UserMcpConnector.device_id.in_(await _owners(session, device))))
     if (count or 0) >= MAX_PER_DEVICE:
-        raise UserConnectorError(f"每台电脑最多自己添加 {MAX_PER_DEVICE} 个连接器，先删掉不用的")
+        raise UserConnectorError(f"最多自己添加 {MAX_PER_DEVICE} 个连接器，先删掉不用的")
     row = UserMcpConnector(id=await _new_id(session, data["name"]), device_id=device.id)
     _apply(row, data)
     session.add(row)
@@ -177,7 +187,7 @@ async def create(session: AsyncSession, device: Device, data: dict[str, Any]) ->
 
 async def get_mine(session: AsyncSession, device: Device, connector_id: str) -> UserMcpConnector | None:
     row = await session.get(UserMcpConnector, connector_id)
-    return row if row is not None and row.device_id == device.id else None
+    return row if row is not None and row.device_id in await _owners(session, device) else None
 
 
 async def update(session: AsyncSession, row: UserMcpConnector, data: dict[str, Any]) -> UserMcpConnector:
@@ -212,8 +222,10 @@ async def client_vendors(session: AsyncSession, device: Device) -> list[dict[str
 
 async def audit_sources(session: AsyncSession, device: Device) -> dict[str, str]:
     """审计记录里的 mcp_source：这台电脑自己加的记成 user:<电脑>（按服务端的表算，员工端改不了）。"""
-    rows = await session.scalars(select(UserMcpConnector.id).where(UserMcpConnector.device_id == device.id))
-    return {cid: f"user:{device.id}" for cid in rows.all()}
+    rows = await session.execute(select(UserMcpConnector.id, UserMcpConnector.device_id)
+                                 .where(UserMcpConnector.device_id.in_(await _owners(session, device))))
+    # 记成加它的那台电脑（同一个人另一台电脑上用的也看得出是谁加的）
+    return {cid: f"user:{owner}" for cid, owner in rows.all()}
 
 
 # ---------- MCP 官方目录 ----------

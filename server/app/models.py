@@ -129,6 +129,12 @@ class Device(Base):
     legal_agreed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     #: 员工在客户端点了「退出登录」的时间。令牌随之作废，再登录会注册成一条新设备
     signed_out_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
+    #: 是谁（跨电脑同步，docs/roaming.md）：person_key 相同的几台电脑算同一个人。
+    #: 域账号登录的自动填 domain:<域>\<账号>；本机账号 / Mac / 注册密钥的为空，要 IT 在后台手动关联。
+    #: 只用于同步「跟人走」的数据，不影响用量、额度、安全设置（这些照旧按电脑）
+    person_key: Mapped[str] = mapped_column(String(200), default="", server_default=text("''"), index=True)
+    #: IT 手动关联 / 解除过：以后注册、心跳不再按域账号自动改 person_key
+    person_manual: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 
 class Setting(Base):
@@ -989,6 +995,31 @@ class UserMcpConnector(Base):
     source: Mapped[str] = mapped_column(String(20), default="manual")
     registry_name: Mapped[str] = mapped_column(String(200), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class PersonAsset(Base):
+    """
+    跟人走的个人资产（跨电脑同步，docs/roaming.md）：同一个人（person_key 相同）的几台电脑共用一份。
+
+    kind：command（我的快捷指令）/ skill（AI 学会的技能，只有 SKILL.md）/ library_skill（从公司技能库装的，只记名字，
+    新电脑上照常经 /client/skills 下载，范围检查不变）。删除留墓碑（deleted=True），免得另一台电脑又传回来。
+    """
+
+    __tablename__ = "person_assets"
+    __table_args__ = (UniqueConstraint("person_key", "kind", "name", name="uq_person_asset"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    person_key: Mapped[str] = mapped_column(String(200), index=True)
+    kind: Mapped[str] = mapped_column(String(20))
+    name: Mapped[str] = mapped_column(String(100))
+    #: 内容的 JSON（快捷指令的字段 / 技能的 SKILL.md）。墓碑为空
+    data: Mapped[str] = mapped_column(Text, default="")
+    #: 内容的 SHA-256（员工端据此判断哪边改过）
+    digest: Mapped[str] = mapped_column(String(64), default="")
+    deleted: Mapped[bool] = mapped_column(Boolean, default=False)
+    #: 最后是哪台电脑传的
+    device_id: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 

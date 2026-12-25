@@ -2276,6 +2276,9 @@ const mockMigrationHistory: Record<string, unknown>[] = []
         }
       case 'conversations.plan':
         return []
+      case 'roaming.status':
+      case 'roaming.sync':
+        return { allowed: true, enabled: true, devices: ['LAPTOP-02'], lastAt: new Date().toISOString(), uploaded: 1, downloaded: 2, removed: 0, failed: 0, error: '' }
       case 'migration.status':
         return { allowed: true, history: mockMigrationHistory }
       case 'migration.export':
