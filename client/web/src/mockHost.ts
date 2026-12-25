@@ -45,6 +45,7 @@ const mockSecurity = [
   { key: 'developer_tools', value: false, locked: true, kind: 'bool', title: "开发者工具（写程序用）", risk: "打开后，办事模式下 AI 多了按内容搜代码（grep）、一次改多处（multi_edit）和 git 工具（查看状态 / 改动 / 历史、提交），这类任务走「编程任务」场景（后台没单独配模型时用「任务」的模型），输入框可以用 /init 生成项目说明 FLYKNIT.md。提交照样按权限和命令规则确认；推送、强制推送、删分支、丢弃修改等 git 操作按高危逐次确认。只给写程序的同事打开。默认关闭。", min: null, max: null },
   { key: 'computer_use', value: false, locked: true, kind: 'bool', title: "电脑操作（AI 操作 Windows 程序）", risk: "打开后，办事模式下 AI 能读取并操作 IT 允许的 Windows 程序窗口（ERP、WMS 等没有接口的老客户端）：按控件点击、填写、按键、滚动，读的是系统的无障碍信息，不截图。只能操作「允许的程序」名单里的程序（名单为空 = 一个都不能操作）；命令行、系统管理工具、资源管理器、浏览器、远程桌面和 FlyknitBuddy 自己永远不能操作。密码框不代填，会提交、保存、删除的操作先问员工，「仅可查看」权限下不能填写和提交；AI 操作时屏幕顶部有提示条，员工随时可以点「停止」。默认关闭。", min: null, max: null },
   { key: 'computer_guide', value: false, locked: true, kind: 'bool', title: "指给我看（AI 指出点哪里，员工自己操作）", risk: "打开后，办事模式下可以让 AI「教我怎么做」：AI 用绿色的 AI 鼠标指出下一步点哪里、填什么，由你自己操作。默认关闭。", min: null, max: null },
+  { key: 'computer_vision', value: false, locked: true, kind: 'bool', title: "看图识别界面（电脑操作的视觉兜底）", risk: "读不到控件的程序，AI 截下这一个窗口交给识图模型认按钮，按位置点击每次都先问你。默认关闭。", min: null, max: null },
   { key: 'ask_user', value: true, locked: false, kind: 'bool', title: "AI 用选项向员工提问", risk: "关闭后 AI 缺信息时只能在回答里用文字提问，员工要自己打字回复，任务也要等下一条消息才能继续。", min: null, max: null },
   { key: 'sandbox', value: true, locked: true, kind: 'bool', title: '工作区隔离', risk: '关闭后 AI 可以在工作区之外读写文件。危险命令仍会拦截，但范围限制没有了。', min: null, max: null },
   { key: 'network_allowlist', value: true, locked: true, kind: 'bool', title: '网络访问白名单', risk: '关闭后 AI 可以访问任意网址。', min: null, max: null },

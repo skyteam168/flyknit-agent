@@ -163,28 +163,68 @@ public sealed class DesktopClickTool : DesktopToolBase
     public DesktopClickTool(IDesktopDriver driver, Func<DesktopOptions> options) : base(driver, options) { }
 
     public override string Name => "desktop_click";
-    public override string Description => "点击当前窗口里编号为 index 的控件（按钮、勾选框、列表项、菜单、标签页）。会提交、保存、删除的按钮先问员工。";
-    public override JsonObject Parameters => ToolArgs.Schema(("index", "integer", "控件编号（desktop_read 结果里方括号中的数字）", true));
+    public override string Description => "点击当前窗口里编号为 index 的控件（按钮、勾选框、列表项、菜单、标签页）。会提交、保存、删除的按钮先问员工。" +
+        "点 desktop_look 看图认出来的 V 编号时带 visual=true（index 填数字），每次都要员工确认。";
+    public override JsonObject Parameters => ToolArgs.Schema(
+        ("index", "integer", "控件编号（desktop_read 结果里方括号中的数字；visual=true 时是 V 后面的数字）", true),
+        ("visual", "boolean", "index 是 desktop_look 看图认出的编号（V1、V2…）时填 true", false));
 
     public override PolicyDecision Assess(JsonElement args, ToolContext ctx)
     {
         var o = Options();
+        if (args.Bool("visual", false))
+        {
+            var state = DesktopVisualState.For(Driver);
+            return DesktopRisk.VisualClick(state.Window, state.Element(args.Int("index", -1)), o.AllowedApps, ctx.EffectivePermission);
+        }
         var snap = Driver.Last;
         return DesktopRisk.Click(snap, snap?.Element(args.Int("index", -1)), o.AllowedApps, ctx.EffectivePermission, o.ConfirmEveryAction, ctx.RecentLogin, ctx.TrustedApps);
     }
 
     public override string Describe(JsonElement args)
     {
+        if (args.Bool("visual", false))
+        {
+            var v = DesktopVisualState.For(Driver).Element(args.Int("index", -1));
+            return v is null ? $"按截图位置点击 [V{args.Int("index", -1)}]" : $"按截图位置点击「{v.Name}」";
+        }
         var el = Driver.Last?.Element(args.Int("index", -1));
         return el is null ? $"点击控件 [{args.Int("index", -1)}]" : $"点击「{el.Name}」";
     }
 
     public override async Task<ToolResult> ExecuteAsync(JsonElement args, ToolContext ctx, CancellationToken ct)
     {
+        if (args.Bool("visual", false))
+        {
+            return await VisualAsync(args.Int("index", -1), ct).ConfigureAwait(false);
+        }
         var i = args.Int("index", -1);
         var name = Driver.Last?.Element(i)?.Name ?? "";
         var r = await Driver.ClickAsync(i, ct).ConfigureAwait(false);
         return Result(r, $"已点击 [{i}]{(name.Length > 0 ? $"「{name}」" : "")}。");
+    }
+
+    private async Task<ToolResult> VisualAsync(int index, CancellationToken ct)
+    {
+        var state = DesktopVisualState.For(Driver);
+        if (VisualTarget(state, index, Options().AllowedApps) is { } problem)
+        {
+            return ToolResult.Fail(problem);
+        }
+        var el = state.Element(index)!;
+        var r = await Driver.ClickAtAsync(el.X, el.Y, el.Name, ct).ConfigureAwait(false);
+        state.Clear(); // 点过以后界面可能变了：V 编号作废
+        return Result(r, $"已按截图位置点击 [V{index}]「{el.Name}」。位置是看图认的，先看结果对不对；还要继续就重新 desktop_look。");
+    }
+
+    /// <summary>看图编号能不能用：有、窗口还是允许的程序。返回问题，null = 能用。</summary>
+    internal static string? VisualTarget(DesktopVisualState state, int index, IReadOnlyCollection<string> allowList)
+    {
+        if (state.Window is null || state.Element(index) is null)
+        {
+            return $"没有看图编号 V{index}（编号只对最近一次 desktop_look 有效，点过就作废），请重新 desktop_look";
+        }
+        return DesktopRisk.AppAllowed(state.Window.Process, allowList, out var reason) ? null : reason;
     }
 }
 
@@ -299,9 +339,11 @@ public sealed class DesktopPointTool : DesktopToolBase
     public override JsonObject Parameters => ToolArgs.Schema(
         ("index", "integer", "控件编号（desktop_read 结果里方括号中的数字）", true),
         ("text", "string", "写在 AI 鼠标旁边、告诉员工做什么，一句话、不超过 30 个字", true),
-        ("wait_seconds", "integer", $"指完等员工操作多少秒（0 = 不等，默认 {DefaultWaitSeconds}，最多 {MaxWaitSeconds}）", false));
+        ("wait_seconds", "integer", $"指完等员工操作多少秒（0 = 不等，默认 {DefaultWaitSeconds}，最多 {MaxWaitSeconds}）", false),
+        ("visual", "boolean", "index 是 desktop_look 看图认出的编号（V1、V2…）时填 true；这时不会自动等员工，指完请员工做好了说一声", false));
 
-    public override PolicyDecision Assess(JsonElement args, ToolContext ctx) => DesktopRisk.Point(Driver.Last?.Window, Options().AllowedApps);
+    public override PolicyDecision Assess(JsonElement args, ToolContext ctx) =>
+        DesktopRisk.Point(args.Bool("visual", false) ? DesktopVisualState.For(Driver).Window : Driver.Last?.Window, Options().AllowedApps);
 
     public override string Describe(JsonElement args)
     {
@@ -320,6 +362,20 @@ public sealed class DesktopPointTool : DesktopToolBase
         if (text.Length > MaxTextChars)
         {
             text = text[..MaxTextChars] + "…";
+        }
+        if (args.Bool("visual", false))
+        {
+            // 自绘界面读不到控件，界面变没变要靠截图比，光标闪一下都算变：这里不自动等，请员工做好了说一声
+            var state = DesktopVisualState.For(Driver);
+            if (DesktopClickTool.VisualTarget(state, index, Options().AllowedApps) is { } problem)
+            {
+                return ToolResult.Fail(problem);
+            }
+            var v = state.Element(index)!;
+            var r = await Driver.PointAtAsync(v.X, v.Y, text, ct).ConfigureAwait(false);
+            return r.Ok
+                ? ToolResult.Success($"已经按截图位置指给员工看 [V{index}]「{v.Name}」：{text}。AI 没有点。这个界面看不出员工有没有做完：请员工做好了在对话里说一声，再 desktop_look 看结果、指下一步。")
+                : Result(r, "");
         }
         var snap = Driver.Last;
         if (snap is null)
@@ -411,13 +467,28 @@ public sealed class DesktopRunExtension : IRunExtension<RunScope>
     /// <param name="enabled">「电脑操作」开关：AI 能点、能填。</param>
     /// <param name="driverFor">这个对话的驱动；两个开关都关着时宿主返回 null。</param>
     /// <param name="guideEnabled">「指给我看」开关：只开它时 AI 只能读和指，没有点击、填写、按键、滚动工具。</param>
-    public DesktopRunExtension(Func<bool> enabled, Func<Conversation, IDesktopDriver?> driverFor, Func<DesktopOptions> options, Func<bool>? guideEnabled = null)
+    /// <param name="visionEnabled">「看图识别界面」开关（视觉兜底）：还要上面两个开关之一开着、并且给了 <paramref name="ask"/>。</param>
+    /// <param name="ask">把截图交给识图模型：(截图, 对话 id) → 模型的原始回答。宿主经网关的 vision 场景。</param>
+    public DesktopRunExtension(Func<bool> enabled, Func<Conversation, IDesktopDriver?> driverFor, Func<DesktopOptions> options, Func<bool>? guideEnabled = null,
+        Func<bool>? visionEnabled = null, Func<DesktopCapture, string, CancellationToken, Task<string>>? ask = null)
     {
         _enabled = enabled;
         _guideEnabled = guideEnabled ?? (() => false);
+        _visionEnabled = visionEnabled ?? (() => false);
+        _ask = ask;
         _driverFor = driverFor;
         _options = options;
     }
+
+    private readonly Func<bool> _visionEnabled;
+    private readonly Func<DesktopCapture, string, CancellationToken, Task<string>>? _ask;
+
+    public const string VisionGuide =
+        "## 看截图认控件（desktop_look，视觉兜底）\n" +
+        "desktop_read 读不到控件（自绘界面）时才用 desktop_look：只截这一个窗口，认出的控件编号是 V1、V2…，desktop_click / desktop_point 带 visual=true 用。\n" +
+        "- 位置是看图认的、可能不准：每次点击员工都要确认；点完先看结果，界面变了重新 desktop_look；\n" +
+        "- 看图认出来的控件不能填写：需要输入的地方请员工自己输入；标着像密码 / 验证码的框一律让员工自己来；\n" +
+        "- 读得到控件时不要用 desktop_look（更慢、更贵、更不准）。";
 
     public string Id => ExtensionId;
     public IReadOnlyCollection<string> Excludes { get; } = Array.Empty<string>();
@@ -454,11 +525,15 @@ public sealed class DesktopRunExtension : IRunExtension<RunScope>
         {
             return ValueTask.FromResult<RunContribution?>(null);
         }
-        return ValueTask.FromResult<RunContribution?>(new RunContribution
+        var tools = DesktopToolSet.Create(driver, _options, act, guide).ToList();
+        var prompt = act ? Guide + (guide ? "\n\n" + PointGuide : "") : GuideOnly + "\n" + PointGuide;
+        if (_ask is { } ask && _visionEnabled())
         {
-            SystemPrompt = act ? Guide + (guide ? "\n\n" + PointGuide : "") : GuideOnly + "\n" + PointGuide,
-            Tools = DesktopToolSet.Create(driver, _options, act, guide),
-        });
+            var conversationId = conv.Id;
+            tools.Add(new DesktopLookTool(driver, _options, (capture, token) => ask(capture, conversationId, token)));
+            prompt += "\n\n" + VisionGuide;
+        }
+        return ValueTask.FromResult<RunContribution?>(new RunContribution { SystemPrompt = prompt, Tools = tools });
     }
 }
 

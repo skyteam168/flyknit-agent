@@ -205,6 +205,8 @@ public class SecuritySwitchTests
             SecuritySettings.ComputerUseConfirmAll,
             // AgentHost 读这一项：只开它时 desktop_* 只有读和指（DesktopRunExtension 的 guideEnabled，见 DesktopGuideTests）
             SecuritySettings.ComputerGuide,
+            // AgentHost 读这一项：看图识别界面（DesktopRunExtension 的 visionEnabled，见 DesktopVisionTests）
+            SecuritySettings.ComputerVision,
             // AgentHost 读这一项决定这一轮有没有 shell_output / shell_stop 和提示词；RunShellTool 执行 background=true 前再看（见 TerminalTests）
             SecuritySettings.BackgroundCommands,
             // AgentHost.DeveloperToolsFor → DeveloperToolSet.For 读这一项：关着（默认）时没有 grep / multi_edit / git_*，场景仍是 agent（见 DeveloperToolsTests）

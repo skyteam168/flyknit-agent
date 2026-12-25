@@ -82,6 +82,9 @@ public sealed class SecuritySettings
     /// <summary>「指给我看」（docs/computer-use.md 2.2）：AI 鼠标指出点哪里、填什么，AI 自己不点。默认关、锁定；只开这个时没有点击 / 填写 / 按键工具。</summary>
     public const string ComputerGuide = "computer_guide";
 
+    /// <summary>看图识别界面（视觉兜底，docs/computer-use.md 2.3）：读不到控件时截下这一个窗口交给 vision 场景认控件。默认关、锁定；还要电脑操作或指给我看开着。</summary>
+    public const string ComputerVision = "computer_vision";
+
     /// <summary>演示一遍，AI 学会：录员工在浏览器 / 程序里的操作，审阅后存成技能或快捷指令（docs/demonstrations.md）。默认关闭。</summary>
     public const string Demonstrations = "demonstrations";
 

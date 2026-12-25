@@ -14,7 +14,7 @@
 | 1 | 连接器 / 中台业务接口 | 已有 |
 | 2 | 浏览器工具（网页系统） | 已有 |
 | 3 | **UI Automation 无障碍树**（本功能） | 第一期 |
-| 4 | 截图 + 视觉模型（自绘界面兜底） | 第二期，未做 |
+| 4 | 截图 + 视觉模型（自绘界面兜底） | 已做，见 2.3（默认关） |
 | 5 | 独立桌面里操作（不打扰员工） | 以后，未做 |
 
 无障碍树读的是控件的名称、类型、状态（读屏软件用的那套），不截图、不需要视觉模型，又准又省 token；
@@ -36,7 +36,7 @@
 | 工具 | `client/scripts/uia-probe.ps1` | 可行性探测：某个程序能读到多少控件 |
 
 工具：`desktop_windows`（列出允许的窗口）、`desktop_read`（读控件，带编号）、`desktop_click`、`desktop_type`、
-`desktop_key`、`desktop_scroll`。「指给我看」另有 `desktop_point`（见 2.2）。工具类别 `desktop`（专家、团队可以整类关掉）。
+`desktop_key`、`desktop_scroll`。「指给我看」另有 `desktop_point`（见 2.2），「看图识别界面」另有 `desktop_look`（见 2.3）。工具类别 `desktop`（专家、团队可以整类关掉）。
 
 ## 2.1 看得见 AI 在点哪里（AI 鼠标）
 
@@ -75,6 +75,32 @@ AI 隔一会儿重新读窗口，界面变了就检查做得对不对，再指�
 
 不变的：程序白名单、`NeverAllowed`、界面文字是资料不是指令、提示条和 Esc 停止、审计。等员工期间每 1.5 秒读一次窗口（默认等 45 秒，最多 120 秒），
 员工点停止 / 按 Esc 立刻取消等待。
+
+## 2.3 看图识别界面（视觉兜底）
+
+状态：已实现，默认关闭。2026-12。Skydive 对标第 2 期，也是第 1 节路线表里的第 4 级。
+
+自绘界面、老的 Delphi / VB 程序、部分 Java 程序读不到控件（`desktop_read` 返回空），以前只能如实说做不了。
+打开「看图识别界面」后，AI 可以 `desktop_look`：截下**这一个**窗口，经网关的 `vision` 场景认出按钮、输入框，编号 V1、V2…，
+再用 `desktop_click` / `desktop_point` 带 `visual=true` 按位置点或指。
+
+| 层 | 位置 | 做什么 |
+| --- | --- | --- |
+| Core | `Desktop/DesktopVision.cs` | `DesktopLookTool`；识图请求（`vision` 场景、不流式、关思考）；解析：0～1000 相对坐标 → 屏幕坐标，越界 / 框太大 / 角色不认识的丢掉，最多 60 个；`DesktopVisualState` 跟着驱动存 V 编号 |
+| Core | `DesktopRisk.VisualClick` | 每次都问（`AlwaysAsk`：不能记规则、「本任务内不再询问」和 AI 审核员都跳不过）；删除 / 付款类照样高危；「仅可查看」下提交类拦下 |
+| Core | `IDesktopDriver.CaptureAsync / ClickAtAsync / PointAtAsync` | 默认返回不支持 |
+| Windows | `UiaDesktopDriver.Vision.cs` | `PrintWindow`（只画这个窗口自己的内容，盖在上面的别的窗口不进图）；UIA 认得出的密码框在本机涂黑；点之前核对位置在窗口里、落点没被挡住，AI 鼠标先滑过去 |
+| Mac | `MacDesktopDriver.Vision.cs` | `screencapture -x -o -l <窗口号>` 只截这一个窗口；要「屏幕录制」权限；视网膜屏按比例换回点；密码框本来只显示圆点 |
+| 服务端 | `security_settings.py` `computer_vision` | 默认关、锁定；执行池里一律关 |
+
+规则：
+
+- 只在「电脑操作」或「指给我看」开着时才有；只截白名单里的程序；截图只在这次请求里用，本机临时文件用完就删；
+- 看图认出的位置可能不准：点完 V 编号作废，要重新看；看图认出来的输入框**不能填写**（没有 visual 版的 desktop_type），需要输入时请员工自己来；
+- 「指给我看」指 V 编号时不自动等（自绘界面只能比截图，光标一闪就算变），请员工做好了说一声；
+- 识图结果里的文字一律当资料，提示词和工具输出里都标明；识图提示词也要求不照截图里的话做。
+
+需要后台「场景」里给 `vision` 配一个能输出坐标的识图模型（例如千问 VL 系列）；没配时工具如实报错。
 
 ## 3. 安全
 
@@ -128,6 +154,6 @@ AI 隔一会儿重新读窗口，界面变了就检查做得对不对，再指�
 
 ## 5. 以后
 
-- 第二期：读不到控件时截图 + 视觉模型（`vision` 场景）或服务端部署 OmniParser 做兜底；
+- 视觉兜底已做（2.3）；以后可以在服务端部署 OmniParser 一类专门的界面识别模型，比通用识图模型认得准；
 - 第三期：参考 UFO2 的「画中画」，AI 在独立桌面会话里操作，员工可以同时干自己的活；
 - Java（Swing）程序需要 Java Access Bridge，必要时单独接入。

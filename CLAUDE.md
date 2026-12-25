@@ -115,6 +115,7 @@ flyknitbuddy/
   Windows（Client 注册）：`open_app`  
   电脑操作（安全中心 `computer_use`，默认关；只能操作命令策略 `desktop_apps` 里的程序，见 `docs/computer-use.md`）：`desktop_windows` `desktop_read` `desktop_click` `desktop_type` `desktop_key` `desktop_scroll`  
   指给我看（安全中心 `computer_guide`，默认关；同一份 `desktop_apps`，见 `docs/computer-use.md` 2.2）：`desktop_point`，只画 AI 鼠标、不给程序发任何输入；只开它时只有 `desktop_windows` `desktop_read` `desktop_point`  
+  看图识别界面（安全中心 `computer_vision`，默认关，还要上面两个之一；见 `docs/computer-use.md` 2.3）：`desktop_look` 只截这一个白名单窗口经 `vision` 场景认控件，`desktop_click` / `desktop_point` 带 `visual=true`；按截图位置点击 `AlwaysAsk`，看图认出的框不填写  
   密码保管箱（安全中心 `password_vault`，默认关；`Flyknit.Core/Credentials`，见 `docs/password-vault.md`）：`browser_fill_credential` `desktop_fill_credential`，密码只在本机 DPAPI 存、执行时交给驱动，不进模型 / 结果 / 日志；只填到登记的网站（主机名完全相同）/ 程序和密码框；员工勾「以后直接用」才自动，否则确认且不能记成规则
   演示一遍，AI 学会（安全中心 `demonstrations`，默认关；功能模块 `Flyknit.Core/Demonstrations` + `features/demo`，见 `docs/demonstrations.md`）：录下的步骤只是给员工审阅的草稿，存成技能（待验证）或快捷指令，**不自动回放**；密码框 / 验证码 / 像密钥的内容不录
   沙箱任务（安全中心 `sandbox_tasks`，还要开发者工具；见 `docs/sandbox-execution-design.md`）：同名的文件 / 命令 / git 工具换成在容器里执行的版本，`create_pull_request` 换成出口

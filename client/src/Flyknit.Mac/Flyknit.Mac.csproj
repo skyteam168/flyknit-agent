@@ -35,6 +35,7 @@
   <ItemGroup>
     <!-- 只在 Windows 上有的：UI 自动化、划词、Windows 登录、资源管理器右键菜单、Toast 通知、录音（WASAPI）… Mac 版在 Mac/ 下另写或暂不提供 -->
     <WindowsOnly Include="..\Flyknit.Client\Services\UiaDesktopDriver.cs" />
+    <WindowsOnly Include="..\Flyknit.Client\Services\UiaDesktopDriver.Vision.cs" />
     <WindowsOnly Include="..\Flyknit.Client\Services\UiaDemoCapture.cs" />
     <WindowsOnly Include="..\Flyknit.Client\Services\SelectionCapture.cs" />
     <WindowsOnly Include="..\Flyknit.Client\Services\WindowsLogon.cs" />
