@@ -317,6 +317,31 @@ public class MemorySystemTests : IDisposable
     }
 
     [Fact]
+    public async Task SummaryIsNotTreatedAsTheWholeTruthAndKeepsItemizedResults()
+    {
+        // 逐项统计做到一半被压缩：摘要要逐条保留已确认的结果，并提醒模型摘要可能有漏、回原文件或笔记核对
+        var gateway = new FakeGateway(_ => new ChatTurn { Content = "## 已确认的逐项结果\n- m03 13:43 85℃" });
+        var manager = new ContextManager(gateway, "系统提示", contextLength: 20000, options: new ContextOptions { ReserveOutputTokens = 2000 });
+        var history = new List<ChatMessage> { ChatMessage.System("系统提示") };
+        for (var i = 0; i < 30; i++)
+        {
+            history.Add(ChatMessage.User($"第 {i} 个问题 " + new string('问', 400)));
+            history.Add(ChatMessage.Assistant($"第 {i} 个回答 " + new string('答', 400)));
+        }
+
+        Assert.NotNull(await manager.PrepareAsync(history, CancellationToken.None));
+
+        var request = Assert.Single(gateway.Requests);
+        Assert.Equal(4096, request.MaxTokens);
+        var prompt = request.Messages[0].Content;
+        Assert.Contains("## 已确认的逐项结果", prompt);
+        Assert.Contains("一条都不要省略", prompt);
+        Assert.Contains(ContextManager.SummaryPreamble, history[0].Content);
+        Assert.DoesNotContain("以此为准", history[0].Content);
+        Assert.Contains("m03 13:43 85℃", history[0].Content);
+    }
+
+    [Fact]
     public async Task LongConversationIsCompactedIntoSummary()
     {
         var gateway = new FakeGateway(_ => new ChatTurn { Content = "<think>x</think>## 用户的目标与要求\n整理日报" });

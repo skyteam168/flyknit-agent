@@ -45,9 +45,13 @@ public sealed class LoopGuard
     /// <summary>
     /// 反复重写同一个文件：每次内容都略有不同，按「参数完全相同」认不出来，但其实是在原地改来改去。
     /// 按路径计数：同一个文件写到第 <see cref="RewriteNudgeAt"/> 次提醒，第 <see cref="RewriteStopAt"/> 次停下。
+    /// 内容明显变长（比这个文件写过的最长版本多出 <see cref="GrowthChars"/> 个字以上）的不算：
+    /// 长任务里模型边做边往进度笔记里追加结果，是在推进而不是打转（评测里读几十份班报时，第 8 次更新笔记就被误停）。
+    /// 写一样的内容、来回小改照样计数。
     /// </summary>
     public int RewriteNudgeAt { get; init; } = 4;
     public int RewriteStopAt { get; init; } = 8;
+    public int GrowthChars { get; init; } = 20;
 
     /// <summary>按目标（文件路径）计数的工具：参数里的内容每次都不同，只看写的是哪个文件。</summary>
     public static readonly HashSet<string> TargetTools = new(StringComparer.Ordinal) { "write_file", "edit_file", "delete_path", "create_document", "edit_document", "convert_document" };
@@ -62,6 +66,7 @@ public sealed class LoopGuard
 
     private int _planOnly;
     private readonly Dictionary<string, int> _targets = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, int> _longest = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _targetNudged = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>本轮所有不同操作的签名：用来判断一轮有没有「新的进展」（全是做过的操作就不算）。</summary>
@@ -105,7 +110,7 @@ public sealed class LoopGuard
         _planOnly = 0;
         if (TargetTools.Contains(call.Name) && Target(call) is { } target)
         {
-            var rewrite = ObserveTarget(call.Name, target);
+            var rewrite = ObserveTarget(call.Name, target, ContentLength(call));
             if (rewrite != LoopVerdict.Ok)
             {
                 LastTool = call.Name;
@@ -138,9 +143,18 @@ public sealed class LoopGuard
         return LoopVerdict.Nudge;
     }
 
-    private LoopVerdict ObserveTarget(string tool, string target)
+    private LoopVerdict ObserveTarget(string tool, string target, int? length)
     {
         var key = tool + "\n" + target;
+        if (length is { } len)
+        {
+            var grew = _longest.TryGetValue(key, out var longest) && len >= longest + GrowthChars;
+            _longest[key] = Math.Max(len, longest);
+            if (grew)
+            {
+                return LoopVerdict.Ok;
+            }
+        }
         var n = _targets[key] = _targets.GetValueOrDefault(key) + 1;
         if (n >= RewriteStopAt)
         {
@@ -165,6 +179,24 @@ public sealed class LoopGuard
                 && path.GetString() is { Length: > 0 } p)
             {
                 return p.Trim().Replace('/', '\\').TrimEnd('\\');
+            }
+        }
+        catch (JsonException)
+        {
+        }
+        return null;
+    }
+
+    /// <summary>整份写入的内容有多长（write_file 这类带 content 参数的）；没有 content 的（按片段改）返回 null，照旧按次数算。</summary>
+    private static int? ContentLength(ToolCall call)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(call.ArgumentsJson) ? "{}" : call.ArgumentsJson);
+            if (doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.String)
+            {
+                return content.GetString()!.Trim().Length;
             }
         }
         catch (JsonException)

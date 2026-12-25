@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text;
 using Flyknit.Core.Agent;
 using Flyknit.Core.Chat;
 using Flyknit.Core.Context;
@@ -90,6 +92,51 @@ public class RunBudgetTests : IDisposable
         {
             Assert.Equal(LoopVerdict.Ok, progress.Observe(Call("write_file", $"{{\"path\":\"D:/out/{i}.md\",\"content\":\"x\"}}"), "已写入"));
         }
+    }
+
+    [Fact]
+    public void AppendingToAProgressNotesFileIsNotARewriteLoop()
+    {
+        // 长任务边读边往笔记里追加结果：每次整份重写、内容一直变长，是在推进（评测里第 8 次更新笔记就被误停）
+        var guard = new LoopGuard();
+        var notes = new StringBuilder("# 班报提取草稿\n");
+        for (var day = 1; day <= 30; day++)
+        {
+            notes.Append($"{day:00} 03 899 19\n{day:00} 05 761 29\n");
+            var v = guard.Observe(Call("write_file", JsonSerializer.Serialize(new { path = "D:/work/notes.md", content = notes.ToString() })), "已写入");
+            Assert.Equal(LoopVerdict.Ok, v);
+        }
+    }
+
+    [Fact]
+    public void RewritingWithoutGrowingIsStillCaughtAfterTheNotesStopGrowing()
+    {
+        var guard = new LoopGuard();
+        var content = "# 汇总\n" + new string('x', 200);
+        // 先正常追加几次
+        for (var i = 0; i < 5; i++)
+        {
+            content += new string('y', 50);
+            Assert.Equal(LoopVerdict.Ok, guard.Observe(Call("write_file", JsonSerializer.Serialize(new { path = "D:/out/report.md", content })), "已写入"));
+        }
+        // 之后原样重写、来回小改：长度不再明显增加，照样计数
+        var verdicts = Enumerable.Range(0, 8)
+            .Select(i => guard.Observe(Call("write_file", JsonSerializer.Serialize(new { path = "D:/out/report.md", content = content[..^5] + $"第{i}版" })), "已写入"))
+            .ToList();
+        Assert.Contains(LoopVerdict.Nudge, verdicts);
+        Assert.Equal(LoopVerdict.Stop, verdicts[^1]);
+    }
+
+    [Fact]
+    public void ShrinkingThenRegrowingToTheSameLengthIsNotProgress()
+    {
+        // 删掉一段再加回来：没有超过写过的最长版本，不算变长
+        var guard = new LoopGuard();
+        var full = new string('a', 500);
+        var verdicts = Enumerable.Range(0, 8)
+            .Select(i => guard.Observe(Call("write_file", JsonSerializer.Serialize(new { path = "D:/out/a.md", content = i % 2 == 0 ? full : full[..300] })), "已写入"))
+            .ToList();
+        Assert.Equal(LoopVerdict.Stop, verdicts[^1]);
     }
 
     [Fact]
