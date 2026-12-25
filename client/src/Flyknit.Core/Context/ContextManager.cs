@@ -355,14 +355,19 @@ public sealed class ContextManager
                 history[i] = CopyOf(m, m.Content, turnContext: null, reasoning: m.Reasoning);
                 changed++;
             }
-            else if (m.Role == ChatRole.Assistant && !string.IsNullOrEmpty(m.Reasoning))
+            else if (m.Role == ChatRole.Assistant && !string.IsNullOrEmpty(m.Reasoning) && m.Reasoning != TrimmedReasoning)
             {
-                history[i] = CopyOf(m, m.Content, m.TurnContext, reasoning: null);
+                // 带工具调用的回答留一个占位：思考内容只回传这一种（OpenAiSerializer），字段一直在，
+                // 这一轮模型第一次带着思考回答前后，发出去的前缀才一样（全清掉的话第二步会给它们补上空字段，缓存又断一次）
+                history[i] = CopyOf(m, m.Content, m.TurnContext, reasoning: m.ToolCalls.Count > 0 ? TrimmedReasoning : null);
                 changed++;
             }
         }
         return changed;
     }
+
+    /// <summary>较早的思考内容去掉后，带工具调用的回答上留的占位。</summary>
+    public const string TrimmedReasoning = "…";
 
     /// <summary>完整复制一条消息，只换正文、附带资料和思考。</summary>
     private static ChatMessage CopyOf(ChatMessage m, string content, string? turnContext, string? reasoning) => new()

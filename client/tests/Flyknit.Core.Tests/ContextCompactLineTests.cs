@@ -170,7 +170,9 @@ public class ContextCompactLineTests
         var users = history.Where(m => m.Role == ChatRole.User).ToList();
         Assert.All(users.Take(8), m => Assert.Null(m.TurnContext));
         Assert.Equal("相关技能（第 8 句的）：考勤汇总……", users[^1].TurnContext); // 当前这句的留着
-        Assert.All(history.Where(m => m.Role == ChatRole.Assistant), m => Assert.Null(m.Reasoning));
+        // 带工具调用的回答留占位（字段一直在，缓存前缀稳定），最终回答的思考直接去掉（本来就不回传）
+        Assert.All(history.Where(m => m.Role == ChatRole.Assistant), m =>
+            Assert.Equal(m.ToolCalls.Count > 0 ? ContextManager.TrimmedReasoning : null, m.Reasoning));
         // 工具调用、结果、回答原样：只去掉附带的东西
         Assert.Equal(originals.Select(m => m.Content), history.Select(m => m.Content));
         Assert.Equal(originals.Select(m => m.Id), history.Select(m => m.Id));
@@ -243,7 +245,23 @@ public class ContextCompactLineTests
         Assert.StartsWith("第 8 句", sent[current].Content);
         Assert.DoesNotContain(sent.Take(current), m => !string.IsNullOrEmpty(m.TurnContext));
         Assert.NotNull(sent[current].TurnContext);
-        Assert.DoesNotContain(sent.Take(current), m => !string.IsNullOrEmpty(m.Reasoning));
+        Assert.DoesNotContain(sent.Take(current), m => !string.IsNullOrEmpty(m.Reasoning) && m.Reasoning != ContextManager.TrimmedReasoning);
+    }
+
+    [Fact]
+    public void ThePrefixDoesNotChangeOnceTheModelStartsThinkingAgain()
+    {
+        // 第 9 句收完以后，这一轮第一步（还没有新的思考）和第二步（模型带着思考回答了一次）发出去的开头要一样
+        var history = Turns(9);
+        Manager(131_072).TrimEarlierRuns(history);
+        var step1 = OpenAiSerializer.ToMessages(history).Select(m => m!.ToJsonString()).ToList();
+
+        var call = new ToolCall("now", "read_file", "{\"path\":\"D:/kq/late.csv\"}");
+        history.Add(ChatMessage.Assistant("", new[] { call }, reasoning: "先读迟到名单"));
+        history.Add(ChatMessage.ToolResult(call, "名单"));
+        var step2 = OpenAiSerializer.ToMessages(history).Select(m => m!.ToJsonString()).ToList();
+
+        Assert.Equal(step1, step2.Take(step1.Count));
     }
 
     // ---------- 压缩后员工原话和最近用到的文件原样留着 ----------

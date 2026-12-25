@@ -41,7 +41,9 @@
 ### 2.3 较早几轮附带的东西整批去掉（`ContextManager.TrimEarlierRuns`）
 
 每轮开始时（`AgentLoop.Run.ExecuteAsync` 第一步之前）调用一次：去掉较早几轮员工消息上的 `TurnContext`
-和回答上的 `Reasoning`。工具调用、结果、回答正文都不动。
+和回答上的 `Reasoning`。工具调用、结果、回答正文都不动。思考内容只有带工具调用的回答会回传（`OpenAiSerializer`），
+这些回答留一个占位 `…`（`TrimmedReasoning`）：要是全清掉，这一轮模型第一次带着思考回答后，第二步会给它们补上
+空的 `reasoning_content` 字段，和第一步发出去的前缀对不上，缓存又断一次。
 
 改动已经发过的消息，会让模型服务商的提示词缓存从那里开始失效（Anthropic 的 `clear_at_least` 就是为了让
 「清掉的量值得这次缓存失效」）。所以不是每轮都收，而是**每 8 句话整批收一次**（`TrimEveryTurns`）：
