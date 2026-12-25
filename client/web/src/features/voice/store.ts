@@ -286,6 +286,8 @@ async function submit(text: string, answer = '') {
       if (!ok) awaitingRun = false
       else holdForRun()
     } else {
+      // 「打开 ERP」「点保存」「往下翻」这类本机快捷命令：对话模式先转成办事（宿主这一轮不问模型直接给出调用，照样过确认）
+      await quickToAgent(id, body)
       ok = await send(body, { noSplit: true })
     }
     if (!ok && voice.open) {
@@ -319,6 +321,21 @@ async function voiceConversation(): Promise<string> {
     return await ensureConversation()
   } finally {
     draftMode.mode = 'agent'
+  }
+}
+
+/** 快捷命令要办事模式才能执行：是对话模式就先转过去（问不到宿主就照原样发，交给 AI 判断） */
+async function quickToAgent(id: string, text: string) {
+  const c = state.conversations.find((x) => x.id === id)
+  if (!c || c.mode !== 'chat') return
+  const r = await bridge.voiceQuick(text).catch(() => null)
+  if (!r?.quick) return
+  try {
+    await bridge.setMode(id, 'agent')
+    setLocalMode(id, 'agent')
+    handedOff = true // 这句已经是办事了，不再走「回记号再转」
+  } catch {
+    // 转不过去就照原样发
   }
 }
 

@@ -45,6 +45,9 @@ public sealed class ChatMessage
     public List<ToolCall> ToolCalls { get; init; } = new();
     public string? ToolCallId { get; init; }
     public string? ToolName { get; init; }
+
+    /// <summary>工具结果：这一步没成功（没执行：被拦下、员工拒绝、停止、参数错；或执行失败）。不发送给模型。</summary>
+    public bool Failed { get; set; }
     public List<Attachment> Attachments { get; init; } = new();
     public DateTimeOffset CreatedAt { get; init; } = DateTimeOffset.Now;
 

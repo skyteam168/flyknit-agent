@@ -173,9 +173,11 @@ public sealed partial class AgentLoop
 
         ToolCall? MapLeakedCall(LeakedToolCall c) => MapLeaked(c, _tools);
 
-        void AppendTool(ToolCall call, string content, List<Attachment>? attachments = null)
+        // ok：工具真的执行成功了；没执行（拦下、拒绝、停止、参数错）和执行失败都是 false
+        void AppendTool(ToolCall call, string content, List<Attachment>? attachments = null, bool ok = false)
         {
             var m = ChatMessage.ToolResult(call, content);
+            m.Failed = !ok;
             if (attachments is { Count: > 0 })
             {
                 m.Attachments.AddRange(attachments);

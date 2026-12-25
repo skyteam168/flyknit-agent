@@ -212,21 +212,23 @@ public sealed unsafe class MacFloatingBall
     /// 任务状态：active 个任务在跑、pending 个操作等确认。只有一个任务且有计划时画完成比例的弧；
     /// 全部暂停时停转、显示暂停标记。鼠标停上去的提示文字是「标题 · 2/5 · 正在做的事」。
     /// </summary>
-    public void SetState(int active, int pending, IReadOnlyList<RunSnapshot> runs)
+    /// <param name="listening">语音对话正在听员工说：蓝色光圈（等确认优先）。</param>
+    public void SetState(int active, int pending, IReadOnlyList<RunSnapshot> runs, bool listening = false)
     {
         var pool = ObjC.objc_autoreleasePoolPush();
         try
         {
             var waiting = pending > 0;
             var busy = active > 0;
+            var hearing = listening && !waiting;
             var allPaused = runs.Count > 0 && runs.All(r => r.Paused);
             ObjC.SendBool(_badge, ObjC.Sel("setHidden:"), !waiting);
-            ObjC.SendBool(_pause, ObjC.Sel("setHidden:"), !allPaused);
+            ObjC.SendBool(_pause, ObjC.Sel("setHidden:"), !allPaused || hearing);
 
-            var (r, g, b) = waiting ? (0xF0, 0xA4, 0x3A) : allPaused ? (0x9A, 0xA1, 0xAC) : (0x0E, 0x9A, 0x8E);
+            var (r, g, b) = waiting ? (0xF0, 0xA4, 0x3A) : hearing ? (0x3B, 0x82, 0xF6) : allPaused ? (0x9A, 0xA1, 0xAC) : (0x0E, 0x9A, 0x8E);
             ObjC.Send(_halo, ObjC.Sel("setStrokeColor:"), ObjC.CgColor((byte)r, (byte)g, (byte)b));
-            ObjC.SendFloat(_halo, ObjC.Sel("setOpacity:"), busy || waiting ? 1 : 0);
-            Spin(busy && !allPaused);
+            ObjC.SendFloat(_halo, ObjC.Sel("setOpacity:"), busy || waiting || hearing ? 1 : 0);
+            Spin(busy && !allPaused && !hearing);
 
             var single = runs.Count == 1 ? runs[0] : null;
             var showArc = single is { Total: > 0, Done: > 0 };
@@ -235,7 +237,7 @@ public sealed unsafe class MacFloatingBall
             {
                 ObjC.SendDouble(_arc, ObjC.Sel("setStrokeEnd:"), Math.Clamp((double)single!.Done / single.Total, 0, 1));
             }
-            ObjC.Send(_view, ObjC.Sel("setToolTip:"), ObjC.Str(Tip(runs, waiting)));
+            ObjC.Send(_view, ObjC.Sel("setToolTip:"), ObjC.Str(hearing ? NativeStrings.T("ball.listening") : Tip(runs, waiting)));
         }
         finally
         {

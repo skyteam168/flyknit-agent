@@ -12,12 +12,13 @@ namespace Flyknit.Client.Services;
 
 /// <summary>
 /// 电脑操作（computer use，docs/computer-use.md）：IT 在安全中心打开「电脑操作」（默认关）后，办事对话里才有 desktop_* 工具。
-/// 每个对话一个 UI Automation 驱动（编号各管各的）；AI 操作时屏幕顶部显示提示条，员工点「停止」或按实体 Esc 立刻停掉这个任务。
+/// 每个对话一个 UI Automation 驱动（编号各管各的）；AI 操作时屏幕顶部显示提示条，员工点「停止」、按实体 Esc、或者在 AI 动手时自己动鼠标，立刻停掉这个任务。
 /// 能操作哪些程序：命令策略里的 desktop_apps（IT 后台设置）；确认粒度：安全中心「每一步都先确认」。
 /// </summary>
 public sealed partial class AgentHost
 {
-    private readonly ConcurrentDictionary<string, UiaDesktopDriver> _desktopDrivers = new();
+    // 每个对话的驱动外面包一层接管判断（员工动鼠标就停，Core DesktopTakeover）
+    private readonly ConcurrentDictionary<string, DesktopTakeover> _desktopDrivers = new();
     private DesktopBanner? _desktopBanner;
     private AiPointer? _aiPointer;
 
@@ -39,7 +40,7 @@ public sealed partial class AgentHost
         {
             return null;
         }
-        return _desktopDrivers.GetOrAdd(conv.Id, id => new UiaDesktopDriver(window => ShowDesktopBanner(id, window), ShowAiPointer));
+        return _desktopDrivers.GetOrAdd(conv.Id, id => new DesktopTakeover(new UiaDesktopDriver(window => ShowDesktopBanner(id, window), ShowAiPointer)));
     }
 
     private void ShowDesktopBanner(string conversationId, DesktopWindow window)
@@ -89,8 +90,13 @@ public sealed partial class AgentHost
             _desktopBanner = new DesktopBanner();
             _desktopBanner.StopRequested += id =>
             {
+                if (_desktopDrivers.TryGetValue(id, out var takeover))
+                {
+                    takeover.Disarm();
+                }
                 Stop(id);
             };
+            _desktopBanner.TakeoverFor = id => _desktopDrivers.TryGetValue(id, out var takeover) ? takeover : null;
             // 任务结束（做完、停止、出错）：提示条收起，这个对话的编号作废（下次重新读）
             RunFinished += info =>
             {
@@ -102,6 +108,8 @@ public sealed partial class AgentHost
                 });
             };
         }
-        _desktopBanner.ShowFor(conversationId, window.Title, window.Handle);
+        // AI 真在动手时请员工别动；只是在看、在指给员工看时，员工照常操作（不然「指给我看」时提示条叫员工别动）
+        var handsOn = _desktopDrivers.TryGetValue(conversationId, out var takeover) && takeover.HandsOn;
+        _desktopBanner.ShowFor(conversationId, window.Title, window.Handle, handsOn);
     }
 }

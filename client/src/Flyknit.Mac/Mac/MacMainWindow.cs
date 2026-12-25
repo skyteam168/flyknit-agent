@@ -135,6 +135,8 @@ public sealed class MacMainWindow : IWindowActions
         });
         // 任务换了一步、计划有进展、暂停 / 继续：悬浮球的进度跟着变
         host.RunStatusChanged += () => Dispatcher.BeginInvoke(UpdateBall);
+        // 语音对话在听：悬浮球亮蓝色
+        host.Voice.ListeningChanged += _ => Dispatcher.BeginInvoke(UpdateBall);
     }
 
     /// <summary>加载界面并进入消息循环；真的退出后返回。必须在主线程上调。silent：开机自启，只放菜单栏图标。</summary>
@@ -617,7 +619,7 @@ public sealed class MacMainWindow : IWindowActions
     private void UpdateBall()
     {
         var runs = _host.RunSnapshots();
-        _ball?.SetState(_activeRuns, _pendingConfirms, runs);
+        _ball?.SetState(_activeRuns, _pendingConfirms, runs, _host.Voice.Listening);
         if (_taskPanel is { IsVisible: true } panel)
         {
             panel.Update(runs);

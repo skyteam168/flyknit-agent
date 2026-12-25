@@ -101,6 +101,12 @@ public sealed class RunContribution
 
     /// <summary>这一轮结束（不管成功、失败、停止）时调用，用来收拾这一轮的状态。</summary>
     public Action? OnEnd { get; init; }
+
+    /// <summary>
+    /// 包一层这一轮用的模型网关：只能替换「模型说了什么」（比如语音快捷命令直接给出一个工具调用、不问模型），
+    /// 工具调用照样过 <see cref="AgentLoop"/> 的全部闸门（禁止规则、分级、权限、确认、审计），不能借它跳过确认。null = 不包。
+    /// </summary>
+    public Func<Gateway.IChatGateway, Gateway.IChatGateway>? WrapGateway { get; init; }
 }
 
 /// <summary>
@@ -230,6 +236,10 @@ public sealed class RunAssembly : IDisposable
 
     /// <summary>所有扩展给的 token 上限里最小的；都没给为 null。</summary>
     public long? MaxRunTokens => _parts.Select(p => p.Part.MaxRunTokens).Where(t => t is not null).Min();
+
+    /// <summary>按出场顺序把扩展的网关包装套上去（先出场的在里层）；都没给就原样返回。</summary>
+    public Gateway.IChatGateway WrapGateway(Gateway.IChatGateway gateway) =>
+        _parts.Aggregate(gateway, (g, p) => p.Part.WrapGateway?.Invoke(g) ?? g);
 
     /// <summary>有扩展要筛这一轮的工具表。</summary>
     public bool FiltersTools => _parts.Any(p => p.Part.AllowTool is not null);

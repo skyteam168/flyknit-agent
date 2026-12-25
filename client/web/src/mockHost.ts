@@ -2679,6 +2679,8 @@ const mockMigrationHistory: Record<string, unknown>[] = []
         voicePrefs.wake = !!p.wake
         voicePrefs.bargeIn = !!p.bargeIn
         return voicePrefsView()
+      case 'voice.quick':
+        return { quick: /^(打开|点|点击|往下翻|往上翻)/.test(String(p.text ?? '')) }
       case 'voice.confirmable': {
         const ok = new URLSearchParams(location.search).has('voiceconfirm') && confirmCards.has(p.requestId)
         if (ok) voiceNext = '确认'

@@ -146,3 +146,37 @@ AI 自己的声音怎么不被当成员工的话，见「回声与打断」。
 - 方法：`voice.speech {state: 'say'|'quiet', text}`（界面告诉宿主 AI 在念什么、念完了没有）。
 - 事件：`voice.wake {phrase}`、`voice.bargein {turn, candidate}`、`voice.bargein.confirm {turn}`、`voice.bargein.false {turn}`、`voice.echo {turn}`；`voice.utterance` 多了 `answer`（`yes` / `no` / `end` / 空）。
 - 开发预览：`?voicewake`、`?voiceconfirm`、`?bargein`、`?bargefalse`、`?wakeproblem`。
+
+## 第三期：一句话办（Skydive 对标第 3 期）
+
+语音对话开着、AI 在操作别的程序时（主窗口被盖住），员工靠悬浮球看状态、靠说话指挥，动鼠标就收回控制。
+没有新的安全中心开关：快捷命令只在 `voice_chat` 开着、语音对话的那个办事对话里出现，点击 / 翻页还要「电脑操作」开着；接管只会让任务停下。
+
+### 本机快捷命令（不问模型）
+
+- `Flyknit.Core/Voice/VoiceQuickCommands.cs`：`QuickCommands.Parse` 认很短的一句（规整后不超过 24 个字），三种：
+  打开程序（「打开 ERP」「mở Excel」「open Outlook」→ `open_app`）、点按钮（「点保存」「bấm Lưu」「click Save」→ `desktop_click`）、
+  翻页（「往下翻」「cuộn xuống」「scroll up」→ `desktop_scroll`）。带「然后 / 再 / 和 / rồi / and」的、长句、普通的话一律不认，交给模型。
+- 点按钮：在上一次读到的窗口里找名字**正好相同**（规整后）、能点、不是密码框的控件，而且只能有一个；找不到 / 有好几个 / 还没读过窗口就交给模型（它会读窗口、看图）。
+- 运行扩展 `VoiceQuickCommandExtension`：只在正在语音对话的那个办事对话、员工刚说的这一句、员工在场（不是定时任务）时出场，
+  认出来就给这一轮的网关包一层（`RunContribution.WrapGateway`，docs/extension-architecture.md）：
+  - 第一次问模型时直接回这个工具调用（这一轮的工具表里没有这个工具，比如没开电脑操作，就照常问模型）；
+  - 调用照样过办事循环的全部闸门：禁止规则、分级、权限、程序白名单、确认（「点保存」照样弹确认）、审计；
+  - 工具做成了（工具结果 `ChatMessage.Failed = false`，办事循环记的，不发给模型）回一句固定的话（「好了，点了「保存」。」）结束；
+    没做成（拦下、员工拒绝、出错）就从那以后全部照常问模型，它看得到结果，接着办或说明原因。
+- 语音对话默认是「对话」模式：界面发之前先问宿主 `voice.quick {text}`（只是提示），是快捷命令就先把对话转成办事再发，不走「回记号再转」；
+  这一轮开始时宿主自己再认一遍，界面说了不算。
+
+### 员工一动鼠标就停
+
+见 docs/computer-use.md 第 3 节第 7 条：AI 真动过手以后，员工动鼠标（或按 Esc）立刻停下这个任务；指给员工看时不算。
+
+### 悬浮球状态
+
+- 「在听」：`VoiceFeature.Listening` / `ListeningChanged`（开始听一句、听完），悬浮球亮蓝色、一呼一吸，提示「在听，你说吧」；
+- 「在做」：原来的青色转圈；「等你确认」：原来的琥珀色小点，优先于「在听」。Windows `FloatingBall.SetState(busy, waiting, listening)`、Mac `MacFloatingBall.SetState(…, listening)`。
+
+### 还没做
+
+- 实时模型：画面有变化时每秒 1～2 张发给实时模型、边看边说（要服务端新场景、实时视觉模型），留到下一轮；现在还是「说一句 → 办事循环 → 读窗口 / 看图」。
+- 没验证过的：真机上鼠标钩子的灵敏度（80 像素 / 600ms 按经验定的）、各种鼠标驱动有没有不带模拟标记的移动。
