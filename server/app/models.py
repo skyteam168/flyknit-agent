@@ -162,8 +162,9 @@ class UsageDaily(Base):
     scene: Mapped[str] = mapped_column(String(20))
     prompt_tokens: Mapped[int] = mapped_column(Integer, default=0)
     completion_tokens: Mapped[int] = mapped_column(Integer, default=0)
-    #: 输入里命中提示词缓存的部分（包含在 prompt_tokens 里）。额度设置打开「缓存命中按一成计」时用它折算
-    cached_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    #: 输入里命中提示词缓存的部分（包含在 prompt_tokens 里）。额度设置打开「缓存命中按一成计」时用它折算。
+    #: server_default：升级时没跟着更新的写法（老版本、迁移脚本里的原始 INSERT）不写这一列也能插入
+    cached_tokens: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
     requests: Mapped[int] = mapped_column(Integer, default=0)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
