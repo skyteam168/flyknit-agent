@@ -79,6 +79,10 @@ function fmt(n: number) {
 }
 
 const total = computed(() => Math.max(1, usage.value?.contextLength ?? 1))
+const cachedPercent = computed(() => {
+  const run = usage.value?.lastRun
+  return run && run.promptTokens > 0 ? Math.round((run.cachedTokens / run.promptTokens) * 100) : 0
+})
 const used = computed(() => usage.value?.used ?? 0)
 const percent = computed(() => Math.min(100, Math.round((used.value / total.value) * 100)))
 /** 自动整理预留：门槛以上到上下文长度这一段（包括给回答留的） */
@@ -196,6 +200,11 @@ async function compact() {
           <p class="muted small">{{ nearlyFull ? t('ui.session.compactSoon') : t('ui.session.untilCompact', { n: fmt(free) }) }}</p>
           <p v-if="biggest" class="tip small">{{ t('ui.session.biggest', { tool: biggest.tool, n: fmt(biggest.tokens), what: biggest.label }) }}</p>
           <p v-if="!showDetails" class="muted small">{{ t('ui.session.simple') }}</p>
+          <!-- 上次回答实际花了多少：AI 每走一步都把整段对话重发一遍，所以是「步数 × 对话长度」 -->
+          <div v-if="usage.lastRun" class="last-run">
+            <span>{{ t('ui.session.lastRun', { steps: usage.lastRun.steps, sent: fmt(usage.lastRun.promptTokens), out: fmt(usage.lastRun.completionTokens) }) }}</span>
+            <span v-if="cachedPercent > 0" class="muted small">{{ t('ui.session.lastRunCached', { p: cachedPercent }) }}</span>
+          </div>
 
           <!-- 详细：每一块占多少，系统提示和工具定义还能再展开 -->
           <div v-if="showDetails && detailsAllowed" class="details">
@@ -436,6 +445,14 @@ async function compact() {
   background: var(--bg);
   color: var(--text);
   font: inherit;
+}
+.last-run {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  align-items: baseline;
+  margin: 6px 0 2px;
+  font-size: calc(12.5px * var(--font-scale));
 }
 .usage-line {
   display: flex;

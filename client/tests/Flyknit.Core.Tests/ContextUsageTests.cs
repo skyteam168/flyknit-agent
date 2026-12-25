@@ -210,4 +210,56 @@ public class ContextUsageTests
         Assert.Equal(0, gateway.Calls);
         Assert.Equal(3, history.Count);
     }
+
+    private static ContextUsageReport Empty() =>
+        ContextUsage.Measure(Array.Empty<(string, string)>(), Array.Empty<ITool>(), new[] { ChatMessage.User("考勤") }, 1_048_576, 200_000, 8192);
+
+    [Fact]
+    public void TheLastRunCostIsRecordedWithCacheHits()
+    {
+        var report = Empty().WithRun(RunCost.Of(new TokenUsage(300_000, 2_000, 250_000), steps: 6), compacted: false, previous: null);
+
+        Assert.Equal(new RunCost(6, 300_000, 250_000, 2_000), report.LastRun);
+        Assert.Equal(0, report.Compactions);
+        Assert.False(report.SuggestNewTask);
+        // 没报用量（老服务端、出错）时不记，也不顶掉上一次的
+        Assert.Null(RunCost.Of(null, 3));
+        Assert.Equal(report.LastRun, Empty().WithRun(null, false, report).LastRun);
+    }
+
+    [Fact]
+    public void ItSuggestsANewTaskAfterTwoAutomaticCompactions()
+    {
+        var first = Empty().WithRun(RunCost.Of(new TokenUsage(100_000, 500), 2), compacted: true, previous: null);
+        Assert.Equal(1, first.Compactions);
+        Assert.False(first.SuggestNewTask);
+
+        // 对话部分换掉（手动整理、又聊了几句）时次数和花费跟着
+        var reshaped = first.WithConversation(new[] { ChatMessage.User("继续") });
+        Assert.Equal(1, reshaped.Compactions);
+        Assert.Equal(first.LastRun, reshaped.LastRun);
+
+        var second = Empty().WithRun(RunCost.Of(new TokenUsage(100_000, 500), 2), compacted: true, previous: reshaped);
+        Assert.Equal(2, second.Compactions);
+        Assert.True(second.SuggestNewTask);
+    }
+
+    [Fact]
+    public void ItSuggestsANewTaskWhenOneAnswerSentAMillionTokens()
+    {
+        Assert.True(Empty().WithRun(RunCost.Of(new TokenUsage(1_200_000, 3_000, 1_000_000), 14), false, null).SuggestNewTask);
+        Assert.False(Empty().WithRun(RunCost.Of(new TokenUsage(900_000, 3_000), 14), false, null).SuggestNewTask);
+    }
+
+    [Fact]
+    public void TheHintAndCostSurviveTheRoundTripToTheInterface()
+    {
+        var report = Empty().WithRun(RunCost.Of(new TokenUsage(1_500_000, 1, 0), 9), true, null);
+        var json = System.Text.Json.JsonSerializer.Serialize(report, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+        Assert.Contains("\"suggestNewTask\":true", json);
+        Assert.Contains("\"lastRun\":{\"steps\":9,\"promptTokens\":1500000,\"cachedTokens\":0", json);
+        var back = System.Text.Json.JsonSerializer.Deserialize<ContextUsageReport>(json, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))!;
+        Assert.Equal(1, back.Compactions);
+        Assert.Equal(report.LastRun, back.LastRun);
+    }
 }

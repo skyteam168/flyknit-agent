@@ -3792,7 +3792,7 @@ const mockMigrationHistory: Record<string, unknown>[] = []
             ...(compacted ? [part('summary', '较早对话的摘要', 2600)] : []),
           ]),
         ]
-        return { contextLength: 131072, reserveOutput: 8192, compactAt: 92160, parts, used: parts.reduce((a, x) => a + x.tokens, 0), lastPromptTokens: compacted ? null : 118430, measuredAt: now() }
+        return { contextLength: 131072, reserveOutput: 8192, compactAt: 92160, parts, used: parts.reduce((a, x) => a + x.tokens, 0), lastPromptTokens: compacted ? null : 118430, measuredAt: now(), lastRun: { steps: 9, promptTokens: 912400, cachedTokens: 801300, completionTokens: 6120 }, compactions: 2, suggestNewTask: !compacted }
       }
       case 'plugins.list':
         return {

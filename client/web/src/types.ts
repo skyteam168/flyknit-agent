@@ -960,6 +960,12 @@ export interface ContextUsage {
   used: number
   lastPromptTokens: number | null
   measuredAt: string
+  /** 最近一次回答实际花了多少（模型服务报的）。老版本宿主没有 */
+  lastRun?: { steps: number; promptTokens: number; cachedTokens: number; completionTokens: number } | null
+  /** 办事过程中自动整理过几次 */
+  compactions?: number
+  /** 对话太长了，提醒员工换个新对话（只提醒不拦） */
+  suggestNewTask?: boolean
 }
 
 /** AI 用选项提问：一次 1～4 个问题，每个 2～4 个选项；界面自动加「其他（自己输入）」 */

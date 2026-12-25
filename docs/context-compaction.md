@@ -51,6 +51,21 @@
 （`HeadlessTests.SecondTurnStartsWithExactlyWhatTheFirstTurnSent` 守着第二轮）。
 收的是副本（原地替换列表元素），对话记录里照样完整。旧工具输出不在这里收，交给 `PrepareAsync` 原有的分批裁剪。
 
+### 2.4 让员工看到花了多少、提醒换新对话（`ContextUsageReport.LastRun` / `SuggestNewTask`）
+
+每次回答结束，宿主（`AgentHost.RecordContextUsage`）把这次回答的 `AgentRunResult.Usage`、`Steps` 记成 `RunCost`
+（调了几次模型、一共发了多少、其中缓存命中多少、模型写了多少），放进「会话信息」的用量记录；这次回答里自动整理过的，
+`Compactions` 加一（接着上一份记录数，员工手动整理不算）。
+
+- 「会话信息」→「对话记忆」下面显示：上次回答调了几次模型、一共发了多少、AI 写了多少、多少命中缓存。
+- `SuggestNewTask`：自动整理过 2 次，或者上次回答就发了 100 万以上时为真。办事对话在输入框上方提醒一句
+  「不相干的事换个新对话」，带「新建任务」按钮（`components/LongChatHint.vue`）。只提醒不拦，点掉以后这个对话本次打开期间不再提醒。
+
+### 2.5 工具结果太长（已有，没改）
+
+工具结果超过 8000 字时完整内容存成文件，交给模型的是开头、结尾和路径，要看中间再分段读（`ToolOutputSpill`）；
+`read_file` 本身最多 1.2 万字（`ToolResult.DefaultMaxChars`）。
+
 ## 3. 不会影响任务完成的几层保护
 
 - 最近 4 条工具结果、最近约 25% 预算的消息保留原文；员工说「继续」时接得上。

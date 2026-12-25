@@ -73,6 +73,9 @@ public sealed partial class AgentHost
                 context?.CompactThreshold ?? ContextManager.CompactThresholdFor(options, length),
                 options.ReserveOutputTokens,
                 last);
+            // 这次回答实际花了多少、自动整理过几次（接着上一份记录数）：会话信息里显示，太长时提醒换新对话
+            var previous = Store.GetContextUsage(id) is { Length: > 0 } old ? JsonSerializer.Deserialize<ContextUsageReport>(old, UsageJson) : null;
+            report = report.WithRun(RunCost.Of(result.Usage, result.Steps), result.Compaction is not null, previous);
             SaveContextUsage(id, report, events);
         }
         catch (Exception ex)
@@ -243,6 +246,8 @@ public sealed partial class AgentHost
                     CompactAt = updated.CompactAt,
                     Parts = parts,
                     LastPromptTokens = null, // 整理后还没发过请求
+                    LastRun = updated.LastRun,
+                    Compactions = updated.Compactions,
                 };
             }
             SaveContextUsage(id, updated, events);
