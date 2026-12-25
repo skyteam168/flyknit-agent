@@ -131,6 +131,25 @@ public class RunBudgetTests : IDisposable
     }
 
     [Fact]
+    public void ShortPerFileNotesAreProgressButTheSameLineOverAndOverIsNot()
+    {
+        // 评测里逐个日志记一条「m35 无报警」，只有十几个字；以前按 20 字的门槛算，写满 8 次就被停
+        var guard = new LoopGuard();
+        for (var i = 1; i <= 60; i++)
+        {
+            var args = JsonSerializer.Serialize(new { path = "_scan_notes.md", content = $"m{i:00} 无报警\n", append = true });
+            Assert.Equal(LoopVerdict.Ok, guard.Observe(Call("write_file", args), "已追加"));
+        }
+
+        // 同一行一遍遍追加：参数和结果都一样，由「同样调用、同样结果」那条规则停下
+        var same = new LoopGuard();
+        var verdicts = Enumerable.Range(0, 6)
+            .Select(_ => same.Observe(Call("write_file", JsonSerializer.Serialize(new { path = "n.md", content = "m01 无报警\n", append = true })), "已追加"))
+            .ToList();
+        Assert.Equal(LoopVerdict.Stop, verdicts[^1]);
+    }
+
+    [Fact]
     public void SmallEditsAndEmptyAppendsAreStillCounted()
     {
         // 来回改一两个字、追加空内容：文件没有明显变长，照样计数、最后停下

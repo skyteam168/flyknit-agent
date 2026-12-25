@@ -54,6 +54,12 @@ public sealed class LoopGuard
     public int RewriteStopAt { get; init; } = 8;
     public int GrowthChars { get; init; } = 20;
 
+    /// <summary>
+    /// 追加、按片段插入至少多出这么多字才算补了新内容。评测里逐个文件记「m35 无报警」只有十几个字，
+    /// 按 <see cref="GrowthChars"/> 算会被当成空转停下（模型甚至在总结里请求「别让我每读一个文件就记笔记」）。
+    /// </summary>
+    public int AppendChars { get; init; } = 4;
+
     /// <summary>按目标（文件路径）计数的工具：参数里的内容每次都不同，只看写的是哪个文件。</summary>
     public static readonly HashSet<string> TargetTools = new(StringComparer.Ordinal) { "write_file", "edit_file", "delete_path", "create_document", "edit_document", "convert_document" };
 
@@ -153,8 +159,12 @@ public sealed class LoopGuard
             var seen = _sizes.TryGetValue(key, out var was);
             var size = write.Kind == WriteKind.Replace ? write.Chars : was.Size + write.Chars;
             _sizes[key] = (Math.Max(0, size), Math.Max(was.Longest, size));
-            // 第一次见到这个文件只是建起来，不算「变长」；之后超过到过的最长长度才算在补新内容
-            if (seen && size >= was.Longest + GrowthChars)
+            // 第一次见到这个文件只是建起来，不算「变长」；之后超过到过的最长长度才算在补新内容。
+            // 整份重写要多出 GrowthChars 个字（防来回改）；追加 / 插入本身就是在加新内容，一条「m35 无报警」这么短也算
+            var grew = write.Kind == WriteKind.Replace
+                ? seen && size >= was.Longest + GrowthChars
+                : write.Chars >= AppendChars && size > was.Longest;
+            if (grew)
             {
                 return LoopVerdict.Ok;
             }
