@@ -23,13 +23,16 @@ public sealed partial class AgentHost
 
     private bool DesktopEnabled => Security.On(SecuritySettings.ComputerUse, fallback: false);
 
+    /// <summary>「指给我看」（只读 + 指，AI 不点）。和「电脑操作」各自独立，两个都开时两种都有。</summary>
+    private bool DesktopGuideEnabled => Security.On(SecuritySettings.ComputerGuide, fallback: false);
+
     private DesktopOptions DesktopOptionsNow() =>
         new(_policy.Config.DesktopApps, Security.On(SecuritySettings.ComputerUseConfirmAll, fallback: true));
 
     /// <summary>这个对话能不能用电脑操作：办事对话、IT 打开了开关、界面已就绪（提示条要能显示）。</summary>
     private IDesktopDriver? DesktopFor(Conversation conv)
     {
-        if (conv.Mode != ConversationMode.Agent || Events is null || !DesktopEnabled || System.Windows.Application.Current is null)
+        if (conv.Mode != ConversationMode.Agent || Events is null || !(DesktopEnabled || DesktopGuideEnabled) || System.Windows.Application.Current is null)
         {
             return null;
         }
@@ -66,8 +69,9 @@ public sealed partial class AgentHost
         }
         try
         {
-            var text = NativeStrings.T("ai.pointer." + (verb == "type" ? "type" : "click")).Replace("{label}", label.Length > 0 ? label : "…");
-            app.Dispatcher.Invoke(() => (_aiPointer ??= new AiPointer()).MoveTo(x, y, text), DispatcherPriority.Send, CancellationToken.None, TimeSpan.FromSeconds(1));
+            var guide = verb == "guide";
+            var text = NativeStrings.T("ai.pointer." + (guide ? "guide" : verb == "type" ? "type" : "click")).Replace("{label}", label.Length > 0 ? label : "…");
+            app.Dispatcher.Invoke(() => (_aiPointer ??= new AiPointer()).MoveTo(x, y, text, guide), DispatcherPriority.Send, CancellationToken.None, TimeSpan.FromSeconds(1));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

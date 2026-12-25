@@ -249,6 +249,33 @@ public sealed partial class MacDesktopDriver : IDesktopDriver
         }
     }), ct);
 
+    /// <summary>「指给我看」：AI 鼠标指到控件上并停在那里，不点、不填、不发任何输入。</summary>
+    public Task<DesktopActionResult> PointAsync(int index, string text, CancellationToken ct) => Task.Run(() => Pooled(() =>
+    {
+        lock (_gate)
+        {
+            if (Last is not { } last)
+            {
+                return DesktopActionResult.Fail("还没有读过窗口：先用 desktop_read 读取要操作的窗口");
+            }
+            if (_onPoint is null)
+            {
+                return DesktopActionResult.Fail("这台电脑还不能「指给你看」");
+            }
+            if (!_map.TryGetValue(index, out var el) || last.Element(index) is null)
+            {
+                return DesktopActionResult.Fail($"没有编号为 {index} 的控件（编号只对最近一次读取有效），请重新读取窗口", last);
+            }
+            if (Bounds(el) is null)
+            {
+                return DesktopActionResult.Fail($"[{index}] 现在不在屏幕上（可能要先滚动到它），可以先请员工滚动", last);
+            }
+            _onAction(last.Window);
+            PointAt(el, "guide", text);
+            return DesktopActionResult.Done(last);
+        }
+    }), ct);
+
     // ---------- 公共流程 ----------
 
     private Task<DesktopActionResult> Act(int index, string verb, Func<IntPtr, DesktopWindow, string?> action, CancellationToken ct) => Task.Run(() => Pooled(() =>

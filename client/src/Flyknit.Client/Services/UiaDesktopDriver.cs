@@ -357,6 +357,44 @@ public sealed class UiaDesktopDriver : IDesktopDriver
         return After(Last.Window);
     }, ct);
 
+    /// <summary>「指给我看」：AI 鼠标指到控件上并停在那里，不点、不填、不切前台、不发任何输入。</summary>
+    public Task<DesktopActionResult> PointAsync(int index, string text, CancellationToken ct) => Task.Run(() =>
+    {
+        if (Last is null)
+        {
+            return DesktopActionResult.Fail("还没有读过窗口：先用 desktop_read 读取");
+        }
+        if (_onPoint is null)
+        {
+            return DesktopActionResult.Fail("这台电脑还不能「指给你看」");
+        }
+        AutomationElement? el;
+        lock (_gate)
+        {
+            _map.TryGetValue(index, out el);
+        }
+        if (el is null)
+        {
+            return DesktopActionResult.Fail($"找不到编号 [{index}] 的控件，请重新读取窗口", Last);
+        }
+        _onAction(Last.Window);
+        ct.ThrowIfCancellationRequested();
+        try
+        {
+            var r = el.Current.BoundingRectangle;
+            if (r.IsEmpty || double.IsInfinity(r.Width) || r.Width < 1 || r.Height < 1 || el.Current.IsOffscreen)
+            {
+                return DesktopActionResult.Fail($"[{index}] 现在不在屏幕上（可能要先滚动到它，或者窗口被最小化了），可以先请员工滚动或把窗口打开", Last);
+            }
+        }
+        catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException or COMException)
+        {
+            return DesktopActionResult.Fail("界面可能变了，请重新读取窗口", Last);
+        }
+        PointAt(el, "guide", text);
+        return DesktopActionResult.Done(Last);
+    }, ct);
+
     private Task<DesktopActionResult> Act(int index, string verb, Func<AutomationElement, DesktopWindow, string?> action, CancellationToken ct) => Task.Run(() =>
     {
         if (Last is null)
@@ -395,7 +433,7 @@ public sealed class UiaDesktopDriver : IDesktopDriver
     }, ct);
 
     /// <summary>AI 鼠标滑到控件上，等它到位（约 0.35 秒）再动手。只是显示，出错不影响操作。</summary>
-    private void PointAt(AutomationElement el, string verb)
+    private void PointAt(AutomationElement el, string verb, string? label = null)
     {
         if (_onPoint is null)
         {
@@ -410,7 +448,7 @@ public sealed class UiaDesktopDriver : IDesktopDriver
             }
             // 按钮点中间；输入框指在左边一点（像人去点输入框那样）
             var x = verb == "type" ? r.Left + Math.Min(r.Width / 2, 24) : r.Left + r.Width / 2;
-            _onPoint((int)x, (int)(r.Top + r.Height / 2), verb, el.Current.Name ?? "");
+            _onPoint((int)x, (int)(r.Top + r.Height / 2), verb, label ?? el.Current.Name ?? "");
             Thread.Sleep(380);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

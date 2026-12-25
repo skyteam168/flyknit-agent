@@ -20,6 +20,10 @@ namespace Flyknit.Client.Windows;
 public sealed class AiPointer : Window
 {
     private static readonly Color Indigo = Color.FromRgb(0x1E, 0x66, 0xFD);
+    // 「指给我看」用绿色：员工一眼分得清「AI 在点」和「请你点这里」
+    private static readonly Color Guide = Color.FromRgb(0x16, 0xA3, 0x4A);
+    private readonly SolidColorBrush _fill = new(Indigo);
+    private readonly DispatcherTimer _pulse = new() { Interval = TimeSpan.FromSeconds(1.6) };
     private readonly TextBlock _label = new() { Foreground = Brushes.White, FontSize = 12, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 280 };
     private readonly Ellipse _ring = new() { Width = 28, Height = 28, Stroke = new SolidColorBrush(Color.FromRgb(0x3B, 0x82, 0xFF)), StrokeThickness = 2, Opacity = 0, RenderTransformOrigin = new Point(0.5, 0.5) };
     private readonly DispatcherTimer _glide = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(15) };
@@ -53,7 +57,7 @@ public sealed class AiPointer : Window
         var arrow = new Path
         {
             Data = Geometry.Parse("M0,0 L0,19 L5.5,14 L9,22 L12.5,20.5 L9,13 L17,13 Z"),
-            Fill = new SolidColorBrush(Indigo),
+            Fill = _fill,
             Stroke = Brushes.White,
             StrokeThickness = 2,
             StrokeLineJoin = PenLineJoin.Round,
@@ -64,7 +68,7 @@ public sealed class AiPointer : Window
         canvas.Children.Add(arrow);
         var bubble = new Border
         {
-            Background = new SolidColorBrush(Indigo),
+            Background = _fill,
             CornerRadius = new CornerRadius(10),
             Padding = new Thickness(9, 3, 9, 4),
             Child = _label,
@@ -75,6 +79,7 @@ public sealed class AiPointer : Window
         Content = canvas;
 
         _glide.Tick += (_, _) => Step();
+        _pulse.Tick += (_, _) => Ripple();
         _fade.Tick += (_, _) =>
         {
             _fade.Stop();
@@ -82,10 +87,19 @@ public sealed class AiPointer : Window
         };
     }
 
-    /// <summary>滑到屏幕上的 (x, y)（物理像素），说明文字换成 <paramref name="text"/>。</summary>
-    public void MoveTo(int x, int y, string text)
+    /// <summary>
+    /// 滑到屏幕上的 (x, y)（物理像素），说明文字换成 <paramref name="text"/>。
+    /// <paramref name="guide"/>：「指给我看」，绿色、一直停在那里一下下地闪（等员工自己点），不自己淡掉。
+    /// </summary>
+    public void MoveTo(int x, int y, string text, bool guide = false)
     {
         _label.Text = text;
+        _fill.Color = guide ? Guide : Indigo;
+        _pulse.Stop();
+        if (guide)
+        {
+            _pulse.Start();
+        }
         BeginAnimation(OpacityProperty, null);
         Opacity = 1;
         if (!IsVisible)
@@ -109,7 +123,10 @@ public sealed class AiPointer : Window
         _glideStart = DateTime.Now;
         _glide.Start();
         _fade.Stop();
-        _fade.Start();
+        if (!guide)
+        {
+            _fade.Start();
+        }
         Step();
     }
 
@@ -117,6 +134,7 @@ public sealed class AiPointer : Window
     {
         _glide.Stop();
         _fade.Stop();
+        _pulse.Stop();
         _placed = false;
         Hide();
     }

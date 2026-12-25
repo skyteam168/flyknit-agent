@@ -368,6 +368,14 @@ SETTINGS: tuple[Setting, ...] = (
              "「仅可查看」权限下不能填写和提交；AI 操作时屏幕顶部有提示条，员工随时可以点「停止」。默认关闭。",
     ),
     Setting(
+        key="computer_guide", kind="bool", default=False, locked=True,
+        title="指给我看（AI 指出点哪里，员工自己操作）",
+        risk="打开后，办事模式下员工可以让 AI「教我怎么做」：AI 读取 IT 允许的程序窗口（和「电脑操作」同一份「允许的程序」名单），"
+             "用绿色的 AI 鼠标指出下一步点哪里、填什么，由员工自己点、自己填；AI 看到界面变化后再指下一步。"
+             "AI 自己不点击、不填写、不按键，不改程序里的任何东西，适合新员工培训和老系统上手。只开这一项时 AI 只能指、不能代操作；"
+             "和「电脑操作」一起开时两种都有，员工说「教我 / 指给我看」时只指不点。员工按 Esc 或点提示条上的「停止」立刻结束。默认关闭。",
+    ),
+    Setting(
         key="demonstrations", kind="bool", default=False, locked=True,
         title="演示一遍，AI 学会",
         risk="打开后，员工可以在 AI 浏览器或 Windows 程序里操作一遍，FlyknitBuddy 录下点了什么、在哪里填了什么、选了什么，"
