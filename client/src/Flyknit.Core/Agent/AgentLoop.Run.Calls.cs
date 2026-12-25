@@ -372,7 +372,7 @@ public sealed partial class AgentLoop
                     }
                 }
             }
-            AppendTool(call, text, images);
+            AppendTool(call, text, images, ok: result.Ok);
             checkpoint.ToolFinished(call.Id, result.Ok);
             SaveCheckpoint();
             return result.Ok;

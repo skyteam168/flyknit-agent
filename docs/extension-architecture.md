@@ -64,6 +64,8 @@ public interface IRunExtension<in TScope> where TScope : RunScope
   - 有多个上限时取最小的。
 - **出场顺序**：按注册顺序问。先出场的扩展排除掉的，后面的不再问；后出场的扩展排除掉先出场的，先出场的那份作废，并调用它的收尾。
 - **只收紧的钩子**：`RunContribution.AllowTool`（筛这一轮的工具表，所有扩展都同意才留）、`CapPermission`（把权限压低；给了更宽的也不认），例如专家当团队队长时按它的限制收紧。
+- **包一层模型网关**：`RunContribution.WrapGateway`，只能替换「模型说了什么」，工具调用照样过 `AgentLoop` 的全部闸门（禁止规则、分级、权限、确认、审计）。
+  多个扩展都给时按出场顺序套（先出场的在里层）；对话模式不要。例子：语音快捷命令（`Voice/VoiceQuickCommands.cs`）不问模型直接给出 `desktop_click`，「点保存」照样先问员工。
 - **没人看着的运行**：`RunScope.Unattended`（定时任务、文件夹监视、事件触发）。扩展只能据此跳过「看一眼再开始」这类非安全环节；确认照常走，没人回答按拒绝。
 - **晚绑定**：`RunScope.Binding` 里的工具表、模型要组装完才知道。扩展加的工具在执行时再取，例如子代理要继承主助手最终的工具表。
 - **收尾**：`RunAssembly.Dispose()` 在 `finally` 里调用。不管成功、失败还是停止，每个扩展的 `OnEnd` 都会被调用，且只调一次。

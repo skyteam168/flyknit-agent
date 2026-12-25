@@ -25,6 +25,12 @@ public sealed class DesktopBanner : Window
     /// <summary>显示期间按实体 Esc 也能停（只听不拦，Esc 照常传给当前窗口）。</summary>
     private readonly EscapeStopHook _escape;
 
+    /// <summary>显示期间员工动鼠标也停（AI 真在动手时才算，规则在 Core DesktopTakeover）。</summary>
+    private readonly MouseTakeoverHook _mouse;
+
+    /// <summary>这个对话的接管判断（宿主给）；null = 不看鼠标。</summary>
+    public Func<string, Flyknit.Core.Desktop.DesktopTakeover?>? TakeoverFor { get; set; }
+
     public DesktopBanner()
     {
         Title = "FlyknitBuddy";
@@ -50,18 +56,25 @@ public sealed class DesktopBanner : Window
         };
         stop.Click += (_, _) => RequestStop("按钮");
         _escape = new EscapeStopHook(() => RequestStop("Esc"));
+        _mouse = new MouseTakeoverHook(JudgeMouse, () => RequestStop("鼠标"));
         IsVisibleChanged += (_, _) =>
         {
             if (IsVisible)
             {
                 _escape.Start();
+                _mouse.Start();
             }
             else
             {
                 _escape.Stop();
+                _mouse.Stop();
             }
         };
-        Closed += (_, _) => _escape.Dispose();
+        Closed += (_, _) =>
+        {
+            _escape.Dispose();
+            _mouse.Dispose();
+        };
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         row.Children.Add(new Dot());
         row.Children.Add(_text);
@@ -78,6 +91,17 @@ public sealed class DesktopBanner : Window
         SizeChanged += (_, _) => Place();
     }
 
+    /// <summary>在钩子回调里调：只读接管状态，不碰界面。</summary>
+    private bool JudgeMouse(double dx, double dy, bool injected, bool overSelf)
+    {
+        var id = _conversationId;
+        if (id.Length == 0 || TakeoverFor?.Invoke(id) is not { } takeover)
+        {
+            return false;
+        }
+        return double.IsNaN(dx) ? takeover.OnMouseDown(injected, overSelf) : takeover.OnMouseMove(dx, dy, injected, overSelf);
+    }
+
     private void RequestStop(string how)
     {
         if (!IsVisible || _conversationId.Length == 0)
@@ -90,11 +114,12 @@ public sealed class DesktopBanner : Window
     }
 
     /// <summary>显示（或更新）：正在操作哪个对话的哪个窗口。每次操作前都调用。</summary>
-    public void ShowFor(string conversationId, string windowTitle, long targetHandle)
+    /// <param name="handsOn">AI 正在真的动手（点、打字、按键）：请员工先别动；false = 只是在看 / 指给员工看，员工可以照常操作。</param>
+    public void ShowFor(string conversationId, string windowTitle, long targetHandle, bool handsOn = true)
     {
         _conversationId = conversationId;
         _target = targetHandle;
-        _text.Text = NativeStrings.T("desktop.banner").Replace("{title}", windowTitle);
+        _text.Text = NativeStrings.T(handsOn ? "desktop.banner" : "desktop.banner.look").Replace("{title}", windowTitle);
         if (!IsVisible)
         {
             Show();

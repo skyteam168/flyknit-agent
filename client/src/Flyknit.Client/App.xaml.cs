@@ -284,6 +284,8 @@ public partial class App : Application
         });
         // 任务换了一步、计划有进展、暂停 / 继续：悬浮球的进度和任务面板跟着变
         _host.RunStatusChanged += () => Dispatcher.BeginInvoke(UpdateBall);
+        // 语音对话在听：悬浮球亮蓝色（AI 在操作别的程序时主窗口被盖住，员工看悬浮球知道它在听）
+        _host.Voice.ListeningChanged += _ => Dispatcher.BeginInvoke(UpdateBall);
         _ball.HoverChanged += OnBallHover;
 
         // Windows 系统通知：确认按钮直接生效，点通知回到对应任务
@@ -504,7 +506,7 @@ public partial class App : Application
         {
             return;
         }
-        _ball.SetState(_activeRuns > 0, _pendingConfirms > 0);
+        _ball.SetState(_activeRuns > 0, _pendingConfirms > 0, _host?.Voice.Listening == true);
         var runs = _host?.RunSnapshots() ?? Array.Empty<RunSnapshot>();
         _ball.SetProgress(runs, _pendingConfirms > 0);
         _taskPanel?.Update(runs);

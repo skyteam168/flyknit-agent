@@ -121,9 +121,9 @@ public partial class FloatingBall : Window
         {
             _arc.Visibility = Visibility.Collapsed;
         }
-        if (waiting)
+        if (waiting || Listening)
         {
-            return; // 「有操作等你确认」更要紧，提示文字留给它
+            return; // 「有操作等你确认」「在听」更要紧，提示文字留给它们
         }
         ToolTip = runs.Count switch
         {
@@ -156,12 +156,23 @@ public partial class FloatingBall : Window
         return geometry;
     }
 
-    /// <summary>busy：有任务在运行；waiting：有操作等待确认。</summary>
-    public void SetState(bool busy, bool waiting)
+    /// <summary>busy：有任务在运行；waiting：有操作等待确认；listening：语音对话正在听员工说（「一句话办」，docs/voice-chat.md 第三期）。</summary>
+    public void SetState(bool busy, bool waiting, bool listening = false)
     {
         Badge.Visibility = waiting ? Visibility.Visible : Visibility.Collapsed;
-        ToolTip = waiting ? NativeStrings.T("ball.waiting") : NativeStrings.T("ball.tip");
+        ToolTip = waiting ? NativeStrings.T("ball.waiting") : listening ? NativeStrings.T("ball.listening") : NativeStrings.T("ball.tip");
 
+        Listening = listening && !waiting;
+        if (Listening)
+        {
+            // 在听：蓝色光圈一呼一吸（等确认更要紧，琥珀色优先）
+            Halo.Stroke = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#3B82F6"));
+            var breathe = new DoubleAnimation(0.35, 1, TimeSpan.FromMilliseconds(900)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever };
+            Timeline.SetDesiredFrameRate(breathe, 20);
+            Halo.BeginAnimation(OpacityProperty, breathe);
+            HaloRotate.BeginAnimation(System.Windows.Media.RotateTransform.AngleProperty, null);
+            return;
+        }
         if (busy || waiting)
         {
             Halo.Stroke = new SolidColorBrush((Color)ColorConverter.ConvertFromString(waiting ? "#F0A43A" : "#0E9A8E"));
@@ -184,6 +195,9 @@ public partial class FloatingBall : Window
     }
 
     public void RefreshText() => ToolTip = NativeStrings.T("ball.tip");
+
+    /// <summary>最近一次 <see cref="SetState"/> 是不是「在听」。</summary>
+    private bool Listening { get; set; }
 
     /// <summary>右键菜单里的一项。gesture 是右侧灰字显示的快捷键。</summary>
     public readonly record struct MenuEntry(string Text, Action OnClick, string Gesture = "");

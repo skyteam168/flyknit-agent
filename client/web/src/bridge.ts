@@ -276,6 +276,8 @@ class Bridge {
   voiceSession = (conversationId: string, active: boolean) => this.call<{ ok: boolean }>('voice.session', { conversationId, active })
   /** 第二期：唤醒词、说话打断的个人开关；语音确认；AI 念的时候听员工有没有开口 */
   voicePrefs = (wake: boolean, bargeIn: boolean) => this.call<VoicePrefs>('voice.prefs', { wake, bargeIn }, undefined, 30_000)
+  /** 这句是不是本机快捷命令（打开程序 / 点按钮 / 翻页）：是的话语音浮层先转成办事再发，宿主这一轮自己再认一遍 */
+  voiceQuick = (text: string) => this.call<{ quick: boolean }>('voice.quick', { text })
   voiceConfirmable = (requestId: string) => this.call<{ voice: boolean; reason: string }>('voice.confirmable', { requestId })
   voiceConfirm = (requestId: string, text: string) =>
     this.call<{ ok: boolean; answer: '' | 'yes' | 'no' | 'none'; reason: string }>('voice.confirm', { requestId, text })

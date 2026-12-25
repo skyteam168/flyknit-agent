@@ -7,7 +7,7 @@ namespace Flyknit.Client.Mac;
 
 /// <summary>
 /// 电脑操作时屏幕顶部的提示条（对应 Windows 的 DesktopBanner）：「FlyknitBuddy 正在操作「X」，请先别动鼠标键盘（按 Esc 停止）」+「停止」。
-/// 员工点「停止」或按实体 Esc（<see cref="MacDesktopEscape"/>）立刻停掉这个任务。不抢焦点（不激活程序的浮动面板）。
+/// 员工点「停止」、按实体 Esc、或在 AI 动手时自己动鼠标（<see cref="MacDesktopEscape"/>）立刻停掉这个任务。不抢焦点（不激活程序的浮动面板）。
 /// 全部在主线程上调。
 /// </summary>
 internal static unsafe class MacDesktopBanner
@@ -26,14 +26,18 @@ internal static unsafe class MacDesktopBanner
 
     public static bool IsVisible => _panel != IntPtr.Zero && ObjC.SendReturnBool(_panel, ObjC.Sel("isVisible"));
 
-    public static void ShowFor(string conversationId, string title)
+    /// <summary>这个对话的接管判断（宿主给）；null = 不看鼠标。</summary>
+    public static Func<string, Flyknit.Core.Desktop.DesktopTakeover?>? TakeoverFor { get; set; }
+
+    /// <param name="handsOn">AI 正在真的动手：请员工先别动；false = 只是在看 / 指给员工看，员工照常操作。</param>
+    public static void ShowFor(string conversationId, string title, bool handsOn = true)
     {
         _conversationId = conversationId;
         if (_panel == IntPtr.Zero)
         {
             Create();
         }
-        ObjC.Send(_label, ObjC.Sel("setStringValue:"), ObjC.Str(NativeStrings.T("desktop.banner").Replace("{title}", title)));
+        ObjC.Send(_label, ObjC.Sel("setStringValue:"), ObjC.Str(NativeStrings.T(handsOn ? "desktop.banner" : "desktop.banner.look").Replace("{title}", title)));
         // 放在主屏幕顶部正中（菜单栏下面）
         var screen = ObjC.Send(ObjC.Class("NSScreen"), ObjC.Sel("mainScreen"));
         var area = ObjC.SendReturnRect(screen, ObjC.Sel("visibleFrame"));
@@ -41,7 +45,26 @@ internal static unsafe class MacDesktopBanner
         var height = MacUi.FitHeight(_content, _body, 10);
         MacUi.Place(_panel, area, area.X + (area.Width - width) / 2, area.Y + area.Height - height - 8, width, height);
         ObjC.Send(_panel, ObjC.Sel("orderFrontRegardless"));
-        MacDesktopEscape.Enable(OnEscape);
+        MacDesktopEscape.Enable(OnEscape, JudgeMouse, OnMouseTakeover);
+    }
+
+    /// <summary>在事件监听回调里调：只读接管状态。dx = NaN 表示按下鼠标键。</summary>
+    private static bool JudgeMouse(double dx, double dy, bool injected, bool overSelf)
+    {
+        if (_conversationId is not { } id || TakeoverFor?.Invoke(id) is not { } takeover)
+        {
+            return false;
+        }
+        return double.IsNaN(dx) ? takeover.OnMouseDown(injected, overSelf) : takeover.OnMouseMove(dx, dy, injected, overSelf);
+    }
+
+    private static void OnMouseTakeover()
+    {
+        if (_conversationId is { } id)
+        {
+            Log.Info("电脑操作：员工动了鼠标，停止任务");
+            StopRequested?.Invoke(id);
+        }
     }
 
     public static void HideFor(string conversationId)
@@ -122,19 +145,27 @@ internal static unsafe class MacDesktopEscape
     private static IntPtr _tap;
     private static IntPtr _source;
     private static Action? _onEscape;
+    private static Func<double, double, bool, bool, bool>? _judgeMouse;
+    private static Action? _onMouse;
+    private static bool _mouseFired;
 
     public static bool Active => _tap != IntPtr.Zero;
 
-    public static void Enable(Action onEscape)
+    /// <param name="judgeMouse">(dx, dy, 程序发的, 在自己窗口上) → 员工要不要接管；按下鼠标键时 dx = dy = NaN。null = 不看鼠标。</param>
+    public static void Enable(Action onEscape, Func<double, double, bool, bool, bool>? judgeMouse = null, Action? onMouse = null)
     {
         _onEscape = onEscape;
+        _judgeMouse = judgeMouse;
+        _onMouse = onMouse;
+        _mouseFired = false;
         if (_tap != IntPtr.Zero)
         {
             CGEventTapEnable(_tap, true);
             return;
         }
-        // 会话级、只听（kCGEventTapOptionListenOnly = 1）、只要按下（kCGEventKeyDown = 10）
-        _tap = CGEventTapCreate(1, 0, 1, 1UL << 10, &OnEvent, IntPtr.Zero);
+        // 会话级、只听（kCGEventTapOptionListenOnly = 1）：按键按下（10）；鼠标移动（5）、拖动（6、7）、左右其他键按下（1、3、25）
+        const ulong mask = (1UL << 10) | (1UL << 5) | (1UL << 6) | (1UL << 7) | (1UL << 1) | (1UL << 3) | (1UL << 25);
+        _tap = CGEventTapCreate(1, 0, 1, mask, &OnEvent, IntPtr.Zero);
         if (_tap == IntPtr.Zero)
         {
             Log.Warn("电脑操作：装不上 Esc 监听（没有辅助功能权限？），员工可以点提示条上的「停止」");
@@ -148,6 +179,8 @@ internal static unsafe class MacDesktopEscape
     public static void Disable()
     {
         _onEscape = null;
+        _judgeMouse = null;
+        _onMouse = null;
         if (_tap != IntPtr.Zero)
         {
             CGEventTapEnable(_tap, false);
@@ -172,6 +205,11 @@ internal static unsafe class MacDesktopEscape
                 }
                 return e;
             }
+            if (type is 5 or 6 or 7 or 1 or 3 or 25)
+            {
+                OnMouse(type, e);
+                return e;
+            }
             if (type != 10 || _onEscape is not { } handler)
             {
                 return e;
@@ -190,6 +228,26 @@ internal static unsafe class MacDesktopEscape
             Log.Warn("电脑操作：Esc 监听出错", ex);
         }
         return e;
+    }
+
+    /// <summary>鼠标事件交给接管判断（AI 自己发的事件带我们的标记）；一次就够，剩下的交给主线程。</summary>
+    private static void OnMouse(uint type, IntPtr e)
+    {
+        if (_mouseFired || _judgeMouse is not { } judge || _onMouse is not { } handler)
+        {
+            return;
+        }
+        var injected = CGEventGetIntegerValueField(e, 42 /* kCGEventSourceUserData */) == MacDesktopDriver.InjectedMarker;
+        var front = ObjC.Send(ObjC.Send(ObjC.Class("NSWorkspace"), ObjC.Sel("sharedWorkspace")), ObjC.Sel("frontmostApplication"));
+        var self = front != IntPtr.Zero && ObjC.SendReturnNInt(front, ObjC.Sel("processIdentifier")) == Environment.ProcessId;
+        var stop = type is 1 or 3 or 25
+            ? judge(double.NaN, double.NaN, injected, self)
+            : judge(CGEventGetIntegerValueField(e, 4 /* kCGMouseEventDeltaX */), CGEventGetIntegerValueField(e, 5 /* kCGMouseEventDeltaY */), injected, self);
+        if (stop)
+        {
+            _mouseFired = true;
+            handler(); // 已经在主线程（监听挂在主线程的 run loop 上）
+        }
     }
 
     private static IntPtr CommonModes

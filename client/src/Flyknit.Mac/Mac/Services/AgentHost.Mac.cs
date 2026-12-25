@@ -14,7 +14,8 @@ namespace Flyknit.Client.Services;
 /// </summary>
 public sealed partial class AgentHost
 {
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, MacDesktopDriver> _desktopDrivers = new();
+    // 每个对话的驱动外面包一层接管判断（员工动鼠标就停，Core DesktopTakeover）
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DesktopTakeover> _desktopDrivers = new();
     private bool _desktopHooked;
 
     private bool DesktopEnabled => Security.On(SecuritySettings.ComputerUse, fallback: false);
@@ -74,7 +75,7 @@ public sealed partial class AgentHost
         {
             return null;
         }
-        return _desktopDrivers.GetOrAdd(conv.Id, id => new MacDesktopDriver(window => ShowDesktopBanner(id, window), ShowAiPointer));
+        return _desktopDrivers.GetOrAdd(conv.Id, id => new DesktopTakeover(new MacDesktopDriver(window => ShowDesktopBanner(id, window), ShowAiPointer)));
     }
 
     /// <summary>
@@ -88,7 +89,9 @@ public sealed partial class AgentHost
             Flyknit.Client.Mac.MacMain.Run(() =>
             {
                 HookDesktopOnce();
-                Flyknit.Client.Mac.MacDesktopBanner.ShowFor(conversationId, window.Title);
+                // AI 真在动手时请员工别动；只是在看、在指给员工看时，员工照常操作
+                var handsOn = _desktopDrivers.TryGetValue(conversationId, out var takeover) && takeover.HandsOn;
+                Flyknit.Client.Mac.MacDesktopBanner.ShowFor(conversationId, window.Title, handsOn);
                 return true;
             }).Wait(TimeSpan.FromSeconds(2));
         }
@@ -127,7 +130,15 @@ public sealed partial class AgentHost
             return;
         }
         _desktopHooked = true;
-        Flyknit.Client.Mac.MacDesktopBanner.StopRequested = id => Stop(id);
+        Flyknit.Client.Mac.MacDesktopBanner.StopRequested = id =>
+        {
+            if (_desktopDrivers.TryGetValue(id, out var takeover))
+            {
+                takeover.Disarm();
+            }
+            Stop(id);
+        };
+        Flyknit.Client.Mac.MacDesktopBanner.TakeoverFor = id => _desktopDrivers.TryGetValue(id, out var takeover) ? takeover : null;
         // 任务结束（做完、停止、出错）：提示条收起、Esc 监听停掉，这个对话的编号作废（下次重新读）
         RunFinished += info =>
         {

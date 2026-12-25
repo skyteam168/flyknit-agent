@@ -67,6 +67,24 @@ public sealed class VoiceFeature : IBridgeModule, IRunExtension<RunScope>, IAsyn
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly SemaphoreSlim _wakeGate = new(1, 1);
     private Turn? _turn;
+
+    /// <summary>麦克风正在听员工说一句（悬浮球显示「在听」）。</summary>
+    public bool Listening => Volatile.Read(ref _turn) is not null;
+
+    /// <summary>开始听 / 听完（true / false）。在后台线程上触发，订阅方自己切到界面线程。</summary>
+    public event Action<bool>? ListeningChanged;
+
+    private void RaiseListening(bool on)
+    {
+        try
+        {
+            ListeningChanged?.Invoke(on);
+        }
+        catch (Exception)
+        {
+            // 悬浮球更新出错不影响听
+        }
+    }
     private Monitor? _monitor;
     private IWakeWordSpotter? _spotter;
     private string? _wakeProblem;
@@ -97,7 +115,7 @@ public sealed class VoiceFeature : IBridgeModule, IRunExtension<RunScope>, IAsyn
     public IReadOnlyCollection<string> Methods { get; } = new[]
     {
         "voice.status", "voice.listen", "voice.commit", "voice.cancel", "voice.session",
-        "voice.prefs", "voice.confirmable", "voice.confirm", "voice.monitor", "voice.speech",
+        "voice.prefs", "voice.confirmable", "voice.confirm", "voice.monitor", "voice.speech", "voice.quick",
     };
 
     /// <summary>打断判断的参数（测试里调小）。</summary>
@@ -168,6 +186,10 @@ public sealed class VoiceFeature : IBridgeModule, IRunExtension<RunScope>, IAsyn
                 return new { voice = target is not null, reason = why };
             case "voice.confirm":
                 return ConfirmByVoice(args.Str("requestId"), args.Str("text"));
+            case "voice.quick":
+                // 这句是不是本机快捷命令（「打开 ERP」「点保存」「往下翻」）：是的话界面先把对话转成办事再发。
+                // 只是提示：真正替模型给出调用的是 VoiceQuickCommandExtension，这一轮开始时宿主自己再认一遍
+                return new { quick = QuickCommands.Parse(args.Str("text")) is not null };
             case "voice.monitor":
                 return args.Bool("on")
                     ? await StartMonitorAsync(args.OptStr("language") ?? "zh-CN", ct)
@@ -289,6 +311,7 @@ public sealed class VoiceFeature : IBridgeModule, IRunExtension<RunScope>, IAsyn
         {
             _gate.Release();
         }
+        RaiseListening(true);
         try
         {
             await turn.StartAsync(ct);
@@ -324,15 +347,17 @@ public sealed class VoiceFeature : IBridgeModule, IRunExtension<RunScope>, IAsyn
         _gate.Wait();
         try
         {
-            if (ReferenceEquals(_turn, turn))
+            if (!ReferenceEquals(_turn, turn))
             {
-                _turn = null;
+                return;
             }
+            _turn = null;
         }
         finally
         {
             _gate.Release();
         }
+        RaiseListening(false);
     }
 
     public async ValueTask DisposeAsync()
@@ -605,6 +630,7 @@ public sealed class VoiceFeature : IBridgeModule, IRunExtension<RunScope>, IAsyn
         {
             _gate.Release();
         }
+        RaiseListening(true);
         // 先告诉界面：疑似打断，先停下来（暂停，不扔掉）；识别出员工真在说话才算打断（voice.bargein.confirm），
         // 不是就接着念（voice.bargein.false）。参照 LiveKit 的 min_interruption_words + resume_false_interruption
         _post(new { type = "voice.bargein", turn = turn.Id, candidate = true });

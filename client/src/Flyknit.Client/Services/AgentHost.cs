@@ -571,6 +571,8 @@ public sealed partial class AgentHost : IDisposable
                 // 电脑操作（desktop_* 工具，UI Automation）：IT 打开「电脑操作」+ 办事对话；能操作哪些程序看命令策略 desktop_apps
                 new Flyknit.Core.Desktop.DesktopRunExtension(() => DesktopEnabled, DesktopFor, DesktopOptionsNow, () => DesktopGuideEnabled,
                     () => DesktopVisionEnabled, (capture, conversationId, token) => Flyknit.Core.Desktop.DesktopVision.AskAsync(Server, capture, conversationId, token)),
+                // 一句话办：语音对话里很短的「打开 ERP / 点保存 / 往下翻」不问模型直接给出工具调用，照样过全部闸门（docs/voice-chat.md 第三期）
+                new Flyknit.Core.Voice.VoiceQuickCommandExtension(() => Voice.ActiveConversation, DesktopFor),
                 // 密码保管箱：员工存过的账号按名字代填（browser_fill_credential / desktop_fill_credential），密码不经过模型（Core/Credentials）
                 new Flyknit.Core.Credentials.CredentialRunExtension(() => VaultEnabled, () => Vault,
                     conv => DesktopEnabled ? DesktopFor(conv) : null, DesktopOptionsNow),
@@ -1437,7 +1439,8 @@ public sealed partial class AgentHost : IDisposable
             var budgetSource = taskRemaining is { } left && (runTokens <= 0 || left < runTokens)
                 ? "task"
                 : extensions.MaxRunTokens is not null ? "team" : "run";
-            var loop = new AgentLoop(Server, tools, ledgerConfirm, _auditSink, AgentOptionsFor(conv, taskRemaining, runTokens), Approvals)
+            // 扩展可以包一层网关（语音快捷命令：不问模型直接给出工具调用），工具调用照样过下面这个循环的全部闸门
+            var loop = new AgentLoop(extensions.WrapGateway(Server), tools, ledgerConfirm, _auditSink, AgentOptionsFor(conv, taskRemaining, runTokens), Approvals)
             {
                 Interjections = InterjectionsFor(id),
                 Pause = PauseGateFor(id),
