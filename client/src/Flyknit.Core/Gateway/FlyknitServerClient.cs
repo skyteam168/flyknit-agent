@@ -307,7 +307,7 @@ public sealed class ChannelBindCode
 public sealed class FlyknitServerClient : IChatGateway, IEmbeddingGateway, Flyknit.Core.Mcp.IMcpRuntimeSource, Flyknit.Core.Experts.Delegation.ISubtaskRegistry,
     Flyknit.Core.Teams.ITeamService, Flyknit.Core.Notices.INoticeService, Flyknit.Core.Security.IHookClient, Flyknit.Core.Sharing.IShareServer,
     Flyknit.Core.Speech.ISpeechSynthesisService, Flyknit.Core.Meetings.IPhoneMeetingServer, Flyknit.Core.Home.IHomeSceneService,
-    Flyknit.Core.Brand.IBrandService, Flyknit.Core.Outcomes.IRunOutcomeService, Flyknit.Core.Roaming.IRoamingServer
+    Flyknit.Core.Brand.IBrandService, Flyknit.Core.Outcomes.IRunOutcomeService, Flyknit.Core.Roaming.IRoamingServer, Flyknit.Core.Roaming.IChatRoamingServer
 {
     private HttpClient _http;
     private string? _token;
@@ -941,6 +941,61 @@ public sealed class FlyknitServerClient : IChatGateway, IEmbeddingGateway, Flykn
     public async Task DeleteRoamingAsync(string kind, string name, CancellationToken ct)
     {
         using var req = Authorized(HttpMethod.Delete, $"api/v1/client/roaming/items/{Uri.EscapeDataString(kind)}/{Uri.EscapeDataString(name)}");
+        using var resp = await SendAsync(req, ct);
+        await EnsureOk(resp, ct);
+    }
+
+    // ---------- 跨电脑同步：对话记录（docs/roaming.md 第三期） ----------
+
+    public async Task<Flyknit.Core.Roaming.ChatIndex> GetChatIndexAsync(CancellationToken ct)
+    {
+        using var req = Authorized(HttpMethod.Get, "api/v1/client/roaming/chats");
+        using var resp = await SendAsync(req, ct);
+        if (resp.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return new Flyknit.Core.Roaming.ChatIndex(); // 旧版服务端
+        }
+        await EnsureOk(resp, ct);
+        return await resp.Content.ReadFromJsonAsync<Flyknit.Core.Roaming.ChatIndex>(cancellationToken: ct) ?? new();
+    }
+
+    private sealed class ChatBody
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("data")] public string Data { get; set; } = "";
+        [System.Text.Json.Serialization.JsonPropertyName("digest")] public string Digest { get; set; } = "";
+        [System.Text.Json.Serialization.JsonPropertyName("deleted")] public bool Deleted { get; set; }
+    }
+
+    public async Task<(string Data, bool Deleted)?> GetChatAsync(string id, CancellationToken ct)
+    {
+        using var req = Authorized(HttpMethod.Get, $"api/v1/client/roaming/chats/{Uri.EscapeDataString(id)}");
+        using var resp = await SendAsync(req, ct);
+        if (resp.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+        await EnsureOk(resp, ct);
+        var body = await resp.Content.ReadFromJsonAsync<ChatBody>(cancellationToken: ct);
+        return body is null ? null : (body.Data, body.Deleted);
+    }
+
+    public async Task<string> PutChatAsync(string id, string data, string baseDigest, CancellationToken ct)
+    {
+        using var req = Authorized(HttpMethod.Put, $"api/v1/client/roaming/chats/{Uri.EscapeDataString(id)}");
+        req.Content = JsonContent.Create(new { data, @base = baseDigest });
+        using var resp = await SendAsync(req, ct);
+        if (resp.StatusCode == System.Net.HttpStatusCode.Conflict)
+        {
+            throw new Flyknit.Core.Roaming.ChatConflictException();
+        }
+        await EnsureOk(resp, ct);
+        var body = await resp.Content.ReadFromJsonAsync<ChatBody>(cancellationToken: ct);
+        return body?.Digest ?? "";
+    }
+
+    public async Task DeleteChatAsync(string id, CancellationToken ct)
+    {
+        using var req = Authorized(HttpMethod.Delete, $"api/v1/client/roaming/chats/{Uri.EscapeDataString(id)}");
         using var resp = await SendAsync(req, ct);
         await EnsureOk(resp, ct);
     }

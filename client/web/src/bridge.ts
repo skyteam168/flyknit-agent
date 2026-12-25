@@ -581,9 +581,11 @@ class Bridge {
     this.call<LspReply & { changed?: string[] }>('lsp.applyEdit', { conversationId, edits }, undefined, 60_000)
   // ---------- 跨电脑同步（features/roaming，宿主 Core/Roaming，docs/roaming.md） ----------
   roamingStatus = () => this.call<RoamingStatus>('roaming.status')
-  roamingSync = () => this.call<RoamingStatus>('roaming.sync', {}, undefined, 2 * 60_000)
+  roamingSync = () => this.call<RoamingStatus>('roaming.sync', {}, undefined, 5 * 60_000)
   /** 员工自己勾 / 取消「同步长期记忆」（还要 IT 打开 roaming_memory），勾上后马上同步一次 */
   roamingMemory = (on: boolean) => this.call<RoamingStatus>('roaming.memory', { on }, undefined, 2 * 60_000)
+  /** 员工自己取消 / 恢复「同步对话记录」（IT 打开 roaming_chats 后默认同步），改完马上同步一次 */
+  roamingChats = (on: boolean) => this.call<RoamingStatus>('roaming.chats', { on }, undefined, 5 * 60_000)
 
   // ---------- 换电脑的迁移包（features/migration，宿主 Core/Migration） ----------
   migrationStatus = () => this.call<{ allowed: boolean; history: import('./features/migration/store').MigrationHistoryEntry[] }>('migration.status')
@@ -795,6 +797,12 @@ export interface RoamingStatus {
   memoryAllowed?: boolean
   /** 员工自己勾了「同步长期记忆」 */
   memory?: boolean
+  /** IT 允许同步对话记录（显示勾选框） */
+  chatsAllowed?: boolean
+  /** 员工没取消「同步对话记录」（默认同步） */
+  chats?: boolean
+  /** 上次对话同步的结果；more = 还有没处理完的，下次接着 */
+  chatResult?: { uploaded: number; downloaded: number; removed: number; failed: number; more: boolean; error: string } | null
   enabled: boolean
   devices: string[]
   lastAt: string | null

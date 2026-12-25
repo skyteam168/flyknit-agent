@@ -17,7 +17,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..db import get_session
 from ..deps import require_admin, require_device
 from ..models import Device
-from ..services import config_events, roaming_service
+from ..services import config_events, roaming_chat_service, roaming_service
+from ..services.roaming_chat_service import ChatConflict
 from ..services.roaming_service import RoamingError
 
 log = logging.getLogger("flyknit.roaming")
@@ -46,6 +47,8 @@ class RoamingStateOut(BaseModel):
     enabled: bool
     #: 这台电脑能不能同步长期记忆（roaming_memory 也开着）；false 时 items 里没有记忆
     memory: bool = False
+    #: 这台电脑能不能同步对话记录（roaming_chats 也开着），对话走 /chats
+    chats: bool = False
     #: 同一个人的其它电脑（也打开了同步的）
     devices: list[RoamingDeviceOut] = []
     items: list[RoamingAssetOut] = []
@@ -68,6 +71,38 @@ async def _person(session: AsyncSession, device: Device) -> str:
     return person
 
 
+class ChatIndexItem(BaseModel):
+    id: str
+    digest: str = ""
+    deleted: bool = False
+    updated_at: datetime | None = None
+
+
+class ChatIndexOut(BaseModel):
+    enabled: bool
+    items: list[ChatIndexItem] = []
+
+
+class ChatOut(BaseModel):
+    id: str
+    data: str = ""
+    digest: str = ""
+    deleted: bool = False
+
+
+class ChatIn(BaseModel):
+    data: str = Field(max_length=roaming_chat_service.MAX_CHAT_BYTES * 2)
+    #: 员工端上次同步时服务端那份的摘要；新对话 / 墓碑上重建为空
+    base: str = Field(default="", max_length=64)
+
+
+async def _chat_person(session: AsyncSession, device: Device) -> str:
+    person = await roaming_service.person_of(session, device)
+    if not person or not await roaming_chat_service.enabled(session, device):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "这台电脑没有打开同步对话记录")
+    return person
+
+
 # ---------- 员工端 ----------
 @client_router.get("", response_model=RoamingStateOut)
 async def state(device: Device = Depends(require_device), session: AsyncSession = Depends(get_session)):
@@ -80,7 +115,7 @@ async def state(device: Device = Depends(require_device), session: AsyncSession 
     if not memory:
         items = [r for r in items if r.kind != roaming_service.MEMORY]
     return RoamingStateOut(
-        enabled=True, memory=memory, devices=[_dev(d) for d in others],
+        enabled=True, memory=memory, chats=await roaming_chat_service.enabled(session, device), devices=[_dev(d) for d in others],
         items=[RoamingAssetOut(**roaming_service.asset_out(r)) for r in items],
     )
 
@@ -164,3 +199,47 @@ async def auto(device_id: int, session: AsyncSession = Depends(get_session)):
     await session.commit()
     config_events.bump()
     return await _person_out(session, d)
+
+
+# ---------- 员工端：对话记录（第三期） ----------
+@client_router.get("/chats", response_model=ChatIndexOut)
+async def chat_index(device: Device = Depends(require_device), session: AsyncSession = Depends(get_session)):
+    person = await roaming_service.person_of(session, device)
+    if not person or not await roaming_chat_service.enabled(session, device):
+        return ChatIndexOut(enabled=False)
+    rows = await roaming_chat_service.index(session, person)
+    return ChatIndexOut(enabled=True, items=[ChatIndexItem(**roaming_chat_service.index_out(r)) for r in rows])
+
+
+@client_router.get("/chats/{chat_id}", response_model=ChatOut)
+async def chat_get(chat_id: str, device: Device = Depends(require_device), session: AsyncSession = Depends(get_session)):
+    person = await _chat_person(session, device)
+    try:
+        found = await roaming_chat_service.get(session, person, chat_id)
+    except RoamingError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    if found is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "没有这个对话")
+    row, data = found
+    return ChatOut(id=row.chat_id, data=data, digest=row.digest, deleted=row.deleted)
+
+
+@client_router.put("/chats/{chat_id}", response_model=ChatIndexItem)
+async def chat_put(chat_id: str, body: ChatIn, device: Device = Depends(require_device), session: AsyncSession = Depends(get_session)):
+    person = await _chat_person(session, device)
+    try:
+        row = await roaming_chat_service.put(session, device, person, chat_id, body.data, body.base)
+    except ChatConflict as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, {"message": "另一台电脑刚改过这个对话", "digest": exc.digest}) from exc
+    except RoamingError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return ChatIndexItem(**roaming_chat_service.index_out(row))
+
+
+@client_router.delete("/chats/{chat_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def chat_delete(chat_id: str, device: Device = Depends(require_device), session: AsyncSession = Depends(get_session)):
+    person = await _chat_person(session, device)
+    try:
+        await roaming_chat_service.delete(session, device, person, chat_id)
+    except RoamingError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc

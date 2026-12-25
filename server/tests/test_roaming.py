@@ -52,7 +52,7 @@ async def test_off_by_default_locked_and_nothing_shared(client):
     # 同一个域账号已经认成同一个人，但开关关着：什么都不同步
     assert (await admin_device(client, a))["person_key"] == "domain:corp\\lan"
     assert (await admin_device(client, b))["person_key"] == "domain:corp\\lan"
-    assert (await client.get("/api/v1/client/roaming", headers=ha)).json() == {"enabled": False, "memory": False, "devices": [], "items": []}
+    assert (await client.get("/api/v1/client/roaming", headers=ha)).json() == {"enabled": False, "memory": False, "chats": False, "devices": [], "items": []}
     r = await client.put("/api/v1/client/roaming/items", headers=ha, json={"kind": "skill", "name": "月报", "data": SKILL})
     assert r.status_code == 403
 
@@ -280,3 +280,105 @@ async def test_full_store_drops_oldest_tombstones_first(client, monkeypatch):
     assert (await put("d")).status_code == 200
     names = {i["name"] for i in (await client.get("/api/v1/client/roaming", headers=ha)).json()["items"] if i["kind"] == "library_skill"}
     assert names == {"b", "c", "d"}
+
+
+
+def chat(chat_id: str, *texts: str) -> str:
+    return json.dumps({"id": chat_id, "title": "月报", "messages": [{"id": f"m{i}", "role": "user", "content": t} for i, t in enumerate(texts)]},
+                      ensure_ascii=False)
+
+
+async def test_chats_need_their_switch_and_detect_conflicts(client):
+    a, ha = await register(client, "DESK", "CORP\\lan", domain="CORP")
+    b, hb = await register(client, "LAPTOP", "CORP\\lan", domain="CORP")
+    other, ho = await register(client, "PC-WANG", "CORP\\wang", domain="CORP")
+    for d in (a, b, other):
+        await policy(client, d, roaming=True)
+    # 只开了跨电脑同步：对话不收
+    assert (await client.get("/api/v1/client/roaming/chats", headers=ha)).json() == {"enabled": False, "items": []}
+    assert (await client.put("/api/v1/client/roaming/chats/c1", headers=ha, json={"data": chat("c1", "你好")})).status_code == 403
+    for d in (a, b, other):
+        await policy(client, d, roaming=True, roaming_chats=True)
+    assert (await client.get("/api/v1/client/roaming", headers=ha)).json()["chats"] is True
+
+    r = await client.put("/api/v1/client/roaming/chats/c1", headers=ha, json={"data": chat("c1", "你好")})
+    assert r.status_code == 200, r.text
+    first = r.json()["digest"]
+    # 笔记本看得到、拿得下来；别人看不到
+    idx = (await client.get("/api/v1/client/roaming/chats", headers=hb)).json()
+    assert [(i["id"], i["digest"]) for i in idx["items"]] == [("c1", first)]
+    got = (await client.get("/api/v1/client/roaming/chats/c1", headers=hb)).json()
+    assert json.loads(got["data"])["messages"][0]["content"] == "你好"
+    assert (await client.get("/api/v1/client/roaming/chats", headers=ho)).json()["items"] == []
+    assert (await client.get("/api/v1/client/roaming/chats/c1", headers=ho)).status_code == 404
+
+    # 笔记本按上次的摘要写：成功；台式机还拿旧摘要写：冲突，告诉它服务端现在是哪份
+    r = await client.put("/api/v1/client/roaming/chats/c1", headers=hb, json={"data": chat("c1", "你好", "笔记本"), "base": first})
+    assert r.status_code == 200
+    second = r.json()["digest"]
+    r = await client.put("/api/v1/client/roaming/chats/c1", headers=ha, json={"data": chat("c1", "你好", "台式机"), "base": first})
+    assert r.status_code == 409 and r.json()["detail"]["digest"] == second
+    # 新对话 base 为空才行
+    assert (await client.put("/api/v1/client/roaming/chats/c1", headers=ha, json={"data": chat("c1", "x")})).status_code == 409
+
+    # 库里加密 + 压缩，看不到原文
+    from app.db import get_sessionmaker
+    from app.models import PersonChat
+    from sqlalchemy import select
+    async with get_sessionmaker()() as session:
+        row = await session.scalar(select(PersonChat).where(PersonChat.chat_id == "c1"))
+        assert "笔记本" not in row.data and "你好" not in row.data
+
+    # 删除留墓碑；墓碑上可以重建（base 为空）
+    assert (await client.delete("/api/v1/client/roaming/chats/c1", headers=ha)).status_code == 204
+    idx = (await client.get("/api/v1/client/roaming/chats", headers=hb)).json()["items"]
+    assert idx[0]["deleted"] is True and idx[0]["digest"] == ""
+    assert (await client.get("/api/v1/client/roaming/chats/c1", headers=hb)).json()["deleted"] is True
+    assert (await client.put("/api/v1/client/roaming/chats/c1", headers=hb, json={"data": chat("c1", "还要")})).status_code == 200
+
+    # 笔记本关掉对话同步：读写都不行，台式机照常
+    await policy(client, b, roaming=True, roaming_chats=False)
+    assert (await client.get("/api/v1/client/roaming/chats", headers=hb)).json()["enabled"] is False
+    assert (await client.get("/api/v1/client/roaming/chats/c1", headers=hb)).status_code == 403
+
+
+@pytest.mark.parametrize("chat_id,data,why", [
+    ("c1", chat("c2", "你好"), "看不懂"),
+    ("c1", json.dumps({"id": "c1"}), "看不懂"),
+    ("c1", "not json", "看不懂"),
+    ("../x", chat("../x", "你好"), "ID"),
+])
+async def test_chats_reject_bad_shapes(client, chat_id, data, why):
+    a, ha = await register(client, "DESK", "CORP\\lan", domain="CORP")
+    await policy(client, a, roaming=True, roaming_chats=True)
+    r = await client.put(f"/api/v1/client/roaming/chats/{chat_id}", headers=ha, json={"data": data})
+    assert r.status_code in (400, 404, 405), r.text  # 带 ../ 的路径到不了这个接口
+    if r.status_code == 400:
+        assert why in r.json()["detail"]
+
+
+async def test_chats_limits_and_linking(client, monkeypatch):
+    from app.services import roaming_chat_service
+    monkeypatch.setattr(roaming_chat_service, "MAX_CHATS", 2)
+    monkeypatch.setattr(roaming_chat_service, "MAX_PERSON_BYTES", 400)
+    a, ha = await register(client, "DESK", "lan")  # 本机账号
+    b, hb = await register(client, "LAPTOP", "lan2")
+    for d in (a, b):
+        await policy(client, d, roaming=True, roaming_chats=True)
+    # 没认出是谁：不能同步
+    assert (await client.put("/api/v1/client/roaming/chats/c1", headers=ha, json={"data": chat("c1", "1")})).status_code == 403
+    assert (await client.post(f"/api/v1/admin/roaming/devices/{a}/link", headers=ADMIN, json={"other_id": b})).status_code == 200
+
+    assert (await client.put("/api/v1/client/roaming/chats/c1", headers=ha, json={"data": chat("c1", "1")})).status_code == 200
+    assert (await client.put("/api/v1/client/roaming/chats/c2", headers=hb, json={"data": chat("c2", "2")})).status_code == 200
+    # 满了、没有墓碑：拒收；删一个留墓碑后可以再加（清掉墓碑）
+    r = await client.put("/api/v1/client/roaming/chats/c3", headers=ha, json={"data": chat("c3", "3")})
+    assert r.status_code == 400 and "最多" in r.json()["detail"]
+    assert (await client.delete("/api/v1/client/roaming/chats/c1", headers=ha)).status_code == 204
+    r = await client.put("/api/v1/client/roaming/chats/c3", headers=ha, json={"data": chat("c3", "3")})
+    assert r.status_code == 200
+    # 总量超了：拒收
+    r = await client.put("/api/v1/client/roaming/chats/c3", headers=ha, json={"data": chat("c3", "3" * 500), "base": r.json()["digest"]})
+    assert r.status_code == 400 and "太多" in r.json()["detail"]
+    ids = {i["id"] for i in (await client.get("/api/v1/client/roaming/chats", headers=hb)).json()["items"]}
+    assert ids == {"c2", "c3"}

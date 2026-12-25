@@ -22,7 +22,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..models import Device, PersonAsset
+from ..models import Device, PersonAsset, PersonChat
 from ..crypto import decrypt, encrypt
 from . import device_identity, device_security, team_service
 
@@ -145,6 +145,13 @@ async def _merge_assets(session: AsyncSession, old: str, new: str) -> None:
     have = {(r.kind, r.name) for r in (await session.scalars(select(PersonAsset).where(PersonAsset.person_key == new))).all()}
     for row in (await session.scalars(select(PersonAsset).where(PersonAsset.person_key == old))).all():
         if (row.kind, row.name) in have:
+            await session.delete(row)
+        else:
+            row.person_key = new
+    # 对话记录（第三期）也并过来；对话 ID 是随机的，同名的只可能是同一个对话，留新那边的
+    chats = {r.chat_id for r in (await session.scalars(select(PersonChat).where(PersonChat.person_key == new))).all()}
+    for row in (await session.scalars(select(PersonChat).where(PersonChat.person_key == old))).all():
+        if row.chat_id in chats:
             await session.delete(row)
         else:
             row.person_key = new

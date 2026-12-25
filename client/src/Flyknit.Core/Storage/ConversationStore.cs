@@ -104,7 +104,7 @@ public sealed record RunStatsSummary(int Days, int Runs, int Completed, int Paus
     public double CompletionRate => Runs == 0 ? 0 : Math.Round((double)Completed / Runs, 2);
 }
 
-public sealed class ConversationStore : Experts.Delegation.ISubtaskStore
+public sealed partial class ConversationStore : Experts.Delegation.ISubtaskStore
 {
     public static readonly TimeSpan TrashRetention = TimeSpan.FromDays(30);
 

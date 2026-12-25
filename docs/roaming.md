@@ -5,8 +5,8 @@
 | 期 | 内容 | 状态 |
 | --- | --- | --- |
 | 1 | 认人（域账号自动、本机账号 IT 手动关联）、开关；员工自己加的连接器、从公司技能库装的技能、我的快捷指令、AI 学会的技能 | 已做 |
-| 2 | 长期记忆（另一个开关 + 员工自己勾） | 本期 |
-| 3 | 对话记录（全部存服务端，两台电脑都能看、接着聊）、定时任务指定在哪台跑 | 未做 |
+| 2 | 长期记忆（另一个开关 + 员工自己勾） | 已做 |
+| 3 | 对话记录（全部存服务端，两台电脑都能看、接着聊） | 本期 |
 
 已定的规则：用量和额度**继续按电脑算**；本机账号登录的员工也支持，由 IT 在后台手动关联。
 
@@ -34,7 +34,7 @@
 | 我的快捷指令 | 一条一项（`command`），写回照常过名字 / 长度 / 总数校验 |
 | AI 学会的技能 | 只同步 SKILL.md（`skill`），和迁移包同一套规则：名字只认 a-z0-9-、必须 `source: learned`、不超过 64KB。「试用中 / 已启用」每台电脑自己用出来，不同步（比对时去掉 status 行）；拿下来的从「试用中」开始 |
 
-**不同步**：对话（第三期）；模板（文件大，以后再说）；设备令牌、密码保管箱、「以后自动」规则、AI 专用文件夹、定时任务预授权（安全相关，每台电脑自己定）；用量、额度、安全设置。
+**不同步**：模板（文件大，以后再说）；设备令牌、密码保管箱、「以后自动」规则、AI 专用文件夹、定时任务预授权（安全相关，每台电脑自己定）；用量、额度、安全设置。
 
 ## 长期记忆（第二期）
 
@@ -53,18 +53,43 @@
 
 已知取舍：员工端每类最多 500 条，超了会把最没用的「淘汰」掉，淘汰在同步里等同删除，另一台也会删掉这条。
 
+## 对话记录（第三期，方案 A：全部存服务端）
+
+安全中心 `roaming` + `roaming_chats`（默认关、锁定，全厂 / 部门 / 单台）都开才同步；IT 打开后员工默认同步，可以在卡片里取消（`roaming-choice.json` 的 `chats`）。
+服务端只认两个开关（`roaming_chat_service.enabled`）：没开的电脑读写都 403、索引回 `enabled=false`。
+
+| 规则 | 怎么做 |
+| --- | --- |
+| 单位 | 一个对话一份快照（`ChatSnapshot`）：标题、标题来源、模式、置顶、翻译语言、专家、上下文压缩摘要、全部消息（内容、工具调用、工具输出、附件名、评价、产出路径、本轮参考资料） |
+| 不带 | 权限（完全权限不能跟着走）、工作区、模型、沙箱、长任务、运行状态、文件改动记录、链路、子任务、用量统计。拿下来的对话权限是默认的「工作区内」、没有工作区 |
+| 截短 | 工具输出、思考过程超过 32KB 截短（结尾标「跨电脑同步时截短了」）；一个对话快照不超过 8MB，每人最多 5000 个（含墓碑，满了先清最早的墓碑）、总共 1GB |
+| 存 | 服务端 `person_chats` 表：gzip 后用服务器密钥加密（Fernet），摘要按原文算；服务端不解析消息、只查外形（JSON、ID 对得上、有消息列表）；后台**没有**读这张表的接口 |
+| 判断谁改了 | 本机算每个对话的指纹（`ConversationStore.SyncMarkers`：标题等字段 + 消息条数、顺序、长度、评价、产出），和上次同步好时比；服务端比摘要（本机 `chat-roaming-state.json`） |
+| 只有一边改了 | 照这边改另一边：新对话、新消息、改标题、置顶、截断重来（重新生成）都跟过去 |
+| 两边都改了 | **不覆盖**：拉服务端那份，本机多出来的消息按本机顺序接在后面，写回本机，带 `base`（拉的那份的摘要）传上去；服务端那份已经又变了就回 409，下次再合并。标题等字段以服务端为准 |
+| 删除 | 员工放进回收站 = 服务端墓碑 = 另一台也放进回收站（30 天内能恢复，不彻底删）；一边删了另一边又改过 / 恢复了：改过的赢 |
+| 正在跑的 | 这一轮不碰（`AgentHost.IsRunning`），跑完下次再同步 |
+| 一次多少 | 后台每次最多 40 个对话（第一次打开时可能几百个，分几次）；员工点「立即同步」最多连跑 5 批 |
+| 关联 / 解除 | IT 关联两组电脑时对话一起并过去；解除后留在原来那个人名下 |
+
+**定时任务**不同步：建在哪台电脑上就在哪台跑（迁移包导入的也是关着的），它跑出来的对话照常同步到其它电脑，避免两台电脑重复执行。
+
+已知取舍：两台电脑同时在同一个对话里聊，合并后消息按「先服务端那份、再本机多出来的」排，两段对话会前后接起来而不是按时间穿插；对话里附件、产出文件的路径是原来那台电脑上的，另一台不一定打得开。
+
 ## 员工端（`client/src/Flyknit.Core/Roaming`）
 
 - `RoamingSync`：三方合并——本机现在的、服务端的、上次同步好时的（本机 `%APPDATA%\Flyknit\roaming-state.json`，只存摘要）。
   只有一边变了照这边改另一边；新加的传 / 拿；删掉的另一边也删（服务端留墓碑）；**两边都改了以服务端为准**（一小段文字，换来不来回打架）。
   服务端拒收的、本机校验不过的本机不动，下次再试。
 - 来源：`CommandRoamingSource`、`LearnedSkillRoamingSource`、`MemoryRoamingSource`（第二期，每次同步时按开关和员工的勾选决定带不带）、技能库技能由宿主给（`AgentHost.Roaming.cs`，装卸走 `SkillService`）。
+- 对话记录：`ChatRoamingSync`（自己一套三方比对，见上面「对话记录」），本机库操作在 `ConversationStore.Sync.cs`（`ExportSnapshot` / `ApplySnapshot` / `TrashFromSync`），拿下来的对话发 `conversation.updated` 刷新列表。
 - 什么时候同步：每次拉配置（启动、IT 改配置推下来、定时）之后；设置 →「数据」里「跨电脑同步」卡片可以马上同步一次（`roaming.status` / `roaming.sync`，`RoamingFeature`）。
 
 ## 接口
 
 - 员工端：`GET /api/v1/client/roaming`（`enabled`、同步的其它电脑、这个人的个人资产含墓碑）；`PUT /api/v1/client/roaming/items`；`DELETE /api/v1/client/roaming/items/{kind}/{name}`。
   没打开 / 没认出是谁：GET 回 `enabled=false`，写接口 403。只收 `command` / `skill` / `library_skill` / `memory`，一条不超过 64KB（记忆 4KB），每人最多 600 项 + 2400 条记忆（含墓碑，满了先清最早的墓碑）。
+- 对话：`GET /api/v1/client/roaming/chats`（只有 ID、摘要、删没删）；`GET /chats/{id}`（快照原文）；`PUT /chats/{id} {data, base}`（base 对不上 409，`detail.digest` 是服务端现在那份）；`DELETE /chats/{id}`（墓碑）。
 - 后台：`GET /api/v1/admin/roaming/devices/{id}`、`POST …/link {other_id}`、`POST …/unlink`、`POST …/auto`。
 
 ## 测试
@@ -73,4 +98,6 @@
 - Core `RoamingTests`：三方合并的每种情况、两台电脑来回同步不打架（状态不同不来回传）、删除跟过去、外来内容按迁移包规则校验、服务端拒收本机不动、开关关着不同步。
 - 第二期：服务端 `test_memory_needs_its_own_switch_on_both_computers`（两个开关、两台都开、加密存、删除跟过去）、`test_memory_rejects_secrets_and_foreign_content`、`test_full_store_drops_oldest_tombstones_first`；
   Core `MemoryConvergesAndSlotPreferencesReplaceEachOther`、`MemoryIsLeftAloneWhenTheServerDoesNotAllowIt`、`SyncedMemoryIsCheckedLikeAnyOtherMemory`、`MemoryNeedsTheEmployeesOwnChoice`。
+- 第三期：服务端 `test_chats_need_their_switch_and_detect_conflicts`（两个开关、别人看不到、base 冲突、加密压缩存、墓碑与重建、关掉后读写都不行）、`test_chats_reject_bad_shapes`、`test_chats_limits_and_linking`；
+  Core `ChatRoamingTests`：对话跟人走但权限 / 工作区不跟、两台都接着聊谁的消息都不丢、回收站跟过去不彻底删且改过的赢、正在跑的不碰 + 截短 + 分批、服务端说不行时不动、员工可以取消。
 - 真机没试过。
