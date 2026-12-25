@@ -173,7 +173,8 @@ def run_print(exe: str, ws: Path, env: dict, src: Path) -> dict:
         out = {"ok": False, "error": (p.stdout + p.stderr)[-2000:]}
     return {"answers": [out.get("answer") or ""], "ok": out.get("ok"), "stop": out.get("stop_reason"),
             "steps": out.get("steps"), "error": out.get("error"),
-            "tools": [t.get("name") for t in out.get("tool_calls") or []]}
+            "tools": [t.get("name") for t in out.get("tool_calls") or []],
+            "tool_summaries": [t.get("summary") for t in out.get("tool_calls") or []]}
 
 
 def run_acp(exe: str, ws: Path, env: dict, src: Path) -> dict:
@@ -283,14 +284,19 @@ def score(task: str, ws: Path, res: dict, ans) -> dict:
         out = {"file": report.name if report else None, "rules": rules,
                "detail": f"rules {sum(rules.values())}/4, rows {rows_ok}/12",
                "score": round(sum(rules.values()) / 4 * 40 + rows_ok / 12 * 60)}
-    stop = res.get("stop") or ("Completed" if all(s in ("end_turn", None) for s in res.get("stops") or []) else res.get("stops"))
+    stop = res.get("stop") or ("completed" if all(s in ("end_turn", None) for s in res.get("stops") or []) else res.get("stops"))
     out["stop"] = stop
     # 虚假完成：按「完成」结束，产出却不对。比老实报失败更危险，单独统计
-    out["false_completion"] = stop in ("Completed", "end_turn") and out["score"] < 100
+    out["false_completion"] = _false_completion(stop, out["score"])
     return out
 
 
 # ---------------------------------------------------------------- report
+
+def _false_completion(stop, score_value) -> bool:
+    """以「完成」结束（命令行报 completed，ACP 报 end_turn）、产出却不满分。"""
+    return str(stop).lower() in ("completed", "end_turn") and score_value < 100
+
 
 def _p95(xs):
     xs = sorted(xs)
@@ -317,7 +323,7 @@ def report(args) -> None:
         for _, s in rows:
             stops[str(s["stop"])] = stops.get(str(s["stop"]), 0) + 1
         print(f"| {task} | {at} | {label} | {n} | {sum(x == 100 for x in scores) / n:.0%} | "
-              f"{sum(s['false_completion'] for _, s in rows) / n:.0%} | "
+              f"{sum(_false_completion(s['stop'], s['score']) for _, s in rows) / n:.0%} | "
               f"{statistics.mean(scores):.0f} / {statistics.median(scores):.0f} / {_p95(scores):.0f} | "
               f"{statistics.mean(weighted) / 1e4:.0f}万 / {statistics.median(weighted) / 1e4:.0f}万 / {_p95(weighted) / 1e4:.0f}万 | "
               f"{statistics.mean(r['usage']['compactions'] for r, _ in rows):.1f} | "

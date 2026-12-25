@@ -45,9 +45,10 @@ public sealed class LoopGuard
     /// <summary>
     /// 反复重写同一个文件：每次内容都略有不同，按「参数完全相同」认不出来，但其实是在原地改来改去。
     /// 按路径计数：同一个文件写到第 <see cref="RewriteNudgeAt"/> 次提醒，第 <see cref="RewriteStopAt"/> 次停下。
-    /// 内容明显变长（比这个文件写过的最长版本多出 <see cref="GrowthChars"/> 个字以上）的不算：
-    /// 长任务里模型边做边往进度笔记里追加结果，是在推进而不是打转（评测里读几十份班报时，第 8 次更新笔记就被误停）。
-    /// 写一样的内容、来回小改照样计数。
+    /// 让文件明显变长（比这个文件到过的最长长度多出 <see cref="GrowthChars"/> 个字以上）的写入不算：
+    /// 长任务里模型边做边往进度笔记里补结果，是在推进而不是打转（评测里读几十份班报时，第 8 次更新笔记就被误停）。
+    /// 补的办法有三种，都按「这次让文件多了多少字」估：整份重写（看新内容的长度）、追加（append，追加的就是多出来的）、
+    /// 按片段改（edit_file / multi_edit，new_text 比 old_text 长出来的部分）。原样重写、来回小改照样计数。
     /// </summary>
     public int RewriteNudgeAt { get; init; } = 4;
     public int RewriteStopAt { get; init; } = 8;
@@ -66,7 +67,7 @@ public sealed class LoopGuard
 
     private int _planOnly;
     private readonly Dictionary<string, int> _targets = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, int> _longest = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, (long Size, long Longest)> _sizes = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _targetNudged = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>本轮所有不同操作的签名：用来判断一轮有没有「新的进展」（全是做过的操作就不算）。</summary>
@@ -110,7 +111,7 @@ public sealed class LoopGuard
         _planOnly = 0;
         if (TargetTools.Contains(call.Name) && Target(call) is { } target)
         {
-            var rewrite = ObserveTarget(call.Name, target, ContentLength(call));
+            var rewrite = ObserveTarget(target, Write.Of(call));
             if (rewrite != LoopVerdict.Ok)
             {
                 LastTool = call.Name;
@@ -143,14 +144,17 @@ public sealed class LoopGuard
         return LoopVerdict.Nudge;
     }
 
-    private LoopVerdict ObserveTarget(string tool, string target, int? length)
+    private LoopVerdict ObserveTarget(string target, Write write)
     {
-        var key = tool + "\n" + target;
-        if (length is { } len)
+        // 按文件算，不分工具：先 write_file 建、再 edit_file 往里补，是同一份笔记
+        var key = target;
+        if (write.Kind != WriteKind.Other)
         {
-            var grew = _longest.TryGetValue(key, out var longest) && len >= longest + GrowthChars;
-            _longest[key] = Math.Max(len, longest);
-            if (grew)
+            var seen = _sizes.TryGetValue(key, out var was);
+            var size = write.Kind == WriteKind.Replace ? write.Chars : was.Size + write.Chars;
+            _sizes[key] = (Math.Max(0, size), Math.Max(was.Longest, size));
+            // 第一次见到这个文件只是建起来，不算「变长」；之后超过到过的最长长度才算在补新内容
+            if (seen && size >= was.Longest + GrowthChars)
             {
                 return LoopVerdict.Ok;
             }
@@ -187,23 +191,56 @@ public sealed class LoopGuard
         return null;
     }
 
-    /// <summary>整份写入的内容有多长（write_file 这类带 content 参数的）；没有 content 的（按片段改）返回 null，照旧按次数算。</summary>
-    private static int? ContentLength(ToolCall call)
+    private enum WriteKind { Other, Replace, Grow }
+
+    /// <summary>
+    /// 这次写入让文件变成多长（Replace：整份重写后的长度）或多了多少字（Grow：追加、按片段改，可以是负数）。
+    /// 认不出的写法（建 Office 文档、删除）是 Other，照旧按次数算。
+    /// </summary>
+    private readonly record struct Write(WriteKind Kind, long Chars)
     {
-        try
+        public static Write Of(ToolCall call)
         {
-            using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(call.ArgumentsJson) ? "{}" : call.ArgumentsJson);
-            if (doc.RootElement.ValueKind == JsonValueKind.Object
-                && doc.RootElement.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.String)
+            try
             {
-                return content.GetString()!.Trim().Length;
+                using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(call.ArgumentsJson) ? "{}" : call.ArgumentsJson);
+                var a = doc.RootElement;
+                if (a.ValueKind != JsonValueKind.Object)
+                {
+                    return default;
+                }
+                if (Str(a, "content") is { } content)
+                {
+                    var append = a.TryGetProperty("append", out var ap) && ap.ValueKind == JsonValueKind.True;
+                    return new(append ? WriteKind.Grow : WriteKind.Replace, content.Trim().Length);
+                }
+                if (Str(a, "new_text") is { } newText)
+                {
+                    return new(WriteKind.Grow, newText.Length - (Str(a, "old_text")?.Length ?? 0));
+                }
+                if (a.TryGetProperty("edits", out var edits) && edits.ValueKind == JsonValueKind.Array)
+                {
+                    long delta = 0;
+                    foreach (var e in edits.EnumerateArray())
+                    {
+                        if (e.ValueKind == JsonValueKind.Object)
+                        {
+                            delta += (Str(e, "new_text")?.Length ?? 0) - (Str(e, "old_text")?.Length ?? 0);
+                        }
+                    }
+                    return new(WriteKind.Grow, delta);
+                }
             }
+            catch (JsonException)
+            {
+            }
+            return default;
         }
-        catch (JsonException)
-        {
-        }
-        return null;
+
+        private static string? Str(JsonElement o, string name) =>
+            o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
     }
+
 
     public const string RewriteText = """
 

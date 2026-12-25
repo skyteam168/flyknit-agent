@@ -109,6 +109,43 @@ public class RunBudgetTests : IDisposable
     }
 
     [Fact]
+    public void AppendingOrInsertingIntoNotesIsNotARewriteLoop()
+    {
+        // 评测里真实出现的另两种补笔记写法：write_file 追加一行、edit_file 在末尾插一段。以前写满 8 次就被当成空转停下
+        var appending = new LoopGuard();
+        Assert.Equal(LoopVerdict.Ok, appending.Observe(Call("write_file", JsonSerializer.Serialize(new { path = "notes_day.txt", content = "# 草稿\n" })), "已写入"));
+        for (var day = 1; day <= 30; day++)
+        {
+            var line = $"day{day:00}: 02 704/25(更正); 03 899/19; 05 761/29\n";
+            Assert.Equal(LoopVerdict.Ok, appending.Observe(Call("write_file", JsonSerializer.Serialize(new { path = "notes_day.txt", content = line, append = true })), "已追加"));
+        }
+
+        var inserting = new LoopGuard();
+        var tail = "<!-- 下一天接在这里 -->";
+        for (var day = 1; day <= 30; day++)
+        {
+            var added = $"day{day:00}: 01 627/5; 03 536/45; 05 861/19\n" + tail;
+            var args = JsonSerializer.Serialize(new { path = "tally_notes.md", old_text = tail, new_text = added });
+            Assert.Equal(LoopVerdict.Ok, inserting.Observe(Call("edit_file", args), "已修改"));
+        }
+    }
+
+    [Fact]
+    public void SmallEditsAndEmptyAppendsAreStillCounted()
+    {
+        // 来回改一两个字、追加空内容：文件没有明显变长，照样计数、最后停下
+        var guard = new LoopGuard();
+        var verdicts = new List<LoopVerdict>();
+        for (var i = 0; i < 4; i++)
+        {
+            verdicts.Add(guard.Observe(Call("edit_file", JsonSerializer.Serialize(new { path = "report.md", old_text = "合计 10", new_text = "合计 12" })), "已修改"));
+            verdicts.Add(guard.Observe(Call("write_file", JsonSerializer.Serialize(new { path = "report.md", content = " ", append = true })), "已追加"));
+        }
+        Assert.Contains(LoopVerdict.Nudge, verdicts);
+        Assert.Equal(LoopVerdict.Stop, verdicts[^1]);
+    }
+
+    [Fact]
     public void RewritingWithoutGrowingIsStillCaughtAfterTheNotesStopGrowing()
     {
         var guard = new LoopGuard();

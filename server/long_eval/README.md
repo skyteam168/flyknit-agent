@@ -64,7 +64,7 @@ python longeval.py report
 | 得分 | 均值 / 中位数 / P95 |
 | 加权 token | `prompt − cached × 0.9 + completion`，和员工端任务预算同一个口径 |
 | 压缩次数 | 均值 |
-| 停止原因分布 | `Completed`、`Stuck`、`Budget` 等 |
+| 停止原因分布 | `completed`、`stuck`、`budget` 等 |
 
 每个关键配置至少跑 5 次。5 次只能看出大的差别，结论里要写明样本量。
 

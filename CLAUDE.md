@@ -179,6 +179,7 @@ flyknitbuddy/
 - Web：`cd client/web && npm run build`（类型 + i18n）；改了页面再跑 `npm run smoke`（每个整页三语各开一遍：能加载、不报错、不缺文案、超出能滚）。
 - Admin：`cd admin && npm run build`。
 - 安全、命令分级、配额、派遣、手机通道：**禁止只改代码不补测**。
+- 长任务回归（不进 CI，要调真实模型）：`server/long_eval`（见其 README）。改 `AgentLoop` / `LoopGuard` / `ContextManager` / `ToolMarkup` 这类影响长任务的代码，每个关键配置至少跑 5 次，看成功率和虚假完成率，不只看单测。
 - 声称「已修好」前，至少跑与改动相关的测试子集，并说明验证了什么。
 
 ## 8. 代码风格

@@ -106,12 +106,15 @@ public sealed partial class AgentLoop
                 }
                 step.PromptTokens = turn.Usage?.PromptTokens ?? 0;
                 step.CompletionTokens = turn.Usage?.CompletionTokens ?? 0;
-                if (turn.Content.Trim().Length == 0)
+                // 不带工具也可能吐出工具调用（个别模型），丢掉，只留文字。
+                // 写成正文的调用标记（DeepSeek 的 DSML）也要去掉：评测里空转暂停后，模型被告知「不要再调用工具」，
+                // 还是在正文里写了一串 DSML，员工看到的「总结」就是这串标记
+                var text = ToolMarkup.Extract(turn.Content).Text;
+                if (text.Trim().Length == 0)
                 {
                     return;
                 }
-                // 不带工具也可能吐出工具调用（个别模型），丢掉，只留文字
-                var answer = ChatMessage.Assistant(turn.Content, null, turn.Reasoning.Length > 0 ? turn.Reasoning : null);
+                var answer = ChatMessage.Assistant(text.Trim(), null, turn.Reasoning.Length > 0 ? turn.Reasoning : null);
                 answer.ModelName = turn.ModelName;
                 answer.PromptTokens = turn.Usage?.PromptTokens;
                 answer.CompletionTokens = turn.Usage?.CompletionTokens;
