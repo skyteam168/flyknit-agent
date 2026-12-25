@@ -13,6 +13,9 @@ public sealed partial class AgentHost
     /// <summary>运行中又发的话：插话（下一步交给 AI）、排队（这一轮结束后再发）。AI 读到之前能改、能撤回。</summary>
     public RunInbox Inbox { get; } = new();
 
+    /// <summary>每个对话已经提醒过「上一个任务还没做完」的那份计划（序列化后的），同一份只提醒一次（见 InterjectionGuidance.UnfinishedTask）。</summary>
+    private readonly ConcurrentDictionary<string, string> _unfinishedNoted = new();
+
     /// <summary>每个对话上一次运行用的界面语言、确认方式和事件出口：排队的话接着发时沿用。</summary>
     private readonly ConcurrentDictionary<string, (string UiLanguage, IConfirmationHandler Confirm, IHostEvents Events)> _runContext = new();
 

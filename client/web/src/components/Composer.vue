@@ -183,19 +183,49 @@ const codeChosen = computed(() => codeOffered.value && mode.value === 'agent' &&
 const modeIcon = computed(() => (codeChosen.value ? Code2 : modes.find((m) => m.key === mode.value)!.icon))
 const modeLabel = computed(() => (codeChosen.value ? 'code' : mode.value))
 
+const MAX_INPUT_HEIGHT = 260
 function resize() {
   const el = box.value
   if (!el) return
   el.style.height = 'auto'
-  // 预览示例任务时输入框是空的：按预览文字的长度撑开，整段都看得到
-  if (!text.value && previewText.value) {
-    el.value = previewText.value
-    el.style.height = `${Math.min(el.scrollHeight, 260)}px`
-    el.value = ''
+  // 输入框空着时按提示文字撑开：窗口窄了提示文字换成两三行，以前高度只按（空的）内容算，提示文字被截掉、还冒出滚动条。
+  // 预览示例任务也是这样，整段都看得到。
+  // 看的是输入框里真实的内容（el.value）而不是 text：用输入法打中文时，拼写中的字还没进 text。
+  // 提示文字的高度在一个看不见的副本里量，绝不改真的输入框的内容（改了会把正在打的字抹掉）。
+  if (!el.value && placeholder.value) {
+    const h = placeholderHeight(el, placeholder.value)
+    el.style.height = `${Math.min(Math.max(h, el.scrollHeight), MAX_INPUT_HEIGHT)}px`
+    el.style.overflowY = 'hidden'
     return
   }
-  el.style.height = `${Math.min(el.scrollHeight, 260)}px`
+  const h = el.scrollHeight
+  el.style.height = `${Math.min(h, MAX_INPUT_HEIGHT)}px`
+  // 没到最高时不要滚动条（Windows 上会留一条空槽、伸到圆角外面）
+  el.style.overflowY = h > MAX_INPUT_HEIGHT ? 'auto' : 'hidden'
 }
+
+/** 量提示文字要多高：同样样式、同样宽度的隐藏副本（不进无障碍树、不能聚焦），用完就留着下次接着用。 */
+let measurer: HTMLTextAreaElement | null = null
+function placeholderHeight(el: HTMLTextAreaElement, value: string): number {
+  if (!el.parentElement) return el.scrollHeight
+  if (!measurer || measurer.parentElement !== el.parentElement) {
+    measurer?.remove()
+    measurer = el.cloneNode(false) as HTMLTextAreaElement // 带着同样的 class 和 scoped 样式
+    measurer.removeAttribute('id')
+    measurer.setAttribute('aria-hidden', 'true')
+    measurer.tabIndex = -1
+    measurer.readOnly = true
+    el.parentElement.appendChild(measurer)
+  }
+  const m = measurer
+  m.rows = el.rows
+  m.style.cssText = `position:absolute;visibility:hidden;pointer-events:none;left:0;top:0;height:auto;overflow-y:hidden;width:${el.offsetWidth}px`
+  m.value = value
+  return m.scrollHeight
+}
+// 宽度变了（拖窗口、开关侧栏）、提示文字换了（任务进行中换成插话提示）都要重算高度
+let widthWatcher: ResizeObserver | null = null
+let lastWidth = 0
 
 /**
  * 首页示例任务：鼠标移上去时整段提示词先显示在输入框里（灰色，还不是输入），移开恢复；点了才真的填进去。
@@ -340,6 +370,8 @@ function closeMenu(e: PointerEvent) {
 
 onMounted(() => document.addEventListener('pointerdown', closeMenu, true))
 onBeforeUnmount(() => {
+  measurer?.remove()
+  measurer = null
   document.removeEventListener('pointerdown', closeMenu, true)
   window.clearTimeout(pressTimer)
 })
@@ -756,14 +788,30 @@ watch(
   { immediate: true },
 )
 
+// 写在这里而不是 resize 旁边：placeholder 用到后面才声明的 previewText，提前读会出错（提示文字整个不见）
+watch(() => placeholder.value, () => nextTick(resize))
+
 const focus = () => box.value?.focus()
 let offSpeech: (() => void) | null = null
 onMounted(() => {
   window.addEventListener('flyknit:focus-input', focus)
   offSpeech = onSpeechText(insert)
   focus()
+  if (box.value && typeof ResizeObserver !== 'undefined') {
+    widthWatcher = new ResizeObserver((entries) => {
+      const w = Math.round(entries[0]?.contentRect.width ?? 0)
+      // 只看宽度：resize 自己改高度也会触发，不能来回算
+      if (w && w !== lastWidth) {
+        lastWidth = w
+        resize()
+      }
+    })
+    widthWatcher.observe(box.value)
+  }
+  nextTick(resize)
 })
 onBeforeUnmount(() => {
+  widthWatcher?.disconnect()
   window.removeEventListener('flyknit:focus-input', focus)
   offSpeech?.()
   // 组件卸载时还在录，就别留着麦克风开着
@@ -1730,6 +1778,10 @@ textarea {
 }
 textarea::placeholder {
   color: var(--ink-faint);
+}
+/* 超过最高时才有滚动条：上下留出圆角的位置，不伸到输入框外面 */
+textarea::-webkit-scrollbar-track {
+  margin: 12px 0;
 }
 /* 示例任务预览：比平时的提示文字深一点，看得出是一段完整的任务 */
 textarea.previewing::placeholder {

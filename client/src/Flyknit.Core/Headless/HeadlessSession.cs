@@ -84,6 +84,8 @@ public sealed class HeadlessSession
     private readonly List<ChatMessage> _history = new();
     private readonly HashSet<string> _loadedTools = new(StringComparer.Ordinal);
     private List<PlanItem> _plan = new();
+    /// <summary>已经提醒过「上一个任务还没做完」的那份计划（序列化后的）。</summary>
+    private string _unfinishedNoted = "";
 
     public HeadlessSession(HeadlessEnvironment env, string workspace, PermissionMode permission, string? id = null)
     {
@@ -237,8 +239,15 @@ public sealed class HeadlessSession
         var (prompt, turnContext) = BuildPromptParts(text);
         var scene = DeveloperToolsOn ? Scenes.Code : Scenes.Agent;
         var user = ChatMessage.User(text);
-        user.TurnContext = turnContext.Length > 0 ? turnContext : null;
         var plan = TaskPlan.HasOpenSteps(_plan) ? _plan : new List<PlanItem>();
+        // 上一句的任务还没做完：告诉模型做到哪了，别把做到一半的事丢掉；同一份计划只提醒一次（见 InterjectionGuidance）
+        var planKey = TaskPlan.Serialize(plan) ?? "";
+        if (InterjectionGuidance.UnfinishedTask(plan) is { } unfinished && planKey != _unfinishedNoted)
+        {
+            _unfinishedNoted = planKey;
+            turnContext = turnContext.Length > 0 ? unfinished + "\n\n" + turnContext : unfinished;
+        }
+        user.TurnContext = turnContext.Length > 0 ? turnContext : null;
 
         var context = new ContextManager(_env.Gateway, prompt, Summary, _env.ContextLength) { Scene = scene, Plan = () => plan };
         var history = new List<ChatMessage> { ChatMessage.System(context.SystemPrompt) };

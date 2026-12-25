@@ -59,6 +59,11 @@ public sealed partial class AgentLoop
             {
                 return 0;
             }
+            // 插话不是换任务：在这批的最后一条上附说明（只给模型看，员工原话不改），告诉模型原任务做到哪了、怎么合起来做
+            interjectionRounds++;
+            var note = InterjectionGuidance.WhileRunning(originalTask, ctx.Plan, list.Count, interjectionRounds);
+            var lastOne = list[^1];
+            lastOne.TurnContext = string.IsNullOrWhiteSpace(lastOne.TurnContext) ? note : lastOne.TurnContext + "\n\n" + note;
             foreach (var m in list)
             {
                 Append(m);
