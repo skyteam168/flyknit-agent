@@ -729,6 +729,10 @@ export interface AppInfo {
   learning: boolean
   /** 办事模式每轮最多步数 */
   maxSteps: number
+  /** 自动压缩线（万 token）：员工选的（0 = 自动）、IT 定的「自动」档、能选的档位（只有 [0] 时不让选） */
+  compactAt?: number
+  compactAuto?: number
+  compactChoices?: number[]
   notifications: boolean
   notificationSound: string
   /** 哪些时刻响：做完、要你处理、出错 */

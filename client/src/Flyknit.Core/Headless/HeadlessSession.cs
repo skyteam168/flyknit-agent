@@ -249,7 +249,7 @@ public sealed class HeadlessSession
         }
         user.TurnContext = turnContext.Length > 0 ? turnContext : null;
 
-        var context = new ContextManager(_env.Gateway, prompt, Summary, _env.ContextLength) { Scene = scene, Plan = () => plan };
+        var context = new ContextManager(_env.Gateway, prompt, Summary, _env.ContextLength, ContextOptionsNow()) { Scene = scene, Plan = () => plan };
         var history = new List<ChatMessage> { ChatMessage.System(context.SystemPrompt) };
         history.AddRange(_history);
         history.Add(user);
@@ -300,7 +300,7 @@ public sealed class HeadlessSession
     public async Task<CompactionInfo?> CompactAsync(string? focus, CancellationToken ct)
     {
         var (prompt, _) = BuildPromptParts("");
-        var context = new ContextManager(_env.Gateway, prompt, Summary, _env.ContextLength)
+        var context = new ContextManager(_env.Gateway, prompt, Summary, _env.ContextLength, ContextOptionsNow())
         {
             Scene = DeveloperToolsOn ? Scenes.Code : Scenes.Agent,
         };
@@ -317,11 +317,19 @@ public sealed class HeadlessSession
         return info;
     }
 
+    /// <summary>命令行没有「会话信息」面板，压缩线用 IT 定的「自动」档（见 CompactLine）。</summary>
+    private ContextOptions ContextOptionsNow() => new()
+    {
+        CompactAtTokens = CompactLine.Resolve(0,
+            _env.Security.Number(SecuritySettings.ContextCompactAt, CompactLine.DefaultAutoWan),
+            _env.Security.Number(SecuritySettings.ContextCompactMax, CompactLine.DefaultMaxWan)),
+    };
+
     /// <summary>上下文用了多少、花在哪（命令行 /context）：和员工端「会话信息」同一套估算。</summary>
     public ContextUsageReport MeasureContext()
     {
         var (prompt, _) = BuildPromptParts("");
-        var options = new ContextOptions();
+        var options = ContextOptionsNow();
         var length = _env.ContextLength > 0 ? _env.ContextLength : options.DefaultContextLength;
         var sections = new List<(string, string)> { ("base", prompt) };
         if (Summary is not null)
@@ -333,7 +341,7 @@ public sealed class HeadlessSession
             BuildTools().All,
             _history,
             length,
-            (int)((length - options.ReserveOutputTokens) * options.CompactRatio),
+            ContextManager.CompactThresholdFor(options, length),
             options.ReserveOutputTokens);
     }
 

@@ -235,6 +235,8 @@ class Bridge {
   startDrag = () => this.call<void>('window.startDrag')
   setLearning = (enabled: boolean) => this.call<void>('settings.setLearning', { enabled })
   setMaxSteps = (value: number) => this.call<number>('settings.setMaxSteps', { value })
+  /** 自动压缩线（万 token，0 = 自动）；返回实际生效的 token 数（0 = 按模型上下文长度的比例） */
+  setCompactAt = (value: number) => this.call<{ value: number; tokens: number }>('settings.setCompactAt', { value })
   setWindowBackground = (color: string) => this.call<void>('window.setBackground', { color })
   setNotifications = (enabled: boolean) =>
     this.call<{ ok: boolean; message: string; enabled: boolean }>('settings.setNotifications', { enabled })

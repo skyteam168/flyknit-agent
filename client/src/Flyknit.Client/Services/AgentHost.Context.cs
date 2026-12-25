@@ -22,6 +22,21 @@ public sealed partial class AgentHost
 {
     private static readonly JsonSerializerOptions UsageJson = new(JsonSerializerDefaults.Web);
 
+    /// <summary>IT 定的「自动」压缩线（万）。</summary>
+    public int CompactAutoWan => Security.Number(Flyknit.Core.Security.SecuritySettings.ContextCompactAt, CompactLine.DefaultAutoWan);
+
+    /// <summary>员工最多能选到的压缩线（万），0 = 不让员工选。</summary>
+    public int CompactMaxWan => Security.Number(Flyknit.Core.Security.SecuritySettings.ContextCompactMax, CompactLine.DefaultMaxWan);
+
+    /// <summary>
+    /// 这次管理上下文用的设置：压缩线按员工的选择和 IT 的设置算（CompactLine）。
+    /// 以前只按模型上下文长度的 75% 算，1M 的模型要到七八十万 token 才压缩。
+    /// </summary>
+    private ContextOptions ContextOptionsNow() => new()
+    {
+        CompactAtTokens = CompactLine.Resolve(_settings.ContextCompactAt, CompactAutoWan, CompactMaxWan),
+    };
+
     /// <summary>一轮回答结束：算出这一轮最后一次请求的上下文用量，存下来并推给界面。</summary>
     private void RecordContextUsage(
         string id,
@@ -47,7 +62,7 @@ public sealed partial class AgentHost
             {
                 all.Add(("summary", system[prompt.Length..]));
             }
-            var options = context?.Options ?? new ContextOptions();
+            var options = context?.Options ?? ContextOptionsNow();
             var length = context is { ContextLength: > 0 } ? context.ContextLength : _contextLength > 0 ? _contextLength : options.DefaultContextLength;
             var last = result.NewMessages.LastOrDefault(m => m.Role == ChatRole.Assistant && m.PromptTokens > 0)?.PromptTokens;
             var report = ContextUsage.Measure(
@@ -55,7 +70,7 @@ public sealed partial class AgentHost
                 tools,
                 history.Where(m => m.Role != ChatRole.System).ToList(),
                 length,
-                context?.CompactThreshold ?? (int)((length - options.ReserveOutputTokens) * options.CompactRatio),
+                context?.CompactThreshold ?? ContextManager.CompactThresholdFor(options, length),
                 options.ReserveOutputTokens,
                 last);
             SaveContextUsage(id, report, events);
@@ -132,7 +147,7 @@ public sealed partial class AgentHost
         {
             return null;
         }
-        var context = new ContextManager(Server, "", summary, _contextLength, enableSessionMemory: false)
+        var context = new ContextManager(Server, "", summary, _contextLength, ContextOptionsNow(), enableSessionMemory: false)
         {
             Scene = Scenes.Agent,
             ModelId = conv.ModelId,
@@ -181,7 +196,7 @@ public sealed partial class AgentHost
             summary = null;
         }
 
-        var context = new ContextManager(Server, "", summary, _contextLength, enableSessionMemory: false)
+        var context = new ContextManager(Server, "", summary, _contextLength, ContextOptionsNow(), enableSessionMemory: false)
         {
             Scene = conv.Mode == ConversationMode.Chat ? Scenes.Chat : Scenes.Agent,
             ModelId = conv.ModelId,

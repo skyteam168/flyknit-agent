@@ -108,6 +108,7 @@ public sealed class TeamScheduler
 
         while (true)
         {
+            Task[] waiting;
             lock (gate)
             {
                 foreach (var item in items)
@@ -166,10 +167,8 @@ public sealed class TeamScheduler
                 {
                     break;
                 }
-            }
-            Task[] waiting;
-            lock (gate)
-            {
+                // 在同一把锁里取正在跑的：以前放锁以后再取，上游恰好在这中间做完、从 running 里移走时，
+                // 这里拿到空的，就会把刚满足依赖的下游误当成「依赖没法满足」停掉
                 waiting = running.Values.ToArray();
             }
             if (waiting.Length == 0)

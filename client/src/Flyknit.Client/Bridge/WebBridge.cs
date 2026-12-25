@@ -631,6 +631,10 @@ public sealed partial class WebBridge : IHostEvents, IConfirmationHandler, IBatc
                     workspaces = WorkspaceList(),
                     learning = _settings.EnableLearning,
                     maxSteps = _settings.ResolveAgentMaxSteps(),
+                    // 自动压缩线（万 token）：员工的选择、IT 定的「自动」、员工能选的档位（会话信息面板）
+                    compactAt = _settings.ContextCompactAt,
+                    compactAuto = _host.CompactAutoWan,
+                    compactChoices = Flyknit.Core.Context.CompactLine.Allowed(_host.CompactMaxWan),
                     notifications = _settings.EnableNotifications,
                     notificationSound = _host.NotificationSoundChoice(),
             soundEvents = new { done = _settings.SoundOnDone, attention = _settings.SoundOnAttention, failed = _settings.SoundOnFailed },

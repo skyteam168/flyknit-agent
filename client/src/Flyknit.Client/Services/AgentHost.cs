@@ -1298,7 +1298,7 @@ public sealed partial class AgentHost : IDisposable
             }
             else
             {
-                context = new ContextManager(Server, prompt, summary, _contextLength) { Scene = scene, ModelId = modelId, Plan = () => plan };
+                context = new ContextManager(Server, prompt, summary, _contextLength, ContextOptionsNow()) { Scene = scene, ModelId = modelId, Plan = () => plan };
                 context.Progress += p => events.Post(new
                 {
                     type = "context.compacting",
@@ -2086,7 +2086,7 @@ public sealed partial class AgentHost : IDisposable
                 McpServers = Mcp.PromptInfo(),
             });
 
-            var context = new ContextManager(Server, systemPrompt, null, _contextLength) { Scene = Scenes.Agent, ModelId = conv.ModelId };
+            var context = new ContextManager(Server, systemPrompt, null, _contextLength, ContextOptionsNow()) { Scene = Scenes.Agent, ModelId = conv.ModelId };
             context.Compacted += info => Store.SetSummary(conv.Id, info.Summary, info.UptoMessageId);
             var history = new List<ChatMessage> { ChatMessage.System(context.SystemPrompt), user };
 

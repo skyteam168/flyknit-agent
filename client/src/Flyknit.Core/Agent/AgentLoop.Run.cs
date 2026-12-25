@@ -165,6 +165,11 @@ public sealed partial class AgentLoop
             ctx.PlanChanged += PlanChanged;
             try
             {
+                // 较早几轮附带的资料和思考用不上了：整批去掉再发（每几句话收一次，提示词缓存不会每轮都断）
+                if (contextManager?.TrimEarlierRuns(history) is > 0 and var trimmed)
+                {
+                    using var g = trace.Begin("compact", "context", $"去掉较早几轮的资料和思考：{trimmed} 条");
+                }
                 for (var step = 0; step < _options.MaxSteps; step++)
                 {
                     if (await StepAsync(step) is { } stop)

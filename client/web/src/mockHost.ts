@@ -1954,6 +1954,9 @@ const mockMigrationHistory: Record<string, unknown>[] = []
           workspaces,
           learning: true,
           maxSteps: 100,
+          compactAt: 0,
+          compactAuto: 20,
+          compactChoices: [0, 10, 20, 40, 60, 80],
           notifications: true,
           maximized,
         }
@@ -2230,6 +2233,8 @@ const mockMigrationHistory: Record<string, unknown>[] = []
         return
       case 'settings.setMaxSteps':
         return p.value
+      case 'settings.setCompactAt':
+        return { value: p.value, tokens: (p.value || 20) * 10000 }
       case 'memory.list':
         return { ...memory, learning: true }
       case 'memory.pin': {

@@ -131,7 +131,9 @@ public sealed class InteractiveShellTests : IDisposable
         Assert.Contains("重点保留：保留报价", output);
         var summarize = gateway.Requests[2];
         Assert.EndsWith("保留报价", summarize.Messages[0].Content);    // 重点接在摘要提示词后面
-        Assert.Equal("摘要：报价 12.5 元", shell.Session.Summary);
+        // 模型写的摘要在前，后面原样附上员工原话（ContextManager.WithKeptFacts）
+        Assert.StartsWith("摘要：报价 12.5 元", shell.Session.Summary);
+        Assert.Contains("- 问报价", shell.Session.Summary);
         // 下一轮的系统提示词带着摘要，较早的原话不再整段发
         var next = gateway.Requests[3];
         Assert.Contains("摘要：报价 12.5 元", next.Messages[0].Content);
@@ -139,7 +141,7 @@ public sealed class InteractiveShellTests : IDisposable
 
         // 摘要跟着会话保存，打开旧会话时还在
         var saved = Store().Load(shell.Session.Id)!;
-        Assert.Equal("摘要：报价 12.5 元", saved.Summary);
+        Assert.Equal(shell.Session.Summary, saved.Summary);
         var reopened = new HeadlessSession(Env(new Scripted()), _dir, PermissionMode.Workspace, saved.Id);
         reopened.Restore(saved.Messages, saved.Plan, saved.LoadedTools, saved.Summary);
         Assert.Equal(saved.Summary, reopened.Summary);

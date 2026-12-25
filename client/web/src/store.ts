@@ -1773,6 +1773,23 @@ export async function setMaxSteps(value: number) {
   if (state.app) state.app.maxSteps = typeof r === 'number' ? r : (prev ?? value)
 }
 
+/** 自动压缩线（万 token，0 = 自动）：存本机，下一轮对话生效；「会话信息」里的整理线马上跟着挪 */
+export async function setCompactAt(value: number) {
+  const prev = state.app?.compactAt
+  if (state.app) state.app.compactAt = value
+  const r = await bridge.setCompactAt(value).catch(fail)
+  if (!r) {
+    if (state.app) state.app.compactAt = prev
+    return
+  }
+  if (state.app) state.app.compactAt = r.value
+  for (const u of Object.values(state.contextUsage)) {
+    if (!u) continue
+    const byModel = Math.floor((u.contextLength - u.reserveOutput) * 0.75)
+    u.compactAt = r.tokens > 0 ? Math.min(r.tokens, byModel) : byModel
+  }
+}
+
 export async function setNotifications(enabled: boolean) {
   if (state.app) state.app.notifications = enabled
   const r = await bridge.setNotifications(enabled).catch(fail)

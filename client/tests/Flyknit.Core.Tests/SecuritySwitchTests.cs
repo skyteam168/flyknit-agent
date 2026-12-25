@@ -226,6 +226,9 @@ public class SecuritySwitchTests
             SecuritySettings.RunTokenBudget,
             // AgentHost.RefreshTaskBudget 读这一项填 TaskLedger.DefaultBudget；每轮按任务剩余预算收紧 MaxRunTokens（见 TaskLedgerTests）
             SecuritySettings.TaskTokenBudget,
+            // AgentHost.ContextOptionsNow / HeadlessSession 读这两项：自动压缩线的「自动」档和员工能选到的上限（见 ContextCompactLineTests）
+            SecuritySettings.ContextCompactAt,
+            SecuritySettings.ContextCompactMax,
             // AgentHost.Watchdog 读这三项：关着（默认）时不检查；自动停止默认关；阈值分钟数（见 WatchdogTests）
             SecuritySettings.Watchdog,
             SecuritySettings.WatchdogAutoStop,

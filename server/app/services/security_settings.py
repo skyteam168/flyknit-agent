@@ -382,6 +382,19 @@ SETTINGS: tuple[Setting, ...] = (
              "填 0 表示不限（只受每日额度约束）。调大会让单个任务花得更多。",
     ),
     Setting(
+        key="context_compact_at", kind="int", default=20, locked=True,
+        title="自动压缩线：「自动」档（万 token）", minimum=0, maximum=100,
+        risk="对话上下文涨到这么多 token 时，把较早的内容压成摘要再接着做，单位万。员工在「会话信息」里选「自动」时用这个值。"
+             "AI 每走一步都要把整段上下文重发一遍，压缩线越高，长对话里每一步越贵：1M 上下文的模型以前要到约 75 万才压缩，"
+             "一个十几步的小任务就能用掉几百万 token。填 0 表示按模型上下文长度的 75% 算（老办法）。调大会更费 token，调太小摘要会丢细节。",
+    ),
+    Setting(
+        key="context_compact_max", kind="int", default=80, locked=True,
+        title="自动压缩线：员工最多能调到（万 token）", minimum=0, maximum=100,
+        risk="员工在「会话信息」里能选 10 / 20 / 40 / 60 / 80 万，超过这个值的档位不显示，「自动」档也不超过它。"
+             "填 0 表示员工不能自己选，一律用「自动」档。调大会让愿意多花的员工每一步更贵。",
+    ),
+    Setting(
         key="browser_tools", kind="bool", default=False, locked=True,
         title="浏览器操作（AI 浏览器）",
         risk="打开后，办事模式下 AI 能在一个看得见的浏览器窗口里打开网页、读内容、点击、填表（公司内部的网页系统最有用）。"
