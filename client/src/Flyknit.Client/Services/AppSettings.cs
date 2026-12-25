@@ -137,6 +137,9 @@ public sealed class AppSettings
     /// <summary>可选的步数上限。</summary>
     public static readonly int[] AgentMaxStepsChoices = { 50, 100, 200 };
 
+    /// <summary>员工自己选的自动压缩线，单位万 tokens，0 = 自动（用 IT 在安全中心定的）。见 Flyknit.Core.Context.CompactLine。</summary>
+    public int ContextCompactAt { get; set; }
+
     public int ResolveAgentMaxSteps() => AgentMaxSteps is >= 10 and <= 500 ? AgentMaxSteps : Flyknit.Core.Agent.AgentOptions.DefaultMaxSteps;
 
     /// <summary>窗口不在前台时，用 Windows 系统通知提醒确认和任务完成。</summary>

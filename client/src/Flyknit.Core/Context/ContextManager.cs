@@ -45,6 +45,22 @@ public sealed class ContextOptions
 
     /// <summary>裁剪后每条工具输出保留的字符数。</summary>
     public int PrunedToolChars { get; init; } = 1200;
+
+    /// <summary>
+    /// 自动压缩线（token），0 = 按模型上下文长度的 <see cref="CompactRatio"/> 算。
+    /// 只按比例算时，1M 上下文的模型要到七八十万 token 才压缩：长对话里每走一步都把几十万 token 重发一遍，
+    /// 一个小任务十几步就是几百万。设了这个值，预算按它折算（压缩线 = 它），裁剪、保留最近内容这些比例跟着一起缩小；
+    /// 比模型自己的上限还大时照模型的算。
+    /// </summary>
+    public int CompactAtTokens { get; init; }
+
+    /// <summary>
+    /// 新一轮开始时，去掉较早几轮附带的资料和思考（见 <see cref="ContextManager.TrimEarlierRuns"/>）。
+    /// </summary>
+    public bool TrimEarlierRuns { get; init; } = true;
+
+    /// <summary>每隔几句话整批收一次（越大，提示词缓存断得越少，但旧资料留得越久）。</summary>
+    public int TrimEveryTurns { get; init; } = 8;
 }
 
 /// <summary>一次压缩的结果，宿主据此保存摘要，下次对话直接从摘要之后开始。</summary>
@@ -152,7 +168,24 @@ public sealed class ContextManager
         }
     }
 
-    public int Budget => Math.Max(4096, (ContextLength > 0 ? ContextLength : _options.DefaultContextLength) - _options.ReserveOutputTokens);
+    /// <summary>模型本身能用的输入预算（上下文长度减去给回答预留的）。</summary>
+    public int ModelBudget => ModelBudgetFor(_options, ContextLength);
+
+    /// <summary>
+    /// 实际按这个预算管理上下文：设了压缩线（<see cref="ContextOptions.CompactAtTokens"/>）时按压缩线折算，
+    /// 但不超过模型本身的预算。裁剪、压缩、保留最近内容的比例都按它算。
+    /// </summary>
+    public int Budget => BudgetFor(_options, ContextLength);
+
+    private static int ModelBudgetFor(ContextOptions o, int contextLength) =>
+        Math.Max(4096, (contextLength > 0 ? contextLength : o.DefaultContextLength) - o.ReserveOutputTokens);
+
+    private static int BudgetFor(ContextOptions o, int contextLength) => o.CompactAtTokens > 0
+        ? Math.Min(ModelBudgetFor(o, contextLength), Math.Max(4096, (int)(o.CompactAtTokens / o.CompactRatio)))
+        : ModelBudgetFor(o, contextLength);
+
+    /// <summary>按这套设置和模型上下文长度算出的自动压缩线（没有 ContextManager 时用，比如界面显示）。</summary>
+    public static int CompactThresholdFor(ContextOptions o, int contextLength) => (int)(BudgetFor(o, contextLength) * o.CompactRatio);
 
     /// <summary>
     /// 当前的任务计划。较早的消息被压缩成摘要后，update_plan 的调用也跟着没了，模型会忘了计划走到哪一步；
@@ -282,6 +315,76 @@ public sealed class ContextManager
         _lastCompactAt = Measure(history);
         return info;
     }
+
+    /// <summary>
+    /// 新一轮开始（员工刚发了一句话）时调用一次：较早几轮附带的东西已经用不上了，去掉再发。
+    /// <list type="bullet">
+    /// <item>旧消息上附带的技能 / 记忆 / 相似任务资料（TurnContext）：那是给当时那个问题挑的，
+    /// 以前跟着每句话一直重发，聊三十句就背着三十份。</item>
+    /// <item>旧的模型思考内容：下一轮用不上，推理模型的思考常常比回答还长。</item>
+    /// </list>
+    /// 改动已经发过的消息会让提示词缓存从那里开始失效（Anthropic 的 clear_at_least 也是为这个），所以不是每轮都收：
+    /// 每 <see cref="ContextOptions.TrimEveryTurns"/> 句话整批收一次，收到上一批的边界为止。同一份记录每次算出来一样，
+    /// 两次收之间「系统提示词 + 历史」的前缀不变。旧工具输出不在这里收，由 PrepareAsync 的分批裁剪处理。
+    /// 不改动消息对象本身（原地换成副本），对话记录里照样是完整的。
+    /// </summary>
+    /// <returns>收短了几条消息。</returns>
+    public int TrimEarlierRuns(List<ChatMessage> history) =>
+        _options.TrimEarlierRuns ? TrimEarlierRuns(history, _options.TrimEveryTurns) : 0;
+
+    public static int TrimEarlierRuns(List<ChatMessage> history, int everyTurns)
+    {
+        everyTurns = Math.Max(1, everyTurns);
+        var turns = Enumerable.Range(0, history.Count)
+            .Where(i => history[i].Role == ChatRole.User && history[i].Content != ContinueMarker)
+            .ToList();
+        // 当前这句之前有几句；按整批算边界：第 1～8 句不收，第 9 句起收前 8 句，第 17 句起收前 16 句……
+        var earlier = turns.Count - 1;
+        var batch = earlier / everyTurns * everyTurns;
+        if (batch <= 0)
+        {
+            return 0;
+        }
+        var cut = turns[batch]; // 这一批之后第一句话的位置：它之前的都收
+        var changed = 0;
+        for (var i = 0; i < cut; i++)
+        {
+            var m = history[i];
+            if (m.Role == ChatRole.User && !string.IsNullOrEmpty(m.TurnContext))
+            {
+                history[i] = CopyOf(m, m.Content, turnContext: null, reasoning: m.Reasoning);
+                changed++;
+            }
+            else if (m.Role == ChatRole.Assistant && !string.IsNullOrEmpty(m.Reasoning))
+            {
+                history[i] = CopyOf(m, m.Content, m.TurnContext, reasoning: null);
+                changed++;
+            }
+        }
+        return changed;
+    }
+
+    /// <summary>完整复制一条消息，只换正文、附带资料和思考。</summary>
+    private static ChatMessage CopyOf(ChatMessage m, string content, string? turnContext, string? reasoning) => new()
+    {
+        Id = m.Id,
+        Role = m.Role,
+        Content = content,
+        Reasoning = reasoning,
+        ToolCalls = m.ToolCalls,
+        ToolCallId = m.ToolCallId,
+        ToolName = m.ToolName,
+        Failed = m.Failed,
+        Attachments = m.Attachments,
+        CreatedAt = m.CreatedAt,
+        Feedback = m.Feedback,
+        ModelName = m.ModelName,
+        PromptTokens = m.PromptTokens,
+        CompletionTokens = m.CompletionTokens,
+        Outputs = m.Outputs,
+        TraceJson = m.TraceJson,
+        TurnContext = turnContext,
+    };
 
     /// <summary>现在裁剪能省下多少 token（估算，未校准）。</summary>
     public static int PrunableTokens(IReadOnlyList<ChatMessage> history, int keepRecent, int keepChars)
@@ -453,7 +556,7 @@ public sealed class ContextManager
         }
 
         var upto = old[^1].Id;
-        Summary = summary.Trim();
+        Summary = WithKeptFacts(summary.Trim(), Summary, old, KeptUserWordsTokens);
         history.RemoveRange(start, boundary - start);
         if (start == 1)
         {
@@ -480,6 +583,150 @@ public sealed class ContextManager
         Progress?.Invoke(new CompactionProgress("done", 100, old.Count));
         Compacted?.Invoke(info);
         return info;
+    }
+
+    /// <summary>摘要后面原样附上的员工原话标题（压缩后员工的要求一字不差地留着，不靠模型转述）。</summary>
+    public const string UserWordsHeader = "【员工原话（最近的在前，原样保留）】";
+
+    /// <summary>摘要后面附上的最近用到的文件标题（只有路径，需要时让模型重新读）。</summary>
+    public const string FilesHeader = "【最近用到的文件】";
+
+    /// <summary>最多保留几个最近用到的文件路径。</summary>
+    public const int KeptFiles = 10;
+
+    /// <summary>每句原话最多保留这么多字（粘贴一大段的另有附件，这里只要员工的要求）。</summary>
+    public const int MaxUserWordChars = 2000;
+
+    /// <summary>
+    /// 原样保留的员工原话一共最多这么多 token：同 Codex 的做法（压缩后带上最近的用户消息原文，约 2 万 token），
+    /// 按预算的 5% 算、不超过 2 万。员工提过的要求、纠正过的地方不会因为摘要写漏而丢掉。
+    /// </summary>
+    private int KeptUserWordsTokens => Math.Min(20_000, (int)(Budget * 0.05));
+
+    /// <summary>
+    /// 模型写的摘要 + 员工原话（这次压掉的在前，加上以前留下的，按 token 上限截）+ 最近用到的文件。
+    /// 这两段每次压缩都从上一份摘要里接过来，不经模型改写。
+    /// </summary>
+    internal static string WithKeptFacts(string modelSummary, string? previous, IReadOnlyList<ChatMessage> compacted, int maxUserWordTokens)
+    {
+        var (_, oldWords, oldFiles) = SplitKept(previous);
+        var (body, _, _) = SplitKept(modelSummary); // 模型照抄了这两段标题时去掉，以下面的为准
+
+        var words = compacted
+            .Where(m => m.Role == ChatRole.User && m.Content != ContinueMarker && m.Content.Trim().Length > 0)
+            .Select(m => Clip(m.Content.Trim().Replace("\r\n", "\n"), MaxUserWordChars))
+            .Reverse()
+            .Concat(oldWords)
+            .Distinct()
+            .ToList();
+        var keptWords = new List<string>();
+        var used = 0;
+        foreach (var w in words)
+        {
+            var t = TokenEstimator.Estimate(w);
+            if (used + t > maxUserWordTokens)
+            {
+                break;
+            }
+            keptWords.Add(w);
+            used += t;
+        }
+
+        var files = compacted
+            .Where(m => m.Role == ChatRole.Assistant)
+            .SelectMany(m => m.ToolCalls)
+            .Select(c => PathOf(c.ArgumentsJson))
+            .OfType<string>()
+            .Reverse()
+            .Concat(oldFiles)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(KeptFiles)
+            .ToList();
+
+        var sb = new StringBuilder(body.Trim());
+        if (keptWords.Count > 0)
+        {
+            sb.Append("\n\n").Append(UserWordsHeader);
+            foreach (var w in keptWords)
+            {
+                sb.Append("\n- ").Append(w.Replace("\n", "\n  "));
+            }
+        }
+        if (files.Count > 0)
+        {
+            sb.Append("\n\n").Append(FilesHeader);
+            foreach (var f in files)
+            {
+                sb.Append("\n- ").Append(f);
+            }
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>把摘要拆回「模型写的部分 / 员工原话 / 文件」。</summary>
+    internal static (string Body, List<string> Words, List<string> Files) SplitKept(string? summary)
+    {
+        var text = summary ?? "";
+        var words = new List<string>();
+        var files = new List<string>();
+        var wi = text.IndexOf(UserWordsHeader, StringComparison.Ordinal);
+        var fi = text.IndexOf(FilesHeader, StringComparison.Ordinal);
+        var cut = new[] { wi, fi }.Where(i => i >= 0).DefaultIfEmpty(text.Length).Min();
+        var body = text[..cut].TrimEnd();
+        if (wi >= 0)
+        {
+            var end = fi > wi ? fi : text.Length;
+            words = Items(text[(wi + UserWordsHeader.Length)..end]);
+        }
+        if (fi >= 0)
+        {
+            var end = wi > fi ? wi : text.Length;
+            files = Items(text[(fi + FilesHeader.Length)..end]);
+        }
+        return (body, words, files);
+
+        // 「- 」开头的是一条，续行（两个空格缩进）接在上一条后面
+        static List<string> Items(string block)
+        {
+            var list = new List<string>();
+            foreach (var line in block.Replace("\r\n", "\n").Split('\n'))
+            {
+                if (line.StartsWith("- ", StringComparison.Ordinal))
+                {
+                    list.Add(line[2..]);
+                }
+                else if (line.StartsWith("  ", StringComparison.Ordinal) && list.Count > 0)
+                {
+                    list[^1] += "\n" + line[2..];
+                }
+            }
+            return list.Where(x => x.Trim().Length > 0).ToList();
+        }
+    }
+
+    /// <summary>工具调用参数里的文件路径（path / file_path / file），没有返回 null。</summary>
+    private static string? PathOf(string argumentsJson)
+    {
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(string.IsNullOrWhiteSpace(argumentsJson) ? "{}" : argumentsJson);
+            if (doc.RootElement.ValueKind != System.Text.Json.JsonValueKind.Object)
+            {
+                return null;
+            }
+            foreach (var key in new[] { "path", "file_path", "file" })
+            {
+                if (doc.RootElement.TryGetProperty(key, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String
+                    && v.GetString() is { Length: > 0 and < 500 } path)
+                {
+                    return path.Trim();
+                }
+            }
+        }
+        catch (System.Text.Json.JsonException)
+        {
+        }
+        return null;
     }
 
     /// <summary>

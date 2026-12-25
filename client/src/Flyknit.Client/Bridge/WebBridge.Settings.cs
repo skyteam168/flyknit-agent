@@ -135,6 +135,23 @@ public sealed partial class WebBridge
                 return n;
             }
 
+            case "settings.setCompactAt":
+            {
+                // 自动压缩线（万 token，0 = 自动）：只收 IT 上限以内的档位，下一轮对话生效
+                var n = Int("value") ?? 0;
+                if (!Flyknit.Core.Context.CompactLine.Allowed(_host.CompactMaxWan).Contains(n))
+                {
+                    throw new ArgumentException("不支持的压缩线");
+                }
+                _settings.ContextCompactAt = n;
+                _settings.Save();
+                return new
+                {
+                    value = n,
+                    tokens = Flyknit.Core.Context.CompactLine.Resolve(n, _host.CompactAutoWan, _host.CompactMaxWan),
+                };
+            }
+
             case "settings.setChatPrefs":
                 // 深度思考 / 联网：输入框开关，写本地，下一轮对话生效
                 if (p.TryGetProperty("deepThinking", out var dt) && (dt.ValueKind is JsonValueKind.True or JsonValueKind.False))

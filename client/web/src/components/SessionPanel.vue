@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { BellRing, ChevronDown, ChevronRight, Folder, Plug, Shield, Sparkles, WandSparkles, X } from '@lucide/vue'
-import { compactConversation, current, currentState, loadContextUsage, state, toast, toggleSessionPanel } from '../store'
+import { compactConversation, current, currentState, loadContextUsage, setCompactAt, state, toast, toggleSessionPanel } from '../store'
 import { convFiles, extLabel, outputFiles, uploadedFiles } from '../conversationFiles'
 import { toolLabel } from '../subtasks'
 import { kindIcon } from '../libraryIcons'
@@ -18,6 +18,19 @@ const { t, te } = useI18n()
 
 const usage = computed(() => (current.value ? state.contextUsage[current.value.id] : undefined))
 const busy = computed(() => currentState.value?.busy ?? false)
+
+// 自动整理线（万 token）：IT 允许时员工自己选；超过模型上下文长度的档位不显示（选了也按模型算）
+const compactChoices = computed(() => {
+  const all = state.app?.compactChoices ?? [0]
+  const limit = usage.value ? (usage.value.contextLength - usage.value.reserveOutput) * 0.75 : Infinity
+  return all.filter((n) => n === 0 || n * 10000 <= limit)
+})
+const compactChoice = computed(() => state.app?.compactAt ?? 0)
+function compactLabel(n: number) {
+  return n === 0
+    ? t('ui.session.compactAuto', { n: state.app?.compactAuto ?? 20, k: (state.app?.compactAuto ?? 20) * 10 })
+    : t('ui.session.compactAtValue', { n, k: n * 10 })
+}
 const detailsAllowed = computed(() => state.app?.contextDetails !== false)
 const showDetails = ref(false)
 const compacting = ref(false)
@@ -229,6 +242,16 @@ async function compact() {
             </p>
           </div>
         </template>
+        <!-- 自动整理线：还没回答过也能先选；翻译不带上下文，不显示 -->
+        <template v-if="current && current.mode !== 'translate' && compactChoices.length > 1">
+          <label class="compact-line">
+            <span>{{ t('ui.session.compactLine') }}</span>
+            <select :value="compactChoice" @change="setCompactAt(Number(($event.target as HTMLSelectElement).value))">
+              <option v-for="n in compactChoices" :key="n" :value="n">{{ compactLabel(n) }}</option>
+            </select>
+          </label>
+          <p class="muted small">{{ t('ui.session.compactLineHint') }}</p>
+        </template>
         <button
           v-if="current && current.mode !== 'translate'"
           type="button"
@@ -395,6 +418,24 @@ async function compact() {
   margin: 6px 0 0;
   font-size: var(--t-xs);
   line-height: 1.5;
+}
+.compact-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: calc(12px * var(--font-scale, 1));
+}
+.compact-line select {
+  min-width: 0;
+  max-width: 60%;
+  padding: 3px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
 }
 .usage-line {
   display: flex;

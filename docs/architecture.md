@@ -94,9 +94,12 @@ IT 给 `background` 配了模型时，网关（`model_router.background_route`�
 | 长期（语义） | SQLite `memory_items`，`memory.md`、`lessons.md` 是它的可编辑视图 | 偏好、常用信息、经验、教训 | memory_write 工具、任务复盘、用户手动 | 按相关度、确认次数、评价和新旧挑选 |
 | 情景 | SQLite `episodes`（和记忆条目同一个库） | 做过的任务、什么时候做的、当时的做法 | 任务复盘 | 相似任务开始时、memory_search |
 
-**上下文压缩**（`ContextManager`）：预算 = 模型上下文长度（服务端通过 `X-Flyknit-Context` 下发）− 8K 输出预留。
-超过 50% 先裁剪较早的工具输出（保留开头，需要时模型重新读取）；超过 75% 让模型把较早的对话压缩成结构化摘要
-（目标、已完成、关键信息、问题、下一步），摘要放进系统提示词，最近 25% 预算的消息保留原文。
+**上下文压缩**（`ContextManager`，详见 `docs/context-compaction.md`）：模型预算 = 模型上下文长度（服务端通过 `X-Flyknit-Context` 下发）− 8K 输出预留；
+设了自动压缩线（`ContextOptions.CompactAtTokens`，员工在「会话信息」里选、IT 定「自动」档和上限，见 `CompactLine`）时，
+预算按压缩线折算（不超过模型预算）。超过预算 25% 且攒够一批时裁剪较早的工具输出（保留开头，需要时模型重新读取）；
+超过 75%（= 压缩线）让模型把较早的对话压缩成结构化摘要（目标、已完成、关键信息、问题、下一步），
+摘要后面原样附上员工原话和最近用到的文件路径，放进系统提示词，最近 25% 预算的消息保留原文。
+新一轮开始时，每 8 句话整批去掉较早几轮附带的参考资料（TurnContext）和思考内容（`TrimEarlierRuns`）。
 摘要保存在会话里，下次打开继续使用；编辑或重新生成删掉了摘要覆盖的消息时，摘要自动作废。
 
 **后台 Session Memory**（`SessionMemoryAgent`，参照 Claude Code 的渐进式摘要）：

@@ -151,6 +151,10 @@ public sealed class SecuritySettings
 
     /// <summary>单次任务 token 上限，单位万 tokens。0 表示不限；长任务模式按 5 倍算。</summary>
     public const string RunTokenBudget = "run_token_budget";
+    /// <summary>自动压缩线「自动」档，单位万 tokens，0 = 按模型上下文长度的比例（见 Context/CompactLine）。</summary>
+    public const string ContextCompactAt = "context_compact_at";
+    /// <summary>员工最多能把自动压缩线调到多少，单位万 tokens，0 = 不让员工自己选。</summary>
+    public const string ContextCompactMax = "context_compact_max";
     /// <summary>单个任务（同一串运行合计）的 token 上限，单位万 tokens，0 = 不限（docs/c1-unified-tasks.md 第 7 节）。</summary>
     public const string TaskTokenBudget = "task_token_budget";
 
