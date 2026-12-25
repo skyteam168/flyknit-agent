@@ -7,19 +7,27 @@ using Flyknit.Core.Skills;
 
 namespace Flyknit.Client.Services;
 
-/// <summary>跨电脑同步（docs/roaming.md）：快捷指令、AI 学会的技能、从公司技能库装的技能。自己加的连接器由服务端按人下发，不经过这里。</summary>
+/// <summary>跨电脑同步（docs/roaming.md）：快捷指令、AI 学会的技能、从公司技能库装的技能、（员工勾了的）长期记忆。自己加的连接器由服务端按人下发，不经过这里。</summary>
 public sealed partial class AgentHost
 {
     private RoamingFeature CreateRoaming()
     {
-        var sources = new IRoamingSource[]
+        var fixedSources = new IRoamingSource[]
         {
             new CommandRoamingSource(CommandStore),
             new LearnedSkillRoamingSource(AppPaths.LearnedSkills),
             new DelegateRoamingSource("library_skill", LibrarySkillsForRoaming, InstallLibrarySkillForRoamingAsync, RemoveLibrarySkillForRoaming),
         };
-        var sync = new RoamingSync(Server, sources, Path.Combine(AppPaths.Root, "roaming-state.json"));
-        return new RoamingFeature(sync, () => Security.On(Flyknit.Core.Security.SecuritySettings.Roaming, fallback: false))
+        var memory = new MemoryRoamingSource(Memory);
+        RoamingFeature? feature = null;
+        // 长期记忆（第二期）：IT 允许 + 员工自己勾了才带上；没带上时整类不碰
+        var sync = new RoamingSync(Server,
+            () => feature?.MemoryOn == true ? [.. fixedSources, memory] : fixedSources,
+            Path.Combine(AppPaths.Root, "roaming-state.json"));
+        feature = new RoamingFeature(sync,
+            () => Security.On(Flyknit.Core.Security.SecuritySettings.Roaming, fallback: false),
+            () => Security.On(Flyknit.Core.Security.SecuritySettings.RoamingMemory, fallback: false),
+            Path.Combine(AppPaths.Root, "roaming-choice.json"))
         {
             Synced = result =>
             {
@@ -27,6 +35,7 @@ public sealed partial class AgentHost
                 Log.Info($"跨电脑同步：拿下 {result.Downloaded} 项、删掉 {result.Removed} 项");
             },
         };
+        return feature;
     }
 
     /// <summary>员工自己从公司技能库装的（个人目录里、来源是技能库）；必装的在 org 目录，每台电脑都会自动装，不用同步。</summary>

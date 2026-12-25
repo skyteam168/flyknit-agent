@@ -2140,6 +2140,10 @@ const zh = {
           title: '跨电脑同步',
           risk: '开启后，你用同一个账号登录的几台电脑共用快捷指令、AI 学会的技能、从技能库装的技能和自己加的连接器（连接器的密钥要在每台电脑上各填一次）。对话记录、密码、确认规则不同步。',
         },
+        roaming_memory: {
+          title: '跨电脑同步长期记忆',
+          risk: '还要「跨电脑同步」打开，并且你自己在「设置 → 数据管理 → 跨电脑同步」勾上。AI 记住的偏好、常用信息和经验会加密存在服务器上，在你的几台电脑之间同步；像密码、密钥的内容不会同步。',
+        },
         data_migration: {
           title: '数据迁移（换电脑）',
           risk: '开启后可以在「设置 → 数据管理」把对话、项目、定时任务导出成加密的迁移包，拿到新电脑上导入。每次导出、导入都会记录审计。',
@@ -3541,6 +3545,8 @@ const zh = {
       sync: '立即同步',
       syncing: '正在同步…',
       never: '还没同步过',
+      memory: '同步长期记忆',
+      memoryHint: 'AI 记住的偏好、常用信息和经验也在这几台电脑之间同步，加密存在服务器上。像密码、密钥的内容不会同步；在一台电脑上删掉的记忆，其它电脑也会删掉。',
     },
     migration: {
       title: '换电脑',
@@ -5782,6 +5788,10 @@ const vi: Messages = {
           title: 'Đồng bộ giữa các máy',
           risk: 'Khi bật, các máy bạn đăng nhập cùng một tài khoản sẽ dùng chung lệnh nhanh, kỹ năng AI đã học, kỹ năng cài từ thư viện và connector tự thêm (khóa của connector phải nhập lại trên từng máy). Lịch sử trò chuyện, mật khẩu, quy tắc xác nhận không đồng bộ.',
         },
+        roaming_memory: {
+          title: 'Đồng bộ trí nhớ dài hạn giữa các máy',
+          risk: 'Cần bật «Đồng bộ giữa các máy» và bạn tự đánh dấu trong «Cài đặt → Quản lý dữ liệu → Đồng bộ giữa các máy». Sở thích, thông tin hay dùng và kinh nghiệm AI ghi nhớ được lưu mã hóa trên máy chủ và đồng bộ giữa các máy của bạn; nội dung giống mật khẩu, khóa bí mật không được đồng bộ.',
+        },
         data_migration: {
           title: 'Chuyển dữ liệu (đổi máy tính)',
           risk: 'Bật lên thì có thể xuất hội thoại, dự án, nhiệm vụ định kỳ thành gói mã hoá trong «Cài đặt → Quản lý dữ liệu» rồi nhập vào máy mới. Mỗi lần xuất, nhập đều được ghi kiểm toán.',
@@ -7183,6 +7193,8 @@ const vi: Messages = {
       sync: 'Đồng bộ ngay',
       syncing: 'Đang đồng bộ…',
       never: 'Chưa đồng bộ lần nào',
+      memory: 'Đồng bộ trí nhớ dài hạn',
+      memoryHint: 'Những sở thích, thông tin hay dùng và kinh nghiệm AI đã ghi nhớ cũng được đồng bộ giữa các máy này, lưu mã hóa trên máy chủ. Nội dung giống mật khẩu, khóa bí mật sẽ không được đồng bộ; xóa một ghi nhớ trên một máy thì các máy khác cũng xóa.',
     },
     migration: {
       title: 'Đổi máy tính',
@@ -9422,6 +9434,10 @@ const en: Messages = {
           title: 'Sync across computers',
           risk: 'When on, the computers you sign in to with the same account share quick commands, skills the AI learned, skills installed from the library and connectors you added (connector keys must be entered on each computer). Chats, passwords and approval rules are not synced.',
         },
+        roaming_memory: {
+          title: 'Sync long-term memory across computers',
+          risk: 'Needs “Sync across computers” on, and you tick it yourself in Settings → Data → Sync across computers. Preferences, frequently used info and lessons the AI remembers are stored encrypted on the server and synced between your computers; anything that looks like a password or key is never synced.',
+        },
         data_migration: {
           title: 'Data migration (new computer)',
           risk: 'Once on, you can export conversations, projects and scheduled tasks into an encrypted package under Settings → Data and import it on a new computer. Every export and import is recorded in the audit log.',
@@ -10823,6 +10839,8 @@ const en: Messages = {
       sync: 'Sync now',
       syncing: 'Syncing…',
       never: 'Not synced yet',
+      memory: 'Sync long-term memory',
+      memoryHint: 'Preferences, frequently used info and lessons the AI remembers are synced between these computers too, stored encrypted on the server. Anything that looks like a password or key is never synced; a memory you delete on one computer is deleted on the others.',
     },
     migration: {
       title: 'Moving to a new computer',

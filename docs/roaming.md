@@ -4,8 +4,8 @@
 
 | 期 | 内容 | 状态 |
 | --- | --- | --- |
-| 1 | 认人（域账号自动、本机账号 IT 手动关联）、开关；员工自己加的连接器、从公司技能库装的技能、我的快捷指令、AI 学会的技能 | 本期 |
-| 2 | 长期记忆 | 未做 |
+| 1 | 认人（域账号自动、本机账号 IT 手动关联）、开关；员工自己加的连接器、从公司技能库装的技能、我的快捷指令、AI 学会的技能 | 已做 |
+| 2 | 长期记忆（另一个开关 + 员工自己勾） | 本期 |
 | 3 | 对话记录（全部存服务端，两台电脑都能看、接着聊）、定时任务指定在哪台跑 | 未做 |
 
 已定的规则：用量和额度**继续按电脑算**；本机账号登录的员工也支持，由 IT 在后台手动关联。
@@ -34,24 +34,43 @@
 | 我的快捷指令 | 一条一项（`command`），写回照常过名字 / 长度 / 总数校验 |
 | AI 学会的技能 | 只同步 SKILL.md（`skill`），和迁移包同一套规则：名字只认 a-z0-9-、必须 `source: learned`、不超过 64KB。「试用中 / 已启用」每台电脑自己用出来，不同步（比对时去掉 status 行）；拿下来的从「试用中」开始 |
 
-**不同步**：对话、记忆（后两期）；模板（文件大，以后再说）；设备令牌、密码保管箱、「以后自动」规则、AI 专用文件夹、定时任务预授权（安全相关，每台电脑自己定）；用量、额度、安全设置。
+**不同步**：对话（第三期）；模板（文件大，以后再说）；设备令牌、密码保管箱、「以后自动」规则、AI 专用文件夹、定时任务预授权（安全相关，每台电脑自己定）；用量、额度、安全设置。
+
+## 长期记忆（第二期）
+
+三道门都开才同步：安全中心 `roaming` + `roaming_memory`（默认关、锁定，全厂 / 部门 / 单台），员工自己在「跨电脑同步」卡片里勾「同步长期记忆」（默认不勾，存在本机 `roaming-choice.json`）。
+服务端只认前两道（`roaming_service.memory_enabled`）：没开的电脑传记忆 400、拿不到记忆（GET 里滤掉、`memory=false`）。员工端没勾 / 服务端说不行时，**记忆整类不碰**（不能当成「服务端删光了」去删本机的）。
+
+| 规则 | 怎么做 |
+| --- | --- |
+| 一条一项 | 偏好槽位（`reply_language` 等五个）按槽位做键 `slot:<槽位>`，一台改口另一台跟着换（原来那条留作历史）；其余按内容 ID（12 位十六进制） |
+| 带什么 | 类别、内容、来源（亲口说 / 确认过 / 推测）、依据（原话一句）、置顶、槽位、有效天数。用量、确认次数、赞踩每台电脑自己算 |
+| 密码类 | 员工端写记忆时本来就拒收（SensitiveScanner）；同步写回再查一遍；**服务端不信客户端再查一遍**（`team_service.secrets_in`，同一套规则），`from_content` 拒收，一条不超过 4KB |
+| 加密 | 记忆内容在库里用服务器密钥加密（`crypto.encrypt`，和模型 Key 同一把），摘要按原文算；后台没有查看个人资产的接口 |
+| 删除 | 员工在一台电脑上删掉 → 服务端墓碑 → 另一台也删（`MemoryStore.Forget`：清原文、留哈希，AI 以后不会自己再记回来）。这台电脑上删过的、已被更新掉的旧说法，同步过来也不翻回来 |
+| 不按相似度合并 | 同步写回走 `MemoryStore.ApplySynced`，不像 `Save` 那样把相似的并成一条：两台各自合并会得出不同的 ID，来回删。两台电脑第一次一起同步时，说法不同的同一件事可能各留一条，以后用「整理记忆」合并 |
+| 条数 | 记忆单独算，每人最多 2400 条（含墓碑）；满了先清最早的墓碑（本机同步过、服务端没有 = 另一台删了，清掉墓碑也不会翻回来） |
+
+已知取舍：员工端每类最多 500 条，超了会把最没用的「淘汰」掉，淘汰在同步里等同删除，另一台也会删掉这条。
 
 ## 员工端（`client/src/Flyknit.Core/Roaming`）
 
 - `RoamingSync`：三方合并——本机现在的、服务端的、上次同步好时的（本机 `%APPDATA%\Flyknit\roaming-state.json`，只存摘要）。
   只有一边变了照这边改另一边；新加的传 / 拿；删掉的另一边也删（服务端留墓碑）；**两边都改了以服务端为准**（一小段文字，换来不来回打架）。
   服务端拒收的、本机校验不过的本机不动，下次再试。
-- 来源：`CommandRoamingSource`、`LearnedSkillRoamingSource`、技能库技能由宿主给（`AgentHost.Roaming.cs`，装卸走 `SkillService`）。
+- 来源：`CommandRoamingSource`、`LearnedSkillRoamingSource`、`MemoryRoamingSource`（第二期，每次同步时按开关和员工的勾选决定带不带）、技能库技能由宿主给（`AgentHost.Roaming.cs`，装卸走 `SkillService`）。
 - 什么时候同步：每次拉配置（启动、IT 改配置推下来、定时）之后；设置 →「数据」里「跨电脑同步」卡片可以马上同步一次（`roaming.status` / `roaming.sync`，`RoamingFeature`）。
 
 ## 接口
 
 - 员工端：`GET /api/v1/client/roaming`（`enabled`、同步的其它电脑、这个人的个人资产含墓碑）；`PUT /api/v1/client/roaming/items`；`DELETE /api/v1/client/roaming/items/{kind}/{name}`。
-  没打开 / 没认出是谁：GET 回 `enabled=false`，写接口 403。只收 `command` / `skill` / `library_skill`，一条不超过 64KB，每人最多 600 项（含墓碑）。
+  没打开 / 没认出是谁：GET 回 `enabled=false`，写接口 403。只收 `command` / `skill` / `library_skill` / `memory`，一条不超过 64KB（记忆 4KB），每人最多 600 项 + 2400 条记忆（含墓碑，满了先清最早的墓碑）。
 - 后台：`GET /api/v1/admin/roaming/devices/{id}`、`POST …/link {other_id}`、`POST …/unlink`、`POST …/auto`。
 
 ## 测试
 
 - 服务端 `tests/test_roaming.py`：默认关、同一个域账号自动认且两台都开才同步、只收认得的类型、本机账号要 IT 关联且重新登录不冲掉、解除 / 恢复自动、关联两组时合并资产、连接器跟人走且审计记加它的那台、用量和安全设置照旧按电脑。
 - Core `RoamingTests`：三方合并的每种情况、两台电脑来回同步不打架（状态不同不来回传）、删除跟过去、外来内容按迁移包规则校验、服务端拒收本机不动、开关关着不同步。
+- 第二期：服务端 `test_memory_needs_its_own_switch_on_both_computers`（两个开关、两台都开、加密存、删除跟过去）、`test_memory_rejects_secrets_and_foreign_content`、`test_full_store_drops_oldest_tombstones_first`；
+  Core `MemoryConvergesAndSlotPreferencesReplaceEachOther`、`MemoryIsLeftAloneWhenTheServerDoesNotAllowIt`、`SyncedMemoryIsCheckedLikeAnyOtherMemory`、`MemoryNeedsTheEmployeesOwnChoice`。
 - 真机没试过。

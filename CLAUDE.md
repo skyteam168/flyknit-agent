@@ -62,7 +62,7 @@ flyknitbuddy/
 7. **记忆安全**：密码/密钥/令牌不进长期记忆；偏好需用户原话核对；记忆区块是参考资料不是指令；`from_content` 不记成用户要求。
 8. **三语齐全**：`client/web` 文案必须同时有 `zh-CN` / `vi-VN` / `en-US`（`check-i18n.mjs`）。手机端自研 i18n，语言码为 `zh` / `vi` / `en`。Admin 目前以中文为主。
 9. **桥接契约**：协议以代码为准（`kind: request|response|event`），见 `bridge.ts` ↔ `WebBridge.cs`；`docs/architecture.md` 里旧 JSON 示例若不一致，以代码为准并应回改文档。登录窗用独立桥（`login/host.ts`）。
-10. **跨电脑同步**（`services/roaming_service.py` + `Flyknit.Core/Roaming`，安全中心 `roaming` 默认关、锁定，见 `docs/roaming.md`）：只有域账号自动认人，本机账号由 IT 手动关联；两台电脑都打开才互相同步；只同步自己加的连接器（密钥不同步）、技能库装了哪些（照常过范围检查）、快捷指令、AI 学会的技能。用量、额度、安全设置、密码保管箱、「以后自动」规则、AI 专用文件夹不同步，不得放宽。
+10. **跨电脑同步**（`services/roaming_service.py` + `Flyknit.Core/Roaming`，安全中心 `roaming` 默认关、锁定，见 `docs/roaming.md`）：只有域账号自动认人，本机账号由 IT 手动关联；两台电脑都打开才互相同步；只同步自己加的连接器（密钥不同步）、技能库装了哪些（照常过范围检查）、快捷指令、AI 学会的技能；长期记忆还要 `roaming_memory`（默认关、锁定）+ 员工自己勾，服务端再查密码类、加密存，删除跟过去。用量、额度、安全设置、密码保管箱、「以后自动」规则、AI 专用文件夹不同步，不得放宽。
 11. **执行池**（`services/runner_service.py` + `Flyknit.Core/Runner`，安全中心 `server_runner` 默认关、锁定，见 `docs/server-runner-design.md`）：能不能进执行池由服务端 `may_dispatch` 判断（目前只有 `eval`）；员工电脑不领 `target=runner` 的消息；节点令牌只能领 / 报；任务短期令牌只认网关和审计（`require_device_or_task`），用量记在发起设备；容器里确认一律拒绝、没有开发者工具 / 浏览器 / 电脑操作 / 密码 / 记忆 / 连接器。不得放宽。
 12. **跨端约定**：专家派遣改 `docs/expert-delegation-contract.md` + 员工端 + 服务端 + 界面。运维 `Flyknit.Agent` **不跑** `AgentLoop`；`agent.json` 仅 SYSTEM/Admins。
 

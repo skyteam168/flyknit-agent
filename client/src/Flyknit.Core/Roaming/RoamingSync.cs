@@ -26,6 +26,8 @@ public sealed class RoamingRemoteDevice
 public sealed class RoamingState
 {
     [JsonPropertyName("enabled")] public bool Enabled { get; set; }
+    /// <summary>服务端说这台电脑能不能同步长期记忆（roaming_memory 也开着）。false 时整类不碰。</summary>
+    [JsonPropertyName("memory")] public bool Memory { get; set; }
     [JsonPropertyName("devices")] public List<RoamingRemoteDevice> Devices { get; set; } = new();
     [JsonPropertyName("items")] public List<RoamingRemoteItem> Items { get; set; } = new();
 }
@@ -74,15 +76,28 @@ public sealed record RoamingResult(bool Enabled, int Uploaded, int Downloaded, i
 public sealed class RoamingSync
 {
     private readonly IRoamingServer _server;
-    private readonly IReadOnlyList<IRoamingSource> _sources;
+    private readonly Func<IReadOnlyList<IRoamingSource>> _sources;
     private readonly string _stateFile;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     public RoamingSync(IRoamingServer server, IEnumerable<IRoamingSource> sources, string stateFile)
+        : this(server, FixedSources(sources), stateFile)
+    {
+    }
+
+    /// <param name="sources">这一次同步哪几类：每次同步时取。没取到的类型（比如员工没勾「同步长期记忆」）整类不碰——
+    /// 不能当成「本机删光了」去删服务端的。</param>
+    public RoamingSync(IRoamingServer server, Func<IReadOnlyList<IRoamingSource>> sources, string stateFile)
     {
         _server = server;
-        _sources = sources.ToList();
+        _sources = sources;
         _stateFile = stateFile;
+    }
+
+    private static Func<IReadOnlyList<IRoamingSource>> FixedSources(IEnumerable<IRoamingSource> sources)
+    {
+        var list = sources.ToList();
+        return () => list;
     }
 
     /// <summary>最近一次同步的结果（没同步过为 null）。</summary>
@@ -188,9 +203,15 @@ public sealed class RoamingSync
         {
             return RoamingResult.Off;
         }
-        var bySource = _sources.ToDictionary(s => s.Kind);
+        var sources = _sources();
+        if (!state.Memory)
+        {
+            // 服务端没给记忆（开关关着）：本机的记忆整类不碰，不能当成「服务端删光了」
+            sources = sources.Where(s => s.Kind != MemoryRoamingSource.KindName).ToList();
+        }
+        var bySource = sources.ToDictionary(s => s.Kind);
         var localData = new Dictionary<string, string>();
-        foreach (var source in _sources)
+        foreach (var source in sources)
         {
             foreach (var (name, data) in source.Load())
             {
@@ -277,10 +298,10 @@ public sealed class RoamingSync
                 failed++;
             }
         }
-        // 两边都没有了的，不用再记
+        // 两边都没有了的，不用再记（这次没同步的类型不动）
         foreach (var key in next.Keys.ToList())
         {
-            if (!local.ContainsKey(key) && !(remoteBy.TryGetValue(key, out var r) && !r.Deleted) && !plan.Pull.Contains(key))
+            if (bySource.ContainsKey(Split(key).Kind) && !local.ContainsKey(key) && !(remoteBy.TryGetValue(key, out var r) && !r.Deleted) && !plan.Pull.Contains(key))
             {
                 next.Remove(key);
             }

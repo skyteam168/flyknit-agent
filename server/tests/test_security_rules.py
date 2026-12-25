@@ -138,6 +138,8 @@ def test_a_setting_only_exists_if_something_enforces_it():
         "user_connectors",
         # 服务端 roaming_service 按它决定同一个人的电脑互不互相同步；客户端 RoamingSync 读它决定同不同步（docs/roaming.md）
         "roaming",
+        # 服务端 roaming_service.memory_enabled 按它决定收不收、给不给长期记忆；客户端 RoamingFeature 读它决定显不显示「同步长期记忆」
+        "roaming_memory",
         # 客户端 ToolContext.TrustedWorkspace 读它：员工标的 AI 专用文件夹里普通操作不再逐个确认（Security/TrustedFolders.cs）
         "trusted_folders",
         # 客户端 AgentHost.Migration 读它：换电脑的迁移包（导出 / 导入对话、项目、定时任务）

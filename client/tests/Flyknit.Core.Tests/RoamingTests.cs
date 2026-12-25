@@ -1,4 +1,5 @@
 using Flyknit.Core.Commands;
+using Flyknit.Core.Memory;
 using Flyknit.Core.Roaming;
 using Xunit;
 
@@ -44,12 +45,13 @@ public class RoamingTests : IDisposable
     private sealed class FakeServer : IRoamingServer
     {
         public bool Enabled { get; set; } = true;
+        public bool Memory { get; set; }
         public Dictionary<string, RoamingRemoteItem> Items { get; } = new();
         public int Puts { get; private set; }
         public Func<string, string, bool> Reject { get; set; } = (_, _) => false;
 
         public Task<RoamingState> GetRoamingAsync(CancellationToken ct) => Task.FromResult(Enabled
-            ? new RoamingState { Enabled = true, Devices = new() { new() { Id = 2, MachineName = "LAPTOP" } },
+            ? new RoamingState { Enabled = true, Memory = Memory, Devices = new() { new() { Id = 2, MachineName = "LAPTOP" } },
                 Items = Items.Values.Select(i => new RoamingRemoteItem { Kind = i.Kind, Name = i.Name, Data = i.Data, Digest = i.Digest, Deleted = i.Deleted }).ToList() }
             : new RoamingState());
 
@@ -206,5 +208,122 @@ public class RoamingTests : IDisposable
         Assert.Equal(LearnedSkillRoamingSource.StripStatus(a), LearnedSkillRoamingSource.StripStatus(b));
         Assert.DoesNotContain("status:", LearnedSkillRoamingSource.StripStatus(a));
         Assert.Equal("没有头", LearnedSkillRoamingSource.StripStatus("没有头"));
+    }
+
+    // ---------- 第二期：长期记忆 ----------
+
+    private MemoryStore NewMemory(string name)
+    {
+        var dir = Path.Combine(_dir, name);
+        Directory.CreateDirectory(dir);
+        return new MemoryStore(dir, Path.Combine(dir, "flyknit.db"));
+    }
+
+    private RoamingSync MemorySync(FakeServer server, MemoryStore store, string name) =>
+        new(server, new IRoamingSource[] { new MemoryRoamingSource(store) }, Path.Combine(_dir, name + "-state.json"));
+
+    [Fact]
+    public async Task MemoryConvergesAndSlotPreferencesReplaceEachOther()
+    {
+        var server = new FakeServer { Memory = true };
+        var desk = NewMemory("desk");
+        var laptop = NewMemory("laptop");
+        desk.Save(MemoryKind.Preference, "回答用中文", source: "user", origin: MemoryOrigin.UserSaid, slot: "reply_language", pinned: true);
+        desk.Save(MemoryKind.Fact, "月报放在 D:\\报表", source: "user");
+        laptop.Save(MemoryKind.Preference, "回答用英文", source: "user", slot: "reply_language");
+        var syncDesk = MemorySync(server, desk, "desk");
+        var syncLaptop = MemorySync(server, laptop, "laptop");
+
+        await syncDesk.SyncAsync(default);
+        await syncLaptop.SyncAsync(default);
+        // 同一个槽位：服务端那份（台式机先传的）为准，笔记本原来那条被取代；置顶、来源跟着过来
+        var items = laptop.List();
+        var language = Assert.Single(items, i => i.Slot == "reply_language");
+        Assert.Equal("回答用中文", language.Text);
+        Assert.True(language.Pinned);
+        Assert.Equal(MemoryOrigin.UserSaid, language.Origin);
+        Assert.Contains(items, i => i.Text == "月报放在 D:\\报表");
+
+        // 来回再同步：不再传、不再拿
+        var again = await syncDesk.SyncAsync(default);
+        var again2 = await syncLaptop.SyncAsync(default);
+        Assert.Equal(0, again.Uploaded + again.Downloaded + again.Removed);
+        Assert.Equal(0, again2.Uploaded + again2.Downloaded + again2.Removed);
+
+        // 笔记本上改口：台式机跟着换
+        laptop.Save(MemoryKind.Preference, "回答用越南语", source: "user", slot: "reply_language");
+        await syncLaptop.SyncAsync(default);
+        await syncDesk.SyncAsync(default);
+        Assert.Equal("回答用越南语", Assert.Single(desk.List(), i => i.Slot == "reply_language").Text);
+
+        // 台式机上删掉一条：笔记本也删，而且 AI 以后不会自己再记回来
+        var fact = desk.List().Single(i => i.Kind == MemoryKind.Fact);
+        desk.Forget(fact.Id);
+        await syncDesk.SyncAsync(default);
+        await syncLaptop.SyncAsync(default);
+        Assert.DoesNotContain(laptop.List(), i => i.Kind == MemoryKind.Fact);
+        Assert.Equal(MemoryWriteOutcome.Rejected, laptop.Save(MemoryKind.Fact, "月报放在 D:\\报表").Outcome);
+    }
+
+    [Fact]
+    public async Task MemoryIsLeftAloneWhenTheServerDoesNotAllowIt()
+    {
+        var server = new FakeServer { Memory = false };
+        var store = NewMemory("off");
+        store.Save(MemoryKind.Fact, "ERP 在 erp.corp.local", source: "user");
+        server.Items[RoamingSync.Key("memory", "x")] = new RoamingRemoteItem { Kind = "memory", Name = "x", Deleted = true };
+        var result = await MemorySync(server, store, "off").SyncAsync(default);
+        Assert.Equal(0, result.Uploaded + result.Downloaded + result.Removed);
+        Assert.Single(store.List());
+        Assert.Equal(0, server.Puts);
+    }
+
+    [Fact]
+    public async Task SyncedMemoryIsCheckedLikeAnyOtherMemory()
+    {
+        var store = NewMemory("check");
+        var source = new MemoryRoamingSource(store);
+        string Wire(string kind, string text, string origin = "user_said", string? slot = null) =>
+            System.Text.Json.JsonSerializer.Serialize(new { kind, text, origin, evidence = "", pinned = false, slot, valid_days = (int?)null });
+
+        // 密码、来自文件网页的、键和内容对不上的：都不写
+        Assert.False(await source.ApplyAsync(MemoryStore.IdOf("ERP 密码是 abc12345"), Wire("fact", "ERP 密码是 abc12345"), default));
+        Assert.False(await source.ApplyAsync(MemoryStore.IdOf("报表放在 D 盘"), Wire("fact", "报表放在 D 盘", origin: "from_content"), default));
+        Assert.False(await source.ApplyAsync("aaaaaaaaaaaa", Wire("fact", "报表放在 D 盘"), default));
+        Assert.False(await source.ApplyAsync("slot:reply_language", Wire("preference", "回答用中文", slot: "tone"), default));
+        Assert.Empty(store.List());
+
+        // 这台电脑上员工删过的：不翻回来，但算同步好了（另一台据此也删）
+        var saved = store.Save(MemoryKind.Fact, "报表放在 D 盘", source: "user");
+        store.Forget(saved.Id!);
+        Assert.True(await source.ApplyAsync(MemoryStore.IdOf("报表放在 D 盘"), Wire("fact", "报表放在 D 盘"), default));
+        Assert.Empty(store.List());
+    }
+
+    [Fact]
+    public async Task MemoryNeedsTheEmployeesOwnChoice()
+    {
+        var server = new FakeServer { Memory = true };
+        var store = NewMemory("choice");
+        store.Save(MemoryKind.Fact, "ERP 在 erp.corp.local", source: "user");
+        RoamingFeature? feature = null;
+        var memory = new MemoryRoamingSource(store);
+        var sync = new RoamingSync(server, () => feature!.MemoryOn ? new IRoamingSource[] { memory } : Array.Empty<IRoamingSource>(),
+            Path.Combine(_dir, "choice-state.json"));
+        var itAllows = false;
+        feature = new RoamingFeature(sync, () => true, () => itAllows, Path.Combine(_dir, "choice.json"));
+
+        await feature.SyncNowAsync(default);
+        Assert.Empty(server.Items);
+        // IT 允许了，员工没勾：还是不传
+        itAllows = true;
+        await feature.SyncNowAsync(default);
+        Assert.Empty(server.Items);
+        // 员工勾上
+        await feature.HandleAsync("roaming.memory", new Flyknit.Core.Hosting.BridgeArgs(System.Text.Json.JsonDocument.Parse("{\"on\":true}").RootElement), default);
+        Assert.Single(server.Items);
+        // IT 关掉后勾选不起作用
+        itAllows = false;
+        Assert.False(feature.MemoryOn);
     }
 }

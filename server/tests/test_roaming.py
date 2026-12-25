@@ -52,7 +52,7 @@ async def test_off_by_default_locked_and_nothing_shared(client):
     # 同一个域账号已经认成同一个人，但开关关着：什么都不同步
     assert (await admin_device(client, a))["person_key"] == "domain:corp\\lan"
     assert (await admin_device(client, b))["person_key"] == "domain:corp\\lan"
-    assert (await client.get("/api/v1/client/roaming", headers=ha)).json() == {"enabled": False, "devices": [], "items": []}
+    assert (await client.get("/api/v1/client/roaming", headers=ha)).json() == {"enabled": False, "memory": False, "devices": [], "items": []}
     r = await client.put("/api/v1/client/roaming/items", headers=ha, json={"kind": "skill", "name": "月报", "data": SKILL})
     assert r.status_code == 403
 
@@ -198,3 +198,85 @@ async def test_usage_and_security_stay_per_computer(client):
     assert sec["developer_tools"]["value"] is False  # 台式机单独打开的不跟过来
     devices = {d["id"]: d for d in (await client.get("/api/v1/admin/devices", headers=ADMIN)).json()}
     assert a in devices and b in devices  # 还是两行，用量各算各的
+
+
+def memory(text: str, kind: str = "preference", **extra) -> str:
+    return json.dumps({"kind": kind, "text": text, "origin": "user_said", "evidence": "", "pinned": False,
+                       "slot": None, "valid_days": None} | extra, ensure_ascii=False)
+
+
+async def test_memory_needs_its_own_switch_on_both_computers(client):
+    a, ha = await register(client, "DESK", "CORP\\lan", domain="CORP")
+    b, hb = await register(client, "LAPTOP", "CORP\\lan", domain="CORP")
+    for d in (a, b):
+        await policy(client, d, roaming=True)
+    item = {"kind": "memory", "name": "slot:language", "data": memory("回答用中文", slot="language")}
+    # 只开了跨电脑同步：记忆不收
+    r = await client.put("/api/v1/client/roaming/items", headers=ha, json=item)
+    assert r.status_code == 400 and "长期记忆" in r.json()["detail"]
+    assert (await client.get("/api/v1/client/roaming", headers=ha)).json()["memory"] is False
+
+    await policy(client, a, roaming=True, roaming_memory=True)
+    assert (await client.put("/api/v1/client/roaming/items", headers=ha, json=item)).status_code == 200
+    # 笔记本没开记忆同步：快捷指令照样拿，记忆拿不到
+    lap = (await client.get("/api/v1/client/roaming", headers=hb)).json()
+    assert lap["enabled"] is True and lap["memory"] is False
+    assert all(i["kind"] != "memory" for i in lap["items"])
+
+    await policy(client, b, roaming=True, roaming_memory=True)
+    lap = (await client.get("/api/v1/client/roaming", headers=hb)).json()
+    got = [i for i in lap["items"] if i["kind"] == "memory"]
+    assert lap["memory"] is True and len(got) == 1 and json.loads(got[0]["data"])["text"] == "回答用中文"
+
+    # 库里加密存，摘要按原文算（两台电脑比对用）
+    from app.db import get_sessionmaker
+    from app.models import PersonAsset
+    from app.services import roaming_service
+    from sqlalchemy import select
+    async with get_sessionmaker()() as session:
+        row = await session.scalar(select(PersonAsset).where(PersonAsset.kind == "memory"))
+        assert "回答用中文" not in row.data
+        assert row.digest == roaming_service.digest(item["data"])
+
+    # 笔记本上删掉：台式机拿到墓碑
+    assert (await client.delete("/api/v1/client/roaming/items/memory/slot:language", headers=hb)).status_code == 204
+    desk = [i for i in (await client.get("/api/v1/client/roaming", headers=ha)).json()["items"] if i["kind"] == "memory"]
+    assert desk[0]["deleted"] is True and desk[0]["data"] == ""
+
+
+@pytest.mark.parametrize("name,data,why", [
+    ("a1b2c3d4e5f6", memory("ERP 密码是 abc12345", kind="fact"), "密码"),
+    ("a1b2c3d4e5f6", memory("用这个 key", kind="fact", evidence="token: sk-abcdefghijklmnopqrstu"), "API 密钥"),
+    ("a1b2c3d4e5f6", memory("报表放在 D 盘", kind="fact", origin="from_content"), "文件或网页"),
+    ("a1b2c3d4e5f6", memory("报表放在 D 盘", kind="secret"), "类别"),
+    ("../etc", memory("报表放在 D 盘", kind="fact"), "名字"),
+    ("a1b2c3d4e5f6", memory("长" * 3000, kind="fact"), "太长"),
+])
+async def test_memory_rejects_secrets_and_foreign_content(client, name, data, why):
+    a, ha = await register(client, "DESK", "CORP\\lan", domain="CORP")
+    await policy(client, a, roaming=True, roaming_memory=True)
+    r = await client.put("/api/v1/client/roaming/items", headers=ha, json={"kind": "memory", "name": name, "data": data})
+    assert r.status_code == 400, r.text
+    assert why in r.json()["detail"]
+
+
+async def test_full_store_drops_oldest_tombstones_first(client, monkeypatch):
+    from app.services import roaming_service
+    monkeypatch.setattr(roaming_service, "MAX_ITEMS", 3)
+    a, ha = await register(client, "DESK", "CORP\\lan", domain="CORP")
+    await policy(client, a, roaming=True, roaming_memory=True)
+
+    async def put(name):
+        return await client.put("/api/v1/client/roaming/items", headers=ha, json={"kind": "library_skill", "name": name})
+    for n in ("a", "b", "c"):
+        assert (await put(n)).status_code == 200
+    # 满了、没有墓碑：拒收
+    assert (await put("d")).status_code == 400
+    # 记忆另算，不受影响
+    assert (await client.put("/api/v1/client/roaming/items", headers=ha, json={
+        "kind": "memory", "name": "a1b2c3d4e5f6", "data": memory("报表放在 D 盘", kind="fact")})).status_code == 200
+    # 删一项留墓碑，再加：清掉墓碑腾位置
+    assert (await client.delete("/api/v1/client/roaming/items/library_skill/a", headers=ha)).status_code == 204
+    assert (await put("d")).status_code == 200
+    names = {i["name"] for i in (await client.get("/api/v1/client/roaming", headers=ha)).json()["items"] if i["kind"] == "library_skill"}
+    assert names == {"b", "c", "d"}

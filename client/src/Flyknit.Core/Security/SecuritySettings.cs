@@ -112,6 +112,9 @@ public sealed class SecuritySettings
     /// 默认关闭；认人、放行在服务端，客户端只用来决定同不同步、显不显示。</summary>
     public const string Roaming = "roaming";
 
+    /// <summary>跨电脑同步长期记忆（docs/roaming.md 第二期）：还要 <see cref="Roaming"/> 开着、员工自己勾上。默认关闭；服务端再判断一次。</summary>
+    public const string RoamingMemory = "roaming_memory";
+
     /// <summary>AI 专用文件夹：员工标过的工作区里普通操作不再逐个确认（见 TrustedFolders）。默认关闭。</summary>
     public const string TrustedFolders = "trusted_folders";
 
