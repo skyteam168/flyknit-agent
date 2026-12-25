@@ -12,12 +12,12 @@ from datetime import date, datetime, timedelta, timezone
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db import get_session
 from ..deps import require_admin
-from ..models import Device, ModelConfig, RouteRule, UsageDaily, UsageModelDaily, UsagePurposeDaily
+from ..models import Device, ModelConfig, RouteRule, UsageConversationDaily, UsageDaily, UsageModelDaily, UsagePurposeDaily
 from ..services import asr, model_router, settings_store, usage_store
 from .speech import build_target
 
@@ -193,6 +193,43 @@ async def dashboard(
             p["today_tokens"] += prompt + completion
     purposes = sorted(({"purpose": k, **v} for k, v in per_purpose.items()), key=lambda x: x["tokens"], reverse=True)
 
+    # ---------- 最费 token 的对话：只有数字（步数、平均每次发多少、缓存命中），不含内容 ----------
+    conversation_rows = (
+        await session.execute(
+            select(
+                UsageConversationDaily.device_id, UsageConversationDaily.conversation_id,
+                func.sum(UsageConversationDaily.prompt_tokens), func.sum(UsageConversationDaily.completion_tokens),
+                func.sum(UsageConversationDaily.cached_tokens), func.sum(UsageConversationDaily.requests),
+                func.min(UsageConversationDaily.day), func.max(UsageConversationDaily.day),
+            )
+            .where(UsageConversationDaily.day >= start)
+            .group_by(UsageConversationDaily.device_id, UsageConversationDaily.conversation_id)
+            .order_by(func.sum(UsageConversationDaily.prompt_tokens + UsageConversationDaily.completion_tokens).desc())
+            .limit(top)
+        )
+    ).all()
+    conversations = [
+        {
+            **device_info(device_id),
+            "conversation_id": conv_id,
+            "tokens": int(prompt or 0) + int(completion or 0),
+            "prompt": int(prompt or 0),
+            "completion": int(completion or 0),
+            "cached": int(cached or 0),
+            "requests": int(requests or 0),
+            # 平均每次调模型发了多少：对话越长越大，是「该换个新对话」的信号
+            "avg_prompt": int(prompt or 0) // max(1, int(requests or 0)),
+            "first_day": first_day,
+            "last_day": last_day,
+        }
+        for device_id, conv_id, prompt, completion, cached, requests, first_day, last_day in conversation_rows
+    ]
+
+    # 「后台整理」场景没配模型：压缩、复盘、整理记忆这些后台调用都按办事模型的价钱算
+    background_route = await session.get(RouteRule, "background")
+    background_configured = background_route is not None and background_route.model_id is not None
+    background_tokens = sum(p["tokens"] for p in purposes if p["purpose"] in model_router.BACKGROUND_PURPOSES)
+
     quota = await usage_store.get_quota(session)
     return {
         "generated_at": now,
@@ -216,6 +253,9 @@ async def dashboard(
         "models": models,
         "model_series": model_series,
         "purposes": purposes,
+        "conversations": conversations,
+        "background_configured": background_configured,
+        "background_tokens": background_tokens,
         "online": [
             {"device_id": d.id, "machine_name": d.machine_name, "user_name": d.user_name,
              "client_version": d.client_version, "last_seen": _aware(d.last_seen)}

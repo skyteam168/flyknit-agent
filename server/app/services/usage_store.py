@@ -13,7 +13,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..models import ChatRecord, Device, UsageDaily, UsageModelDaily, UsagePurposeDaily
+from ..models import ChatRecord, Device, UsageConversationDaily, UsageDaily, UsageModelDaily, UsagePurposeDaily
 from . import settings_store
 
 QUOTA_KEY = "quota"
@@ -92,8 +92,9 @@ async def used_today(session: AsyncSession, device_id: int, day: str | None = No
 async def record(
     session: AsyncSession, device_id: int, scene: str, prompt: int, completion: int,
     model_id: int | None = None, model_name: str = "", cached: int = 0, purpose: str = "turn",
+    conversation_id: str = "",
 ) -> None:
-    """累加一次调用的用量。带上模型名的话，按模型的统计也记一笔；另外按用途记一笔（只统计，不算配额）。"""
+    """累加一次调用的用量。带上模型名的话，按模型的统计也记一笔；另外按用途、按对话各记一笔（只统计，不算配额）。"""
     if prompt <= 0 and completion <= 0:
         return
     day = today()
@@ -107,6 +108,12 @@ async def record(
                 {"day": day, "purpose": clean_purpose(purpose), "scene": scene, "model_name": model_name.strip()[:200]},
                 {"prompt_tokens": max(0, prompt), "completion_tokens": max(0, completion),
                  "cached_tokens": max(0, min(cached, prompt)), "requests": 1})
+    conversation_id = (conversation_id or "").strip()[:64]
+    if conversation_id:
+        await _bump(session, UsageConversationDaily,
+                    {"day": day, "device_id": device_id, "conversation_id": conversation_id},
+                    {"prompt_tokens": max(0, prompt), "completion_tokens": max(0, completion),
+                     "cached_tokens": max(0, min(cached, prompt)), "requests": 1})
     await session.commit()
 
 

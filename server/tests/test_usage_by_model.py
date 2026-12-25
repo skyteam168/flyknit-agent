@@ -100,3 +100,49 @@ async def test_prompt_cache_hits_are_counted_per_model(client, device_headers):
     d = (await client.get("/api/v1/admin/dashboard?days=7", headers=ADMIN)).json()
     m = next(x for x in d["models"] if x["model"] == "Qwen3.5-397B")
     assert m["prompt"] == 2000 and m["cached"] == 1500
+
+
+@respx.mock
+async def test_the_most_expensive_conversations_are_ranked_without_content(client, device_headers):
+    """按对话累计：步数、平均每次发多少、缓存命中。只有数字，不含对话内容；没带会话 id 的（压缩、标题）不记。"""
+    await setup_models(client)
+    respx.post("http://primary.local/v1/chat/completions").mock(return_value=httpx.Response(
+        200, json={"choices": [{"message": {"content": "ok"}}],
+                   "usage": {**USAGE, "prompt_tokens_details": {"cached_tokens": 800}}}))
+
+    async def step(conversation_id: str | None):
+        body = {"model": "agent", "messages": [{"role": "user", "content": "整理考勤表"}]}
+        if conversation_id:
+            body["conversation_id"] = conversation_id
+        r = await client.post("/api/v1/chat/completions", headers=device_headers, json=body)
+        assert r.status_code == 200, r.text
+
+    for _ in range(3):
+        await step("conv-long")
+    await step("conv-short")
+    await step(None)
+
+    d = (await client.get("/api/v1/admin/dashboard?days=7", headers=ADMIN)).json()
+    rows = d["conversations"]
+    assert [r["conversation_id"] for r in rows] == ["conv-long", "conv-short"]
+    top = rows[0]
+    assert top["requests"] == 3 and top["prompt"] == 3000 and top["cached"] == 2400 and top["completion"] == 600
+    assert top["avg_prompt"] == 1000 and top["machine_name"] == "PC-001"
+    assert top["first_day"] == top["last_day"] == usage_store.today()
+    assert not any("考勤" in str(v) for r in rows for v in r.values())
+
+
+async def test_the_dashboard_says_whether_background_work_has_a_cheaper_model(client, device_headers):
+    """「后台整理」没配模型时，压缩、复盘这些后台调用按办事模型算，首页提醒 IT 配一个便宜的。"""
+    m1, _ = await setup_models(client)
+    async with db.get_sessionmaker()() as s:
+        device = (await s.execute(select(Device))).scalars().first()
+        await usage_store.record(s, device.id, "agent", 5000, 100, model_name="Qwen", purpose="compact")
+        await usage_store.record(s, device.id, "agent", 900, 100, model_name="Qwen", purpose="title")
+
+    d = (await client.get("/api/v1/admin/dashboard?days=7", headers=ADMIN)).json()
+    assert d["background_configured"] is False
+    assert d["background_tokens"] == 5100   # 只算会改走「后台整理」的用途，标题不算
+
+    await client.put("/api/v1/admin/routes/background", headers=ADMIN, json={"model_id": m1["id"]})
+    assert (await client.get("/api/v1/admin/dashboard?days=7", headers=ADMIN)).json()["background_configured"] is True

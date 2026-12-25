@@ -284,7 +284,7 @@ async def chat_completions(
             async with get_sessionmaker()() as s2:
                 await usage_store.record(s2, device_id, usage_scene, prompt, completion,
                                          model_id=target.model_id, model_name=target.display_name, cached=cached,
-                                         purpose=purpose)
+                                         purpose=purpose, conversation_id=conversation_id)
         except Exception:  # noqa: BLE001  统计失败不能影响对话
             log.warning("记录用量失败 device=%s", device_id, exc_info=True)
 
