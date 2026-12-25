@@ -244,6 +244,35 @@ public class MemorySystemTests : IDisposable
     }
 
     [Fact]
+    public void ToolResultsTheModelHasNotSeenYetAreNeverPruned()
+    {
+        // 模型一步并行读了 8 个文件，结果都排在末尾、模型还没看过：哪怕只留最近 4 条，这 8 条也一条不裁
+        var history = new List<ChatMessage> { ChatMessage.System("sys"), ChatMessage.User("go") };
+        var old = new ToolCall("old", "read_file", "{}");
+        history.Add(ChatMessage.Assistant("", new[] { old }));
+        history.Add(ChatMessage.ToolResult(old, new string('o', 5000)));
+        history.Add(ChatMessage.Assistant("读完了第一个，接着读下面 8 个"));
+        var calls = Enumerable.Range(0, 8).Select(i => new ToolCall($"c{i}", "read_file", "{}")).ToArray();
+        history.Add(ChatMessage.Assistant("", calls));
+        foreach (var call in calls)
+        {
+            history.Add(ChatMessage.ToolResult(call, new string('x', 5000)));
+        }
+
+        Assert.Equal(TokenEstimator.Estimate(new string('o', 5000).AsSpan(1200).ToString()), ContextManager.PrunableTokens(history, 4, 1200));
+        Assert.Equal(1, ContextManager.PruneToolOutputs(history, keepRecent: 4, keepChars: 1200));
+        var tools = history.Where(m => m.Role == ChatRole.Tool).ToList();
+        Assert.Contains("已省略", tools[0].Content);
+        Assert.All(tools.Skip(1), t => Assert.Equal(5000, t.Content.Length));
+
+        // 模型看过、回答过之后，这一批就和别的旧结果一样按「最近 4 条」裁
+        history.Add(ChatMessage.Assistant("8 个都记下来了"));
+        Assert.Equal(4, ContextManager.PruneToolOutputs(history, keepRecent: 4, keepChars: 1200));
+        tools = history.Where(m => m.Role == ChatRole.Tool).ToList();
+        Assert.All(tools.TakeLast(4), t => Assert.Equal(5000, t.Content.Length));
+    }
+
+    [Fact]
     public async Task OldToolOutputsArePrunedInBatches()
     {
         // 每一步都裁「倒数第 5 条」的话，裁剪点每步往后挪，从那里往后都不命中提示词缓存。
