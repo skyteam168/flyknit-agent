@@ -630,6 +630,37 @@ public sealed partial class WebBridge
                 return ShellOpen.Launch(path) ? new { ok = true, message = "" } : new { ok = false, message = "打开失败" };
             }
 
+            case "files.saveCopy":
+            {
+                // 预览里点「下载」：员工自己在保存框里选位置，把这个文件复制一份过去（原文件不动）。
+                // 只由员工点按钮触发，不是 AI 的工具；保存框自己会问要不要替换已有的文件
+                var source = Str("path");
+                if (!File.Exists(source))
+                {
+                    return new { ok = false, cancelled = false, path = "", message = "文件不存在，可能已被移动或删除" };
+                }
+                var name = Path.GetFileName(source);
+                var ext = Path.GetExtension(name);
+                var target = _window.PickSaveFile(name, ext.Length > 1 ? $"{ext.TrimStart('.').ToUpperInvariant()}|*{ext}|所有文件|*.*" : "所有文件|*.*");
+                if (string.IsNullOrEmpty(target))
+                {
+                    return new { ok = false, cancelled = true, path = "", message = "" };
+                }
+                if (string.Equals(Path.GetFullPath(target), Path.GetFullPath(source), StringComparison.OrdinalIgnoreCase))
+                {
+                    return new { ok = true, cancelled = false, path = target, message = "" };
+                }
+                try
+                {
+                    await Task.Run(() => File.Copy(source, target, overwrite: true));
+                    return new { ok = true, cancelled = false, path = target, message = "" };
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    return new { ok = false, cancelled = false, path = "", message = "保存失败：" + ex.Message };
+                }
+            }
+
             case "files.preview":
             {
                 var path = Str("path");

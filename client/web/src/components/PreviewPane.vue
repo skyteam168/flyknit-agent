@@ -2,9 +2,10 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import BrandLoader from './BrandLoader.vue'
-import { Code2, ExternalLink, FolderOpen, FolderTree, ListTree, PenLine, X } from '@lucide/vue'
+import { Check, Code2, Copy, Download, ExternalLink, FileCode, FolderOpen, FolderTree, ListTree, PenLine, X } from '@lucide/vue'
 import { renderMarkdown } from '../markdown'
-import { closePreview, current as currentConv, launchFile, openDocument, revealFile, setPreviewWidth, state } from '../store'
+import { closePreview, current as currentConv, launchFile, openDocument, revealFile, setPreviewWidth, state, toast } from '../store'
+import { bridge } from '../bridge'
 import { useRichBlocks } from '../render/useRichBlocks'
 import PdfView from './PdfView.vue'
 import { encodeBlockCode, hasBlockRenderer } from '../render/blocks'
@@ -102,6 +103,46 @@ function toggleTree() {
   localStorage.setItem(TreeKey, treeOpen.value ? '1' : '0')
 }
 
+// ---------- 预览 / 源码切换、复制、下载（task.md B4） ----------
+/** 看源码：Markdown、流程图源码（网页自带「源码」切换，不在这里） */
+const showSource = ref(false)
+const canSource = computed(() => ['markdown', 'diagram'].includes(doc.value?.kind ?? '') && !!doc.value?.text)
+watch(() => state.preview?.file.path, () => (showSource.value = false))
+// 切到源码时排版后的标题不在了，细线导航跟着收起；切回来再收集
+watch(showSource, () => void nextTick(collectOutline))
+const sourceHtml = computed(() => highlightCode(doc.value?.text ?? '', doc.value?.kind === 'markdown' ? 'markdown' : doc.value?.language))
+
+const copied = ref(false)
+let copiedTimer: ReturnType<typeof setTimeout> | undefined
+/** 复制：有文字内容（文本、Markdown、代码、网页源码）复制内容，否则复制文件路径 */
+async function copyContent() {
+  const text = doc.value?.text
+  const value = text || state.preview?.file.path || ''
+  if (!value) return
+  try {
+    await navigator.clipboard.writeText(value)
+    copied.value = true
+    clearTimeout(copiedTimer)
+    copiedTimer = setTimeout(() => (copied.value = false), 1500)
+    toast(t(text ? 'ui.preview.copiedText' : 'ui.preview.copiedPath'))
+  } catch {
+    toast(t('ui.preview.copyFailed'))
+  }
+}
+
+/** 下载：在保存框里选位置复制一份（原文件不动） */
+async function saveCopy() {
+  const f = state.preview?.file
+  if (!f) return
+  try {
+    const r = await bridge.saveFileCopy(f.path)
+    if (r.ok) toast(t('ui.preview.saved', { path: r.path }))
+    else if (!r.cancelled) toast(r.message || t('ui.preview.saveFailed'))
+  } catch (e) {
+    toast(String(e))
+  }
+}
+
 // ---------- 拖拽调整宽度 ----------
 const dragging = ref(false)
 const pane = ref<HTMLElement>()
@@ -188,6 +229,15 @@ function onKeyResize(e: KeyboardEvent) {
       <button v-if="toEditor" type="button" class="ico" :title="t('ui.preview.openInEditor')" @click="props.openInEditor!(preview.file.path)">
         <Code2 :size="15" />
       </button>
+      <button v-if="canSource" type="button" class="ico" :class="{ on: showSource }" :aria-pressed="showSource" :title="t(showSource ? 'ui.preview.showRendered' : 'ui.preview.showSource')" @click="showSource = !showSource">
+        <FileCode :size="15" />
+      </button>
+      <button type="button" class="ico" :title="t(doc?.text ? 'ui.preview.copyText' : 'ui.preview.copyPath')" @click="copyContent">
+        <component :is="copied ? Check : Copy" :size="15" />
+      </button>
+      <button type="button" class="ico" :title="t('ui.preview.download')" @click="saveCopy">
+        <Download :size="15" />
+      </button>
       <button type="button" class="ico" :title="t('ui.outputs.openWithDefault')" @click="launchFile(preview.file)">
         <ExternalLink :size="15" />
       </button>
@@ -223,7 +273,10 @@ function onKeyResize(e: KeyboardEvent) {
       <template v-else-if="doc">
         <p v-if="doc.notice" class="notice">{{ doc.notice }}</p>
 
-        <img v-if="doc.kind === 'image'" :src="doc.dataUrl ?? ''" :alt="preview.file.name" class="image" />
+        <!-- 看源码（Markdown、流程图源码） -->
+        <pre v-if="showSource && canSource" class="code"><code class="hljs" v-html="sourceHtml" /></pre>
+
+        <img v-else-if="doc.kind === 'image'" :src="doc.dataUrl ?? ''" :alt="preview.file.name" class="image" />
 
         <div v-else-if="(doc.kind === 'video' || doc.kind === 'audio') && mediaFailed" class="fallback">
           <p>{{ t('ui.preview.mediaError') }}</p>

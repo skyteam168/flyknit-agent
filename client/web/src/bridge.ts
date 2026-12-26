@@ -468,6 +468,9 @@ class Bridge {
   /** 在资源管理器中定位 */
   revealFile = (path: string) => this.call<{ ok: boolean; message: string }>('files.reveal', { path })
   /** 读取预览内容 */
+  /** 预览里点「下载」：员工在保存框里选位置，复制一份过去 */
+  saveFileCopy = (path: string) =>
+    this.call<{ ok: boolean; cancelled: boolean; path: string; message: string }>('files.saveCopy', { path }, undefined, 10 * 60_000)
   previewFile = (path: string) => this.call<PreviewDoc>('files.preview', { path }, undefined, 40_000)
   /** 告诉宿主当前打开的是哪个任务（决定要不要弹系统通知） */
   setActiveConversation = (id: string | null) => this.call<void>('ui.activeConversation', { id })

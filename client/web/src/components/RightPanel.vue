@@ -30,7 +30,7 @@ import RightPaneBody from './RightPaneBody.vue'
 import Popover from './Popover.vue'
 import { backgroundCount } from '../background'
 import { displayKeys, keysFor } from '../shortcuts'
-import { changeCount, closeTab, OpenableTabs, openPanel, panelActions, panels, panelTabs, setBottomHeight, setDock, tabAvailable, tabLabelKey, panelTabDef, type BuiltinPanelTab, type PanelDock, type PanelTab } from '../panels'
+import { changeCount, closeTab, OpenableTabs, openPanel, panelActions, panels, panelTabs, tabBadge, setBottomHeight, setDock, tabAvailable, tabLabelKey, panelTabDef, type BuiltinPanelTab, type PanelDock, type PanelTab } from '../panels'
 
 /**
  * 侧面板（参照 Claude Code 的面板）：文档、计划、预览、更改、浏览器、终端、文件、产出、侧边对话、后台任务、活动放在同一块地方，用标签切换。
@@ -68,6 +68,14 @@ const shortcutOf: Partial<Record<PanelTab, string>> = {
   session: 'panel.activity',
 }
 
+/** 标签状态的说明（屏幕阅读器读；panels.ts tabBadge） */
+function badgeLabel(tab: PanelTab): string {
+  const b = tabBadge(tab)
+  if (!b) return ''
+  if (b.tone === 'run') return t('ui.right.badgeRunning')
+  if (b.tone === 'error') return t('ui.right.badgeError')
+  return b.text ?? ''
+}
 const tabs = panelTabs
 const active = computed<PanelTab>(() => (tabs.value.includes(state.rightTab as PanelTab) ? (state.rightTab as PanelTab) : tabs.value[0]))
 
@@ -222,6 +230,7 @@ const size = computed(() => {
             <component :is="iconOf(tab)" :size="14" />
             <span>{{ t(tabLabelKey(tab)) }}</span>
             <span v-if="tab === 'background' && backgroundCount" class="num">{{ backgroundCount }}</span>
+            <span v-else-if="tabBadge(tab)" class="badge-mark" :class="tabBadge(tab)!.tone" :aria-label="badgeLabel(tab)">{{ tabBadge(tab)!.text }}</span>
           </button>
           <button type="button" class="tab-x" :title="t('ui.right.closeTab')" :aria-label="t('ui.right.closeTab')" @click.stop="closeTab(tab)">
             <X :size="11" />
@@ -341,6 +350,7 @@ const size = computed(() => {
             <component :is="iconOf(tab)" :size="14" />
             <span>{{ t(tabLabelKey(tab)) }}</span>
             <span v-if="tab === 'background' && backgroundCount" class="num">{{ backgroundCount }}</span>
+            <span v-else-if="tabBadge(tab)" class="badge-mark" :class="tabBadge(tab)!.tone" :aria-label="badgeLabel(tab)">{{ tabBadge(tab)!.text }}</span>
           </button>
         </div>
         <span class="spacer" />
@@ -474,6 +484,54 @@ const size = computed(() => {
   color: #fff;
   font-size: 10px;
   line-height: 15px;
+}
+.badge-mark {
+  min-width: 15px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--cloth-sunk);
+  color: var(--ink-soft);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  line-height: 15px;
+  text-align: center;
+}
+.badge-mark.done {
+  background: var(--thread-wash);
+  color: var(--thread);
+}
+/* 只有状态没有数字：一个小圆点（在跑的会呼吸） */
+.badge-mark.run:empty,
+.badge-mark.error:empty {
+  min-width: 0;
+  width: 7px;
+  height: 7px;
+  padding: 0;
+}
+.badge-mark.run {
+  background: var(--thread-wash);
+  color: var(--thread);
+}
+.badge-mark.run:empty {
+  background: var(--thread);
+  animation: badge-pulse 1.2s ease-in-out infinite;
+}
+.badge-mark.error {
+  background: var(--red-wash);
+  color: var(--red);
+}
+.badge-mark.error:empty {
+  background: var(--red);
+}
+@keyframes badge-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .badge-mark.run:empty {
+    animation: none;
+  }
 }
 .spacer {
   flex: 1;

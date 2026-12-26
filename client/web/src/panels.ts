@@ -46,6 +46,14 @@ export interface PanelTabDef {
   label: string
   available?: () => boolean
   onClose?: () => void
+  /** 标签上的状态（task.md B4）：数字 / 在跑 / 出错 / 做完，不填 = 没有 */
+  badge?: () => TabBadge | null
+}
+
+/** 标签上的小标记：text 显示在小圆角里；tone：run 在跑（转圈点）、error 出错（红点）、done 做完（绿） */
+export interface TabBadge {
+  text?: string
+  tone?: 'run' | 'error' | 'done'
 }
 
 const builtinOpenable: PanelTab[] = ['changes', 'browser', 'files', 'terminal', 'sidechat', 'outputs', 'background', 'session']
@@ -298,3 +306,34 @@ export function setBottomHeight(px: number) {
 
 /** 「产出」标签有没有东西（空状态用） */
 export const hasOutputs = computed(() => convFileCount.value > 0)
+
+/**
+ * 标签上的状态（task.md B4，参照 Claude Code）：改了几个文件、命令在跑 / 出错、计划做到第几步、预览在读 / 读不了。
+ * 只看当前对话；「后台」的数字在 RightPanel 里单独显示。
+ */
+export function tabBadge(tab: PanelTab): TabBadge | null {
+  const def = panelTabDef(tab)
+  if (def) return def.badge?.() ?? null
+  const id = current.value?.id
+  switch (tab) {
+    case 'changes':
+      return changeCount.value ? { text: String(changeCount.value) } : null
+    case 'terminal': {
+      const runs = (id && state.terminal[id]) || []
+      if (runs.some((r) => r.running)) return { tone: 'run' }
+      const last = [...runs].sort((a, b) => (a.endedAt ?? a.startedAt).localeCompare(b.endedAt ?? b.startedAt)).pop()
+      return last && !last.stopped && last.exitCode != null && last.exitCode !== 0 ? { tone: 'error' } : null
+    }
+    case 'plan': {
+      const plan = currentState.value?.plan ?? []
+      if (!plan.length) return null
+      const done = plan.filter((p) => p.status === 'completed').length
+      return { text: `${done}/${plan.length}`, tone: done === plan.length ? 'done' : plan.some((p) => p.status === 'in_progress') ? 'run' : undefined }
+    }
+    case 'preview':
+      if (state.preview?.loading) return { tone: 'run' }
+      return state.preview?.error ? { tone: 'error' } : null
+    default:
+      return null
+  }
+}

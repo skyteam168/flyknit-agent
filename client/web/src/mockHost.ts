@@ -1996,6 +1996,8 @@ const mockMigrationHistory: Record<string, unknown>[] = []
         const fallback = /\.pptx$/i.test(String(p.path)) ? mockPreviews['D:\\工作区\\日报\\营业部Q3需求沟通会.pptx'] : null
         return { ...base, ...((changePreviews[p.path] as object | undefined) ?? mockPreviews[p.path] ?? fallback ?? { kind: 'none', error: '这种格式不能在这里预览' }) }
       }
+      case 'files.saveCopy':
+        return { ok: true, cancelled: false, path: 'C:\\Users\\me\\Downloads\\' + String(p.path).split('\\').pop(), message: '' }
       case 'files.launch':
       case 'files.reveal':
         return { ok: true, message: '' }
