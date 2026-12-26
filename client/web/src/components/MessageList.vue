@@ -25,6 +25,7 @@ import ProcessImages from './ProcessImages.vue'
 import { isImagePath, type GalleryImage } from '../imageGallery'
 import { snippet } from '../pasted'
 import { formatSize } from '../library'
+import ConversationNavigator from '../features/navigator/ConversationNavigator.vue'
 
 const { t, te } = useI18n()
 const scroller = ref<HTMLElement>()
@@ -386,6 +387,32 @@ async function showEarlier() {
   if (el) el.scrollTop += el.scrollHeight - before
 }
 
+/**
+ * 对话导航（features/navigator）找消息：已经画出来的直接给元素；在收起来的「已完成 N 步」里就落到那一行。
+ */
+function resolveMessage(id: string): HTMLElement | null {
+  const box = scroller.value
+  if (!box) return null
+  const f = folds.value.get(id)
+  const target = f && !expanded.value.has(f.key) ? f.key : id
+  return box.querySelector<HTMLElement>(`[data-mid="${CSS.escape(target)}"]`)
+}
+/** 导航要跳到还没画出来的消息（在「显示更早的」前面）：先多画一些，画好了再给元素；跳过去后不再跟到底 */
+async function revealMessage(id: string): Promise<HTMLElement | null> {
+  stick.value = false
+  const idx = visible.value.findIndex((m) => m.id === id)
+  if (idx >= 0 && idx < start.value) {
+    const el = scroller.value
+    const before = el?.scrollHeight ?? 0
+    limit.value = visible.value.length - idx
+    await nextTick()
+    // 同「显示更早的」：新画出来的加在上面，先保持当前看的位置不跳，再由导航平滑滚过去
+    if (el) el.scrollTop += el.scrollHeight - before
+    await new Promise((r) => requestAnimationFrame(r))
+  }
+  return resolveMessage(id)
+}
+
 function isContinuation(i: number) {
   return i > 0 && visible.value[i - 1].role === 'assistant' && visible.value[i].role === 'assistant'
 }
@@ -542,6 +569,8 @@ const isImage = (mime: string) => mime.startsWith('image/')
     @keydown="markUserScroll"
     @pointerdown="markPointer"
   >
+    <!-- 左边的对话导航：细横线，鼠标移上去浮出目录（features/navigator） -->
+    <ConversationNavigator v-if="s && s.loaded && visible.length" :scroller="scroller" :resolve="resolveMessage" :reveal="revealMessage" />
     <!-- 打开旧对话、消息还没读出来：先画出对话的样子，避免一片白 -->
     <div v-if="s && !s.loaded && s.messages.length === 0" class="column" aria-busy="true">
       <div v-if="s.loadError" class="load-error">
@@ -575,7 +604,7 @@ const isImage = (mime: string) => mime.startsWith('image/')
       </button>
       <template v-for="(m, j) in windowed" :key="m.id">
         <!-- 用户消息 -->
-        <div v-if="m.role === 'user'" class="user" :class="{ editing: editingId === m.id }">
+        <div v-if="m.role === 'user'" class="user" :class="{ editing: editingId === m.id }" :data-mid="m.id">
           <div v-if="m.attachments?.length" class="files">
             <template v-for="a in m.attachments" :key="a.localPath">
               <!-- 粘贴的长文本：一张小卡片，点开看全文 -->
@@ -632,7 +661,7 @@ const isImage = (mime: string) => mime.startsWith('image/')
         <!-- 一轮做完后的过程：一行摘要，点开看每一步 -->
         <template v-else-if="folds.get(m.id)">
           <template v-for="f in [folds.get(m.id)!]" :key="'fold' + f.key">
-            <div v-if="f.key === m.id" class="fold-row">
+            <div v-if="f.key === m.id" class="fold-row" :data-mid="f.key">
             <button
               type="button"
               class="fold"
@@ -655,7 +684,7 @@ const isImage = (mime: string) => mime.startsWith('image/')
           </template>
         </template>
         <!-- 助手消息 -->
-        <div v-if="m.role !== 'user' && !folded(m)" class="assistant" :class="{ cont: isContinuation(start + j), translation: isTranslate, 'in-fold': folds.has(m.id) }">
+        <div v-if="m.role !== 'user' && !folded(m)" class="assistant" :data-mid="m.id" :class="{ cont: isContinuation(start + j), translation: isTranslate, 'in-fold': folds.has(m.id) }">
           <details v-if="m.sources?.length" class="sources">
             <summary>{{ t('message.searched', { n: m.sources.length }) }} <ChevronRight :size="14" class="chev" /></summary>
             <a v-for="(src, si) in m.sources" :key="si" class="source" :href="src.url" target="_blank" rel="noopener">{{ src.title || src.url }}</a>
@@ -876,6 +905,10 @@ const isImage = (mime: string) => mime.startsWith('image/')
   flex: 1;
   overflow-y: auto;
   scroll-behavior: auto;
+}
+/* 导航跳过来时别顶着可视区上沿 */
+[data-mid] {
+  scroll-margin-top: 16px;
 }
 
 /* 回到底部：贴在可视区底部（输入框正上方），不占内容的位置 */
