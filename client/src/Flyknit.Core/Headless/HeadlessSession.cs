@@ -109,6 +109,18 @@ public sealed class HeadlessSession
     public bool DeepThinking { get; set; }
 
     /// <summary>
+    /// 长任务模式（flyknit -p --long）：步数、token 上限放大，和桌面端长任务模式同一套数字（<see cref="LongTaskMode"/>）。
+    /// 安全中心 long_tasks 关着时打不开（<see cref="LongTaskAllowed"/>）。
+    /// </summary>
+    public bool LongTask { get; set; }
+
+    /// <summary>这一轮停在上限后还会自动接着做：快到 token 上限时不叫模型收尾。</summary>
+    public bool AutoContinuesLeft { get; set; }
+
+    /// <summary>IT 没在安全中心关掉长任务（默认开，和桌面端一样）。</summary>
+    public bool LongTaskAllowed => _env.Security.On(SecuritySettings.LongTasks, fallback: true);
+
+    /// <summary>
     /// 较早对话压成的摘要（/compact 之后）：接在系统提示词后面，跟着会话一起保存。
     /// </summary>
     public string? Summary { get; private set; }
@@ -274,7 +286,10 @@ public sealed class HeadlessSession
 
         var options = new AgentOptions
         {
-            MaxRunTokens = RunTokenLimit(_env.Security),
+            MaxSteps = LongTask ? Math.Max(AgentOptions.DefaultMaxSteps, LongTaskMode.Steps) : AgentOptions.DefaultMaxSteps,
+            MaxRunTokens = LongTask ? LongTaskMode.TokenLimit(RunTokenLimit(_env.Security)) : RunTokenLimit(_env.Security),
+            // 还能自动接着做：快到 token 上限时别叫模型收尾（和桌面端长任务模式一样）
+            AutoContinues = LongTask && AutoContinuesLeft,
             PlanGuidance = _env.Security.On(SecuritySettings.PlanGuidance),
             VerifyOutputs = _env.Security.On(SecuritySettings.VerifyOutputs),
             ToolOutputDir = _env.ToolOutputDir is { } dir ? Path.Combine(dir, Id) : null,

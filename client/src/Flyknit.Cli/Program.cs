@@ -208,32 +208,14 @@ public static class Program
                 Warn("标准输入里没有内容");
                 return ExitCodes.Usage;
             }
-            options = new CliOptions
-            {
-                Command = options.Command,
-                Prompt = text,
-                AsciiJson = asciiJson,
-                Workspace = options.Workspace,
-                Permission = options.Permission,
-                Format = options.Format,
-                AllowWrites = options.AllowWrites,
-                TimeoutSeconds = options.TimeoutSeconds,
-            };
+            // 整份复制再改：以前逐个字段抄，--think、--long 这类后加的参数从标准输入读题时被丢掉
+            options = options with { Prompt = text, AsciiJson = asciiJson };
         }
 
         if (asciiJson && !options.AsciiJson)
         {
-            options = new CliOptions
-            {
-                Command = options.Command,
-                Prompt = options.Prompt,
-                AsciiJson = true,
-                Workspace = options.Workspace,
-                Permission = options.Permission,
-                Format = options.Format,
-                AllowWrites = options.AllowWrites,
-                TimeoutSeconds = options.TimeoutSeconds,
-            };
+            // 输出被管道 / 重定向（脚本、评测都是这样）：同上，整份复制，别丢参数
+            options = options with { AsciiJson = true };
         }
         try
         {

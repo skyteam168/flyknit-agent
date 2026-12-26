@@ -15,13 +15,13 @@ namespace Flyknit.Client.Services;
 public sealed partial class AgentHost
 {
     /// <summary>长任务模式下每一轮最多走的步数（本机设置更大时用本机的）。</summary>
-    public const int LongModeSteps = 300;
+    public const int LongModeSteps = LongTaskMode.Steps;
 
     /// <summary>长任务模式下，一轮走到步数上限后最多自动接着做几次（之后停下等员工）。</summary>
-    public const int MaxAutoContinues = 5;
+    public const int MaxAutoContinues = LongTaskMode.MaxAutoContinues;
 
     /// <summary>长任务模式下单次任务的 token 上限是普通任务的几倍。</summary>
-    public const int LongModeTokenFactor = 5;
+    public const int LongModeTokenFactor = LongTaskMode.TokenFactor;
 
     /// <summary>这一串任务已经自动续跑了几次。员工自己发话时清零。</summary>
     private readonly ConcurrentDictionary<string, int> _autoContinues = new();
@@ -100,8 +100,7 @@ public sealed partial class AgentHost
     private void QueueAutoContinue(Conversation conv, AgentRunResult result)
     {
         // 走到步数上限、或 token 用到上限：长任务模式自动接着做。连续没有进展停下的不续——再跑也是原地打转
-        var resumable = result.StopReason == AgentStopReason.MaxSteps
-            || (result.StopReason == AgentStopReason.Budget && result.BudgetByTokens);
+        var resumable = LongTaskMode.Resumable(result);
         if (!resumable || !LongModeOn(Store.Get(conv.Id)) || _remoteRuns.ContainsKey(conv.Id))
         {
             return;
@@ -119,7 +118,7 @@ public sealed partial class AgentHost
             return;
         }
         Log.Info($"对话 {conv.Id} 长任务模式：{(result.StopReason == AgentStopReason.MaxSteps ? "走到步数上限" : "token 用到上限")}，自动接着做（第 {n}/{MaxAutoContinues} 次）");
-        Inbox.Add(conv.Id, $"继续（长任务模式自动接着做，第 {n}/{MaxAutoContinues} 次）。先对照计划看看已经完成了哪些、还差什么，再接着做。", RunInbox.Queue, front: true);
+        Inbox.Add(conv.Id, LongTaskMode.ContinueText(n), RunInbox.Queue, front: true);
         _nextRunKind[conv.Id] = Flyknit.Core.Tasks.RunKinds.AutoContinue;
     }
 
