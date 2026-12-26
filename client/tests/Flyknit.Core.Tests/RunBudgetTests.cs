@@ -316,7 +316,7 @@ public class RunBudgetTests : IDisposable
                 ? new ChatTurn { Content = "复核到一半。" }
                 : Turn("read_file", JsonSerializer.Serialize(new { path = Path.Combine(_dir, $"m{(n - 1 - compacted) % 7}.md") }));
         });
-        var manager = new ContextManager(gateway, "系统提示", contextLength: 16_000, enableSessionMemory: false);
+        var manager = new ContextManager(gateway, "系统提示", contextLength: 16_000);
 
         var result = await new AgentLoop(gateway, ToolRegistry.CreateDefault(), new Reject(), options: new AgentOptions { MaxSteps = 40 })
             .RunAsync(new List<ChatMessage> { ChatMessage.User("复核每份日志") }, Scenes.Agent, Context(), new Observer(), true, CancellationToken.None,

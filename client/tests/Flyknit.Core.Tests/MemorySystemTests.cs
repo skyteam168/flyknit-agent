@@ -398,9 +398,6 @@ public class MemorySystemTests : IDisposable
         Assert.Contains(info.UptoMessageId, history.Select(m => m.Id).Append(info.UptoMessageId)); // ID 有效
         Assert.DoesNotContain(history, m => m.Id == info.UptoMessageId);
 
-        // 这一轮已经同步压缩了，不另起后台摘要（以前会把同一段对话摘要两次）
-        Assert.False(manager.SessionMemory?.IsUpdating ?? false);
-
         // 摘要请求使用对话的模型、不带工具
         var request = Assert.Single(gateway.Requests);
         Assert.Null(request.Tools);
@@ -413,7 +410,7 @@ public class MemorySystemTests : IDisposable
         // 压不掉的工具定义很大：压完仍然偏大。以前下一步马上又压，一分钟压好几次
         var gateway = new FakeGateway(_ => new ChatTurn { Content = "## 进展\n读完了数据" });
         var manager = new ContextManager(gateway, "系统提示", contextLength: 20000,
-            options: new ContextOptions { ReserveOutputTokens = 2000 }, enableSessionMemory: false) { ToolTokens = 9000 };
+            options: new ContextOptions { ReserveOutputTokens = 2000 }) { ToolTokens = 9000 };
         var history = new List<ChatMessage> { ChatMessage.System("系统提示") };
         for (var i = 0; i < 20; i++)
         {
@@ -448,7 +445,7 @@ public class MemorySystemTests : IDisposable
         // 大头是工具定义，对话本身很短：压缩省不下什么，不调模型
         var gateway = new FakeGateway(_ => throw new InvalidOperationException("不应调用"));
         var manager = new ContextManager(gateway, "系统提示", contextLength: 20000,
-            options: new ContextOptions { ReserveOutputTokens = 2000 }, enableSessionMemory: false) { ToolTokens = 15000 };
+            options: new ContextOptions { ReserveOutputTokens = 2000 }) { ToolTokens = 15000 };
         var history = new List<ChatMessage> { ChatMessage.System("系统提示") };
         for (var i = 0; i < 4; i++)
         {
@@ -461,32 +458,9 @@ public class MemorySystemTests : IDisposable
     }
 
     [Fact]
-    public async Task BackgroundSessionMemoryStillRunsWhenNoCompactionIsNeeded()
+    public async Task LongConversationBelowCompactLineMakesNoModelCall()
     {
-        var gateway = new FakeGateway(_ => new ChatTurn { Content = "## 当前任务\n整理日报" });
-        // 上下文很大：1.2 万 token 远没到压缩线，但已经过了后台摘要的起始阈值
-        var manager = new ContextManager(gateway, "系统提示", contextLength: 200_000, enableSessionMemory: true);
-        var history = new List<ChatMessage> { ChatMessage.System("系统提示") };
-        for (var i = 0; i < 12; i++)
-        {
-            history.Add(ChatMessage.User($"第 {i} 个问题 " + new string('问', 700)));
-            history.Add(ChatMessage.Assistant($"第 {i} 个回答 " + new string('答', 700)));
-        }
-        Assert.True(manager.Measure(history) >= SessionMemoryAgent.InitialThreshold);
-
-        Assert.Null(await manager.PrepareAsync(history, CancellationToken.None));
-        for (var n = 0; n < 100 && manager.SessionMemory!.IsUpdating; n++)
-        {
-            await Task.Delay(20);
-        }
-        Assert.NotEmpty(gateway.Requests);           // 后台摘要照常跑了
-        Assert.True(manager.SessionMemory!.State.Initialized);
-    }
-
-    [Fact]
-    public async Task BackgroundSessionMemoryIsOffByDefault()
-    {
-        // 宿主每轮新建 ContextManager、不保存状态：默认开着的话，长对话每发一句都在后台把整段对话重新摘要一遍
+        // 没到压缩线就不调模型：以前有个后台会话摘要（已删），长对话每发一句都在后台把整段对话重新摘要一遍
         var gateway = new FakeGateway(_ => throw new InvalidOperationException("不应调用"));
         var manager = new ContextManager(gateway, "系统提示", contextLength: 200_000);
         var history = new List<ChatMessage> { ChatMessage.System("系统提示") };
@@ -495,10 +469,9 @@ public class MemorySystemTests : IDisposable
             history.Add(ChatMessage.User($"第 {i} 个问题 " + new string('问', 700)));
             history.Add(ChatMessage.Assistant($"第 {i} 个回答 " + new string('答', 700)));
         }
-        Assert.True(manager.Measure(history) >= SessionMemoryAgent.InitialThreshold);
+        Assert.True(manager.Measure(history) >= 10_000);
 
         Assert.Null(await manager.PrepareAsync(history, CancellationToken.None));
-        Assert.Null(manager.SessionMemory);
         Assert.Empty(gateway.Requests);
     }
 

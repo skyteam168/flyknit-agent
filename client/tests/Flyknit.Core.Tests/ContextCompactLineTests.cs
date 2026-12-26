@@ -46,7 +46,7 @@ public class ContextCompactLineTests
 
     private static ContextManager Manager(int contextLength, int compactAt = 0, IChatGateway? gateway = null) =>
         new(gateway ?? new Gateway(), "系统提示", contextLength: contextLength,
-            options: new ContextOptions { CompactAtTokens = compactAt }, enableSessionMemory: false);
+            options: new ContextOptions { CompactAtTokens = compactAt });
 
     // ---------- 压缩线怎么算 ----------
 
@@ -206,7 +206,7 @@ public class ContextCompactLineTests
     public void TrimmingCanBeTurnedOff()
     {
         var history = Turns(9);
-        var manager = new ContextManager(new Gateway(), "系统提示", options: new ContextOptions { TrimEarlierRuns = false }, enableSessionMemory: false);
+        var manager = new ContextManager(new Gateway(), "系统提示", options: new ContextOptions { TrimEarlierRuns = false });
         Assert.Equal(0, manager.TrimEarlierRuns(history));
         Assert.NotNull(history[1].TurnContext);
     }

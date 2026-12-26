@@ -43,7 +43,7 @@
 | 多轮工具调用循环 | ✅ | `AgentLoop.RunAsync`；`LoopGuard` 防死循环；`RunBudget` 管 token 上限、无进展提醒和停止 |
 | 并行工具调用 | 🟡 | `MaxParallelTools = 3`，但**只有实现了 `IParallelTool` 的工具能并行**，目前全仓只有 `AskExpertTool`（`AgentLoop.cs:800`）。只读的 MCP 工具（`readOnlyHint`）和 `read_file` 都是串行 |
 | 停止任务补合法结果 | ✅ | CLAUDE.md 不变量 §3.4；`HistoryRepair.cs` |
-| 上下文压缩 | ✅ | `Context/ContextManager.cs`、`SessionMemory.cs`（摘要请求带 `enable_thinking=false`） |
+| 上下文压缩 | ✅ | `Context/ContextManager.cs`（摘要请求带 `enable_thinking=false`） |
 | 计划模式 | ✅ | `PlanMode.cs`、`update_plan` |
 | 格式错误、内容审核重试 | ✅ | `LeakRetryNotice`（工具标记泄漏到正文时重试一次）、`ContentFilter` |
 | 网络与 5xx 自动重试 | ❌ | `FlyknitServerClient` 遇到超时、断流、429、5xx 只给出中文报错（`:313-315`、`:1247`），**不自动退避重试**，长任务会因为一次网络抖动整轮失败 |
