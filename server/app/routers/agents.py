@@ -375,9 +375,9 @@ def _agent_out(a: MachineAgent, detail: bool = False, latest: str = "") -> Agent
 
 @router.get("/admin/agents", response_model=list[AgentOut], dependencies=[Depends(require_admin)])
 async def list_agents(session: AsyncSession = Depends(get_session)):
-    from . import releases  # 避免循环引用
+    from ..services import release_store as releases
 
-    newest = await releases._latest(session)
+    newest = await releases.latest_release(session)
     rows = await session.scalars(select(MachineAgent).order_by(MachineAgent.machine_name))
     return [_agent_out(a, latest=newest.version if newest else "") for a in rows]
 

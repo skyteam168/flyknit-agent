@@ -12,9 +12,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime, timezone
+from datetime import datetime
 
-from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile, WebSocket, WebSocketDisconnect, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile, WebSocket, WebSocketDisconnect, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -22,12 +22,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..crypto import hash_token, new_token
 from ..db import get_session, get_sessionmaker
-from ..deps import require_admin, require_device, require_owner
+from ..deps import require_admin, require_device, require_mobile, require_owner, resolve_mobile
 from ..models import AdminUser, ChannelBinding, ChannelMessage, Device, MobileDevice
 from ..schemas import ClientModelOut
 from ..services import asr, mobile_hub, model_router, settings_store, usage_store, web_search
-from ..services.channel_hub import hub as channels
+from ..services.channel_hub import computer_online, hub as channels
 from ..services.mobile_hub import CHANNEL, external_id, get_config, hub, save_config, task_out
+from ..services.mobile_release_store import download_path, latest
 from ..services.speech_targets import ALLOWED_FORMATS, build_target
 
 log = logging.getLogger("flyknit.mobile")
@@ -39,32 +40,8 @@ admin_router = APIRouter(prefix="/api/v1/admin/mobile", tags=["mobile"], depende
 MAX_TASK_TEXT = 4000
 
 
-def _bearer(authorization: str | None) -> str:
-    if not authorization or not authorization.lower().startswith("bearer "):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "缺少手机令牌")
-    return authorization[7:].strip()
-
-
-async def _resolve(session: AsyncSession, token: str) -> tuple[MobileDevice, Device]:
-    """手机令牌 → 手机 + 绑定的电脑。总开关关着、电脑被停用都不放行。"""
-    mobile = await session.scalar(select(MobileDevice).where(MobileDevice.token_hash == hash_token(token)))
-    if mobile is None:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "手机未绑定或已被解绑，请重新扫码绑定")
-    if not (await get_config(session))["enabled"]:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "管理员已关闭手机端")
-    device = await session.get(Device, mobile.device_id)
-    if device is None or device.disabled:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "绑定的电脑已被管理员停用或删除")
-    mobile.last_seen = datetime.now(timezone.utc)
-    await session.commit()
-    return mobile, device
-
-
-async def require_mobile(
-    authorization: str | None = Header(default=None),
-    session: AsyncSession = Depends(get_session),
-) -> tuple[MobileDevice, Device]:
-    return await _resolve(session, _bearer(authorization))
+# 手机令牌的认证在 deps（require_mobile），手机端几个路由共用；这里保留原来的名字（审计 P1-03）
+_resolve = resolve_mobile
 
 
 # =====================================================================
@@ -100,12 +77,7 @@ class PairOut(MeOut):
     token: str
 
 
-def _computer_online(device: Device) -> bool:
-    """
-    电脑在不在：通道连着，而且不是「有任务在跑却十几分钟没心跳」（docs/c3-watchdog.md 第 4 节）。
-    后者多半是电脑关机、断网或程序崩了，手机上显示成「电脑离线」，员工别再干等。
-    """
-    return channels.online(device.id) and not device.stalled
+_computer_online = computer_online  # 挪到 services/channel_hub（mobile_meetings 也要用），保留原来的名字
 
 
 def _me(mobile: MobileDevice, device: Device, cfg: dict, web_search_enabled: bool = False) -> dict:
@@ -427,8 +399,6 @@ class ClientMobileOut(BaseModel):
 
 @client_router.get("", response_model=ClientMobileOut)
 async def my_phones(device: Device = Depends(require_device), session: AsyncSession = Depends(get_session)):
-    from .mobile_releases import download_path, latest
-
     rows = (await session.scalars(select(MobileDevice).where(MobileDevice.device_id == device.id).order_by(MobileDevice.id))).all()
     enabled = bool((await get_config(session))["enabled"])
     release = await latest(session) if enabled else None

@@ -31,7 +31,7 @@ from sqlalchemy import delete
 
 from ..config import get_settings
 from ..db import get_session
-from ..deps import require_device
+from ..deps import require_device, require_mobile
 from ..models import ConversationShare, Department, Device, NoticeRead, ShareFile, ShareMember
 from ..services import config_events
 from ..services import share_service as svc
@@ -502,8 +502,6 @@ mobile_router = APIRouter(prefix="/api/v1/mobile/shares", tags=["shares"])
 
 
 async def _mobile_device(authorization: str | None = Header(default=None), session: AsyncSession = Depends(get_session)) -> Device:
-    from .mobile import require_mobile  # 避免循环导入
-
     _, device = await require_mobile(authorization, session)
     return device
 

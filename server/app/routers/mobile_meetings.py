@@ -17,12 +17,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import db
 from ..db import get_session
-from ..deps import require_device
+from ..deps import require_device, require_mobile
 from ..models import AuditLog, Device, MobileDevice, MobileMeeting
 from ..services import mobile_meeting as mm
-from ..services.channel_hub import hub as channels
+from ..services.channel_hub import computer_online, hub as channels
 from ..services.mobile_hub import hub as phones
-from .mobile import _computer_online, require_mobile
 
 log = logging.getLogger("flyknit.mobile_meetings")
 
@@ -77,7 +76,7 @@ async def meeting_status(ctx: tuple[MobileDevice, Device] = Depends(require_mobi
     """能不能录（看绑定电脑的安全设置）、今天还能转写多久、电脑在不在。"""
     _, device = ctx
     st = await mm.state(session, device)
-    return {**st, "computer_online": _computer_online(device)}
+    return {**st, "computer_online": computer_online(device)}
 
 
 class CreateIn(BaseModel):

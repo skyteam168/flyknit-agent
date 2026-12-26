@@ -38,7 +38,7 @@ from ..schemas import (
 from ..services import config_events, device_identity, hook_service, telemetry, device_security, item_scope, plugin_scope, legal_store, model_router, security_settings, settings_store, skill_library, usage_store, web_search, runtime_pack, user_connector_service, roaming_service
 from ..services.settings_store import get_policy
 
-from . import tool_rules
+from ..services import tool_rules_store as tool_rules
 
 log = logging.getLogger("flyknit.audit")
 

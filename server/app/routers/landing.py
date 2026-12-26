@@ -26,7 +26,8 @@ from ..deps import require_admin, require_owner
 from ..models import AdminUser, ClientRelease, EnrollmentTicket
 from ..services.mobile_hub import get_config as mobile_config
 from ..services import settings_store
-from . import releases
+from ..services import client_package, mobile_release_store
+from ..services import release_store as releases
 
 log = logging.getLogger("flyknit.landing")
 router = APIRouter(prefix="/api/v1", tags=["landing"])
@@ -85,7 +86,7 @@ PublicRelease.model_rebuild()
 
 
 def _cache_dir() -> Path:
-    d = releases._release_dir() / "landing"
+    d = releases.release_dir() / "landing"
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -99,7 +100,7 @@ async def _valid_ticket(session: AsyncSession, conf: dict) -> EnrollmentTicket |
 
 async def _out(session: AsyncSession, conf: dict) -> LandingOut:
     ticket = await _valid_ticket(session, conf)
-    latest = await releases._latest(session)
+    latest = await releases.latest_release(session)
     return LandingOut(
         enabled=bool(conf.get("enabled")),
         server_url=conf.get("server_url", ""),
@@ -183,8 +184,8 @@ async def _open(session: AsyncSession) -> tuple[dict, EnrollmentTicket] | None:
 
 
 async def _published(session: AsyncSession, platform: str) -> ClientRelease | None:
-    latest = await releases._latest(session, platform)
-    return latest if latest is not None and releases._release_path(latest).exists() else None
+    latest = await releases.latest_release(session, platform)
+    return latest if latest is not None and releases.release_path(latest).exists() else None
 
 
 _formats_cache: dict[str, list[str]] = {}
@@ -194,7 +195,7 @@ def _formats(latest: ClientRelease) -> list[str]:
     """这个版本能下哪几种：包里有安装程序外壳才有 exe。产品页每次打开都问，按版本缓存，不每次翻 zip。"""
     if latest.sha256 not in _formats_cache:
         try:
-            with zipfile.ZipFile(releases._release_path(latest)) as zf:
+            with zipfile.ZipFile(releases.release_path(latest)) as zf:
                 names = {n.replace("\\", "/").rsplit("/", 1)[-1].lower() for n in zf.namelist()}
         except (zipfile.BadZipFile, OSError):
             return []
@@ -266,28 +267,28 @@ async def public_download(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "产品页只提供安装程序，请下载安装程序（.exe）")
     cached = _cache_dir() / f"{platform}-{latest.sha256[:16]}-{ticket.id}.{format}"
     if not cached.exists():
-        folder, stub = releases._package_stub(latest, format)
+        folder, stub = client_package._package_stub(latest, format)
         token = decrypt(conf["token"])
         # 先拼到临时文件再改名：同时有几个人在下，谁也拿不到半截的包
         tmp = cached.with_name(f".{new_token()[:12]}-{cached.name}")
         try:
-            await releases._build_package(latest, folder, stub, releases._provision(conf["server_url"], token, LABEL, latest.version), tmp)
+            await client_package._build_package(latest, folder, stub, client_package._provision(conf["server_url"], token, LABEL, latest.version), tmp)
             os.replace(tmp, cached)
         finally:
             tmp.unlink(missing_ok=True)
         _clean_cache(platform, f"{platform}-{latest.sha256[:16]}-{ticket.id}.")
     log.info("产品页下载 %s %s（%s）", latest.version, format, request.client.host if request.client else "-")
-    return releases._package_response(cached, latest.version, format, delete_after=False)
+    return client_package._package_response(cached, latest.version, format, delete_after=False)
 
 
 async def _mac_download(request: Request, conf: dict, ticket: EnrollmentTicket, latest: ClientRelease, platform: str) -> FileResponse:
     cached = _cache_dir() / f"{platform}-{latest.sha256[:16]}-{ticket.id}.zip"
     if not cached.exists():
-        folder = releases.mac_app_folder(latest)
+        folder = client_package.mac_app_folder(latest)
         tmp = cached.with_name(f".{new_token()[:12]}-{cached.name}")
         try:
-            provision = releases._provision(conf["server_url"], decrypt(conf["token"]), LABEL, latest.version)
-            await releases.build_mac_package(latest, folder, provision, tmp)
+            provision = client_package._provision(conf["server_url"], decrypt(conf["token"]), LABEL, latest.version)
+            await client_package.build_mac_package(latest, folder, provision, tmp)
             os.replace(tmp, cached)
         finally:
             tmp.unlink(missing_ok=True)
@@ -302,12 +303,10 @@ async def public_mobile_app(session: AsyncSession = Depends(get_session)):
 
     APK 本身不带任何凭证：装好以后还得在自己电脑上「设置 → 手机」扫码绑定才能用。
     """
-    from . import mobile_releases  # 避免循环引用
-
     conf = await settings_store.get_value(session, KEY, DEFAULT)
     if not conf.get("enabled") or not (await mobile_config(session))["enabled"]:
         return PublicMobileApp(available=False)
-    app = await mobile_releases.latest(session)
+    app = await mobile_release_store.latest(session)
     if app is None:
         return PublicMobileApp(available=False)
     return PublicMobileApp(
@@ -316,5 +315,5 @@ async def public_mobile_app(session: AsyncSession = Depends(get_session)):
         notes=app.notes,
         size=app.size,
         published_at=app.created_at.isoformat() if app.created_at else "",
-        download_path=mobile_releases.download_path(app),
+        download_path=mobile_release_store.download_path(app),
     )

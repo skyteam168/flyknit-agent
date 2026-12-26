@@ -490,3 +490,11 @@ class Hub:
 
 
 hub = Hub()
+
+
+def computer_online(device: Device) -> bool:
+    """
+    电脑在不在：通道连着，而且不是「有任务在跑却十几分钟没心跳」（docs/c3-watchdog.md 第 4 节）。
+    后者多半是电脑关机、断网或程序崩了，手机上显示成「电脑离线」，员工别再干等。
+    """
+    return hub.online(device.id) and not device.stalled

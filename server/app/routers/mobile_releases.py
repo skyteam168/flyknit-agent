@@ -23,13 +23,12 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..config import get_settings
 from ..crypto import new_token
 from ..db import get_session
-from ..deps import require_admin, require_owner
+from ..deps import require_admin, require_mobile, require_owner
 from ..models import AdminUser, Device, MobileDevice, MobileRelease
 from ..services.mobile_hub import get_config
-from .mobile import require_mobile
+from ..services.mobile_release_store import apk_dir, apk_path, download_path, latest
 
 log = logging.getLogger("flyknit.mobile")
 router = APIRouter(prefix="/api/v1", tags=["mobile"])
@@ -37,33 +36,9 @@ router = APIRouter(prefix="/api/v1", tags=["mobile"])
 #: APK 一般几十 MB，留足余量
 MAX_APK_BYTES = 300 * 1024 * 1024
 _VERSION_NAME = re.compile(r"^\d+(\.\d+){0,3}([-+][\w.]+)?$")
-DOWNLOAD_PREFIX = "/api/v1/mobile/app/"
-
-
-def _dir() -> Path:
-    path = Path(get_settings().data_dir) / "mobile_releases"
-    path.mkdir(parents=True, exist_ok=True)
-    return path
-
-
-def _path(r: MobileRelease) -> Path:
-    return _dir() / f"{r.sha256}.apk"
-
-
-def download_path(r: MobileRelease) -> str:
-    return f"{DOWNLOAD_PREFIX}{r.download_token}/FlyknitBuddy-{r.version_name}.apk"
-
-
-async def latest(session: AsyncSession) -> MobileRelease | None:
-    """已发布、安装包还在的版本里 version_code 最大的那个。"""
-    rows = (await session.scalars(
-        select(MobileRelease).where(MobileRelease.published.is_(True)).order_by(MobileRelease.version_code.desc())
-    )).all()
-    for r in rows:
-        if _path(r).exists():
-            return r
-        log.error("手机 App %s 的安装包文件丢失，暂不下发", r.version_name)
-    return None
+# 安装包存在哪、哪个是最新：落地页、手机 /me 也要用，在 services/mobile_release_store（审计 P1-03）
+_dir = apk_dir
+_path = apk_path
 
 
 class MobileReleaseOut(BaseModel):
