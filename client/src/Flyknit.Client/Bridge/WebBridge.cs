@@ -246,7 +246,33 @@ public sealed partial class WebBridge : IHostEvents, IConfirmationHandler, IBatc
         Send(new { kind = "event", @event = evt });
     }
 
-    private void Send(object message) => Enqueue(JsonSerializer.Serialize(message, Json));
+    private void Send(object message, CoreWebView2? to = null) => Enqueue(new Outgoing(JsonSerializer.Serialize(message, Json), to));
+
+    // ---------- 额外的界面窗口（面板拆成独立窗口，task.md B5） ----------
+    // 同一个宿主、同一份对话：拆出去的窗口也是这套界面，只是只显示右侧面板。
+    // 它发来的请求照常走 OnMessage（来源检查、同一套处理），回复只发回它自己；事件两边都发。
+    private readonly List<CoreWebView2> _extraViews = new();
+
+    /// <summary>接上一个额外的界面窗口（在界面线程上调）。</summary>
+    public void AttachView(CoreWebView2 view)
+    {
+        if (_extraViews.Contains(view))
+        {
+            return;
+        }
+        view.WebMessageReceived += OnMessage;
+        _extraViews.Add(view);
+    }
+
+    /// <summary>窗口关了：不再给它发东西（在界面线程上调）。</summary>
+    public void DetachView(CoreWebView2 view)
+    {
+        view.WebMessageReceived -= OnMessage;
+        _extraViews.Remove(view);
+    }
+
+    /// <summary>发给某一个窗口的回复（To = null 时是发给所有窗口的事件）。</summary>
+    private sealed record Outgoing(string Json, CoreWebView2? To);
 
     // ---------- 发件箱 ----------
     // 原来每条消息一个 BeginInvoke（Normal 优先级，比鼠标键盘输入高）。深度思考时模型几个字一条，
@@ -254,7 +280,7 @@ public sealed partial class WebBridge : IHostEvents, IConfirmationHandler, IBatc
     // 现在所有消息进同一个队列（顺序不变），只排一个 Background 优先级的任务一次推完：
     // 输入、重绘、界面发来的请求先处理；连着的同类字块合成一条，推送次数少几十倍。
     private readonly object _outboxGate = new();
-    private readonly List<object> _outbox = new(); // 序列化好的 json，或者还在攒的 StreamDelta
+    private readonly List<object> _outbox = new(); // 序列化好的 Outgoing，或者还在攒的 StreamDelta
     private bool _flushScheduled;
 
     private void Enqueue(object item)
@@ -290,15 +316,30 @@ public sealed partial class WebBridge : IHostEvents, IConfirmationHandler, IBatc
         }
         foreach (var item in items)
         {
-            try
+            var target = (item as Outgoing)?.To;
+            var json = (item as Outgoing)?.Json ?? JsonSerializer.Serialize(new { kind = "event", @event = item }, Json);
+            if (target is not null)
             {
-                var json = item as string ?? JsonSerializer.Serialize(new { kind = "event", @event = item }, Json);
-                _web.PostWebMessageAsJson(json);
+                PostTo(target, json);
+                continue;
             }
-            catch (Exception ex)
+            PostTo(_web, json);
+            foreach (var view in _extraViews.ToArray())
             {
-                Log.Warn("PostWebMessage 失败", ex);
+                PostTo(view, json);
             }
+        }
+    }
+
+    private static void PostTo(CoreWebView2 view, string json)
+    {
+        try
+        {
+            view.PostWebMessageAsJson(json);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("PostWebMessage 失败", ex);
         }
     }
 
@@ -523,6 +564,8 @@ public sealed partial class WebBridge : IHostEvents, IConfirmationHandler, IBatc
     private async void OnMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
         string? id = null;
+        // 回复发回发请求的那个窗口（主窗口，或者拆出去的面板窗口）
+        var from = sender as CoreWebView2 ?? _web;
         // 只认界面自己发来的请求。网页预览放在沙箱 iframe 里，不该有机会调宿主——
         // WebView2 本来就只把顶层页面的消息送到这里，这一行是再保险一层
         if (!Uri.TryCreate(e.Source, UriKind.Absolute, out var source)
@@ -559,7 +602,7 @@ public sealed partial class WebBridge : IHostEvents, IConfirmationHandler, IBatc
             var watch = System.Diagnostics.Stopwatch.StartNew();
             Log.Info($"页面请求 {method} ({id})");
             var result = await HandleAsync(method, p, droppedPaths);
-            Send(new { kind = "response", id, ok = true, result });
+            Send(new { kind = "response", id, ok = true, result }, from);
             Log.Info($"页面请求 {method} ({id}) 完成，耗时 {watch.ElapsedMilliseconds} ms");
         }
         catch (Exception ex)
@@ -567,7 +610,7 @@ public sealed partial class WebBridge : IHostEvents, IConfirmationHandler, IBatc
             Log.Warn("处理页面请求失败", ex);
             if (id is not null)
             {
-                Send(new { kind = "response", id, ok = false, error = ex.Message });
+                Send(new { kind = "response", id, ok = false, error = ex.Message }, from);
             }
         }
     }
@@ -1215,6 +1258,12 @@ public interface IWindowActions
 
     /// <summary>全局热键改了之后重新注册。</summary>
     void RefreshHotkey();
+
+    /// <summary>面板拆成独立窗口（task.md B5）：打开；已经开着就换成这个对话。query 是界面地址后面的参数。</summary>
+    bool OpenPanelWindow(string conversationId, string query);
+
+    /// <summary>关掉面板窗口（放回主窗口）。</summary>
+    void ClosePanelWindow();
 }
 
 /// <summary>一个等员工回答的选项提问。结果 null = 没有回答（跳过、停止、超时）。</summary>

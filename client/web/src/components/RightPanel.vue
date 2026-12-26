@@ -27,6 +27,8 @@ import {
 } from '@lucide/vue'
 import { closeRightPanel, MainMinWidth, rightPanelWide, setPanelWidth, setPreviewWidth, setRightRatio, setRightSplit, setRightTab2, state } from '../store'
 import RightPaneBody from './RightPaneBody.vue'
+import { panelWindow } from '../windowMode'
+import { bridge } from '../bridge'
 import Popover from './Popover.vue'
 import { backgroundCount } from '../background'
 import { displayKeys, keysFor } from '../shortcuts'
@@ -275,7 +277,7 @@ const size = computed(() => {
         <Rows2 :size="14" />
       </button>
       <!-- 移动到：右边 / 下面 / 左边；展开（铺满聊天区） -->
-      <Popover ref="layoutMenu" placement="down" align="end" :width="220">
+      <Popover v-if="!panelWindow" ref="layoutMenu" placement="down" align="end" :width="220">
         <template #trigger="{ toggle }">
           <button type="button" class="act" :class="{ on: state.rightMax }" :title="t('ui.right.layout')" :aria-label="t('ui.right.layout')" @click="toggle">
             <Minimize2 v-if="state.rightMax" :size="14" />
@@ -309,7 +311,18 @@ const size = computed(() => {
           </button>
         </div>
       </Popover>
-      <button type="button" class="act" :title="t('ui.right.close')" :aria-label="t('ui.right.close')" @click="closeRightPanel">
+      <!-- 拆出去的面板窗口（task.md B5）：这个按钮是「放回主窗口」 -->
+      <button
+        v-if="panelWindow"
+        type="button"
+        class="act"
+        :title="t('ui.panelWindow.attach')"
+        :aria-label="t('ui.panelWindow.attach')"
+        @click="bridge.closePanelWindow().catch(() => undefined)"
+      >
+        <X :size="14" />
+      </button>
+      <button v-else type="button" class="act" :title="t('ui.right.close')" :aria-label="t('ui.right.close')" @click="closeRightPanel">
         <X :size="14" />
       </button>
     </nav>

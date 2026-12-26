@@ -1996,6 +1996,17 @@ const mockMigrationHistory: Record<string, unknown>[] = []
         const fallback = /\.pptx$/i.test(String(p.path)) ? mockPreviews['D:\\工作区\\日报\\营业部Q3需求沟通会.pptx'] : null
         return { ...base, ...((changePreviews[p.path] as object | undefined) ?? mockPreviews[p.path] ?? fallback ?? { kind: 'none', error: '这种格式不能在这里预览' }) }
       }
+      // 面板窗口：开发时用浏览器新窗口看样子（mock 各窗口各一份数据，不同步）
+      case 'panelWindow.open': {
+        const q = new URLSearchParams({ panel: String(p.conversationId), lang: new URLSearchParams(location.search).get('lang') ?? 'zh-CN' })
+        if (p.tab) q.set('tab', String(p.tab))
+        if (p.file) q.set('file', String(p.file))
+        window.open(`${location.pathname}?${q}`, 'flyknit-panel', 'width=720,height=800')
+        return true
+      }
+      case 'panelWindow.close':
+        window.close()
+        return null
       case 'files.saveCopy':
         return { ok: true, cancelled: false, path: 'C:\\Users\\me\\Downloads\\' + String(p.path).split('\\').pop(), message: '' }
       case 'files.launch':

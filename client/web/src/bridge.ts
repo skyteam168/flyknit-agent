@@ -466,6 +466,10 @@ class Bridge {
   /** 用系统默认应用打开 */
   launchFile = (path: string) => this.call<{ ok: boolean; message: string }>('files.launch', { path })
   /** 在资源管理器中定位 */
+  /** 面板拆成独立窗口（task.md B5）：tab / file 带过去，打开后显示同一个标签 / 文件 */
+  openPanelWindow = (conversationId: string, tab: string | null, file: string | null) =>
+    this.call<boolean>('panelWindow.open', { conversationId, tab, file })
+  closePanelWindow = () => this.call<void>('panelWindow.close')
   revealFile = (path: string) => this.call<{ ok: boolean; message: string }>('files.reveal', { path })
   /** 读取预览内容 */
   /** 预览里点「下载」：员工在保存框里选位置，复制一份过去 */

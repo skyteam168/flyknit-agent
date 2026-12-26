@@ -1,4 +1,5 @@
 import { computed, reactive, watch } from 'vue'
+import { panelWindow } from './windowMode'
 import { bridge } from './bridge'
 import { forHost, isTextAttachment, utf8Base64 } from './pasted'
 import { applyLanguage, i18n } from './i18n'
@@ -620,7 +621,8 @@ export function applyTheme(theme: Theme) {
   document.documentElement.dataset.theme = dark ? 'dark' : 'light'
   // 让窗口和 WebView2 的底色跟着主题：收起、最小化、恢复的瞬间露出的底色和界面一致，不会闪白
   const color = getComputedStyle(document.documentElement).getPropertyValue('--loom').trim()
-  if (/^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(color)) void bridge.setWindowBackground(color).catch(() => {})
+  // 面板窗口不改主窗口的底色（setWindowBackground 作用在主窗口上）
+  if (!panelWindow && /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(color)) void bridge.setWindowBackground(color).catch(() => {})
 }
 media.addEventListener('change', () => state.app && applyTheme(state.app.theme))
 

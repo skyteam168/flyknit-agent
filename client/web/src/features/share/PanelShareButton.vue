@@ -11,12 +11,14 @@ import { Copy, FolderOpen, MessageSquareShare, Share2 } from '@lucide/vue'
 import { current, state, toast } from '../../store'
 import { bridge } from '../../bridge'
 import { share, startShare } from './store'
+import { panelWindow } from '../../windowMode'
 
 const { t } = useI18n()
 const open = ref(false)
 const root = ref<HTMLElement>()
 
-const canConv = computed(() => share.allowed && !!current.value && (state.byId[current.value.id]?.messages.length ?? 0) > 0)
+// 选消息的弹窗只在主窗口里：面板窗口不给「分享对话」
+const canConv = computed(() => !panelWindow && share.allowed && !!current.value && (state.byId[current.value.id]?.messages.length ?? 0) > 0)
 const file = computed(() => (state.rightTab === 'preview' ? state.preview?.file ?? null : null))
 const fileName = computed(() => file.value?.name || file.value?.path.split(/[\\/]/).pop() || '')
 const visible = computed(() => canConv.value || !!file.value)

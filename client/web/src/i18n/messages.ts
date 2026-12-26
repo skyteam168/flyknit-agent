@@ -2567,6 +2567,9 @@ const zh = {
     panelShare: {
       title: '分享', conversation: '分享这个对话…', file: '文件：{name}', reveal: '在文件夹中显示',
     },
+    panelWindow: {
+      detach: '在新窗口打开面板', attach: '放回主窗口', failed: '面板窗口没打开', missing: '这个对话已经不在了',
+    },
     overview: {
       title: '活动概览',
       env: '环境', connectors: '连接器', outputs: '输出内容', changes: '更改',
@@ -6270,6 +6273,9 @@ const vi: Messages = {
     panelShare: {
       title: 'Chia sẻ', conversation: 'Chia sẻ hội thoại này…', file: 'Tệp: {name}', reveal: 'Hiện trong thư mục',
     },
+    panelWindow: {
+      detach: 'Mở bảng trong cửa sổ mới', attach: 'Đưa về cửa sổ chính', failed: 'Không mở được cửa sổ bảng', missing: 'Hội thoại này không còn nữa',
+    },
     overview: {
       title: 'Tổng quan hoạt động',
       env: 'Môi trường', connectors: 'Kết nối', outputs: 'Đầu ra', changes: 'Thay đổi',
@@ -9970,6 +9976,9 @@ const en: Messages = {
     },
     panelShare: {
       title: 'Share', conversation: 'Share this conversation…', file: 'File: {name}', reveal: 'Show in folder',
+    },
+    panelWindow: {
+      detach: 'Open panel in a new window', attach: 'Put back in main window', failed: 'Could not open the panel window', missing: 'This conversation no longer exists',
     },
     overview: {
       title: 'Activity overview',
