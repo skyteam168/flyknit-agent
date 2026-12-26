@@ -22,37 +22,15 @@ from ..db import get_session, get_sessionmaker
 from ..deps import require_device
 from ..models import AuditLog, Device
 from ..services import asr, asr_realtime, device_security, dlp, dlp_store, mobile_meeting, model_router, settings_store, tts, usage_store
+# 拼上游目标的函数在 services/speech_targets.py；老名字留在这里，别处 import 不受影响
+from ..services.speech_targets import ALLOWED_FORMATS, build_target, build_tts_target, tts_target_from  # noqa: F401
 
 log = logging.getLogger("flyknit.speech")
 router = APIRouter(prefix="/api/v1", tags=["speech"])
 
-# 客户端录的是 16kHz 单声道 WAV，别的格式也收，交给上游判断
-ALLOWED_FORMATS = {"wav", "mp3", "m4a", "aac", "ogg", "opus", "flac", "amr", "webm"}
-
 
 def _error(status: int, message: str, retryable: bool = False) -> JSONResponse:
     return JSONResponse({"error": {"message": message, "retryable": retryable}}, status_code=status)
-
-
-async def build_target(session: AsyncSession) -> asr.AsrTarget:
-    """从数据库里的模型配置拼出一个 ASR 上游。地址、模型名、密钥都不在代码里。"""
-    targets = await model_router.resolve(session, "asr")
-    t = targets[0]
-    extra = t.extra_body or {}
-    hotwords = extra.get("hotwords")
-    if isinstance(hotwords, str):
-        hotwords = [w for w in (p.strip() for p in hotwords.replace("，", ",").split(",")) if w]
-    return asr.AsrTarget(
-        model=t.upstream_model,
-        # model_router 给的是 /chat/completions，这里要的是服务根地址
-        base_url=t.url[: -len("/chat/completions")] if t.url.endswith("/chat/completions") else t.url,
-        api_key=t.api_key,
-        transport=str(extra.get("asr_transport") or "auto"),
-        language=extra.get("asr_language") or None,
-        vocabulary_id=extra.get("asr_vocabulary_id") or None,
-        hotwords=list(hotwords or []),
-        display_name=t.display_name,
-    )
 
 
 @router.post("/speech/transcribe")
@@ -117,32 +95,6 @@ async def transcribe(
 
 
 # ---------- 文字转语音（朗读回答，docs/read-aloud.md） ----------
-
-
-async def build_tts_target(session: AsyncSession) -> tts.TtsTarget:
-    """「朗读」场景（tts）配的模型。音色、language_type、语速等写在模型配置的 extra_body 里。"""
-    return tts_target_from((await model_router.resolve(session, "tts"))[0])
-
-
-def tts_target_from(t) -> tts.TtsTarget:
-    """网关的模型目标 → 朗读目标（后台「测试」朗读模型也用这个，和员工端走的完全一样）。"""
-    extra = t.extra_body or {}
-
-    def table(key: str) -> dict[str, str]:
-        value = extra.get(key)
-        return {str(k): str(v) for k, v in value.items() if v} if isinstance(value, dict) else {}
-
-    return tts.TtsTarget(
-        model=t.upstream_model,
-        base_url=t.url.rsplit("/chat/completions", 1)[0],
-        api_key=t.api_key,
-        display_name=t.display_name,
-        api=str(extra.get("tts_api") or "auto"),
-        voices=table("tts_voices"),
-        language_types=table("tts_language_types"),
-        parameters=extra.get("tts_parameters") if isinstance(extra.get("tts_parameters"), dict) else None,
-        extra_input=extra.get("tts_input") if isinstance(extra.get("tts_input"), dict) else None,
-    )
 
 
 def _tts_error(status: int, message: str, kind: str) -> JSONResponse:

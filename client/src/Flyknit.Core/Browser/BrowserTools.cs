@@ -35,14 +35,20 @@ public static partial class BrowserRisk
     private static partial Regex Personal();
 
     /// <param name="networkAllowed">IT 的网络白名单开着时传进来：不在名单里的网站不自动打开（照旧问员工，不拦——浏览器以前不查白名单）。</param>
+    /// <param name="confirmHosts">IT 列的「打开前每次都要确认」的地址（命令策略 browser_confirm_hosts），内网也算。</param>
     public static PolicyDecision Open(string url, BrowserPage? current, PermissionMode permission = PermissionMode.Workspace,
-        IReadOnlySet<string>? trustedSites = null, Func<string, bool>? networkAllowed = null)
+        IReadOnlySet<string>? trustedSites = null, Func<string, bool>? networkAllowed = null, IReadOnlyList<string>? confirmHosts = null)
     {
         if (!Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
         {
             return PolicyDecision.Blocked("只能打开 http / https 网址");
         }
         var host = uri.Host.ToLowerInvariant();
+        if (MatchesAny(host, confirmHosts))
+        {
+            // IT 点名的敏感地址：每次都问，不能记成规则、不能「本任务内不再询问」，同一网站里换页面也问
+            return PolicyDecision.Confirm($"打开公司指定要确认的地址 {host}") with { AlwaysAsk = true };
+        }
         if (current is not null && string.Equals(HostOf(current.Url), host, StringComparison.OrdinalIgnoreCase))
         {
             return PolicyDecision.Auto();
@@ -66,6 +72,65 @@ public static partial class BrowserRisk
             Rule = new ApprovalCandidate("browser_open", "*", host, host, "*", $"打开网站 {host}"),
             SessionKey = SiteKey(host),
         };
+    }
+
+    /// <summary>
+    /// 主机名是否命中 IT 的名单：完整主机名、后缀（*.a.corp / .a.corp，也匹配 a.corp 本身）、IPv4、IPv4 网段（a.b.c.d/n）。
+    /// 写错的条目忽略（服务端保存时已经校验过）。
+    /// </summary>
+    public static bool MatchesAny(string host, IReadOnlyList<string>? patterns)
+    {
+        if (patterns is not { Count: > 0 } || host.Length == 0)
+        {
+            return false;
+        }
+        host = host.Trim('[', ']').TrimEnd('.').ToLowerInvariant();
+        IPAddress.TryParse(host, out var ip);
+        foreach (var raw in patterns)
+        {
+            var p = raw.Trim().TrimEnd('.').ToLowerInvariant();
+            if (p.Length == 0)
+            {
+                continue;
+            }
+            if (p.Contains('/'))
+            {
+                if (ip is not null && InCidr(ip, p))
+                {
+                    return true;
+                }
+                continue;
+            }
+            if (p.StartsWith("*.", StringComparison.Ordinal) || p.StartsWith('.'))
+            {
+                var suffix = p.TrimStart('*').TrimStart('.');
+                if (suffix.Length > 0 && (host == suffix || host.EndsWith("." + suffix, StringComparison.Ordinal)))
+                {
+                    return true;
+                }
+                continue;
+            }
+            if (host == p)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool InCidr(IPAddress ip, string cidr)
+    {
+        var parts = cidr.Split('/');
+        if (parts.Length != 2 || !IPAddress.TryParse(parts[0], out var net) || !int.TryParse(parts[1], out var bits)
+            || net.AddressFamily != AddressFamily.InterNetwork || ip.AddressFamily != AddressFamily.InterNetwork || bits is < 0 or > 32)
+        {
+            return false;
+        }
+        // 按网络字节序（大端）读成整数。不用 bytes.Reverse()：新编译器会把它认成原地翻转 Span（返回 void）
+        var a = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(ip.GetAddressBytes());
+        var b = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(net.GetAddressBytes());
+        var mask = bits == 0 ? 0u : uint.MaxValue << (32 - bits);
+        return (a & mask) == (b & mask);
     }
 
     /// <summary>「本任务内不再询问」的键：按网站。</summary>
@@ -242,7 +307,7 @@ public sealed class BrowserOpenTool : BrowserToolBase
     public override JsonObject Parameters => ToolArgs.Schema(("url", "string", "完整网址，http 或 https 开头", true));
     public override PolicyDecision Assess(JsonElement args, ToolContext ctx) =>
         BrowserRisk.Open(args.Str("url"), Driver(ctx)?.LastPage, ctx.EffectivePermission, ctx.TrustedSites,
-            ctx.NetworkAllowlist ? ctx.Policy.Network.IsAllowed : null);
+            ctx.NetworkAllowlist ? ctx.Policy.Network.IsAllowed : null, ctx.Policy.Config.BrowserConfirmHosts);
     public override string Describe(JsonElement args) => $"打开网页 {args.Str("url")}";
 
     public override async Task<ToolResult> ExecuteAsync(JsonElement args, ToolContext ctx, CancellationToken ct)

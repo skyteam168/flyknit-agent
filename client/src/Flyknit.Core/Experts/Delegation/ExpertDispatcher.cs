@@ -194,7 +194,8 @@ public sealed class ExpertDispatcher
         using var watcher = WatchSwitch(state, cts, enabled);
 
         var ledger = new EvidenceLedger();
-        var submit = new SubmitResultTool(state);
+        var submit = new SubmitResultTool(state, findings =>
+            EvidenceVerifier.BadSources(findings, ledger, record.Files.Concat(ledger.ProducedFiles).ToList()));
         var observer = new SubtaskObserver(record, _events, () => ++seq);
         AgentRunResult? run = null;
         Exception? crash = null;
@@ -401,20 +402,20 @@ public sealed class ExpertDispatcher
             record.Summary = Clip(FirstParagraph(lastText), 300);
             record.Report = Clip(lastText.Trim(), Limits.MaxReportChars);
             record.ErrorCode = finished ? "" : $"stopped:{run.StopReason.ToString().ToLowerInvariant()}";
-            record.Error = finished ? "" : StopText(run.StopReason) + "，下面是它停下前交代的进展";
+            record.Error = finished ? "" : StopText(run.StopReason, run.BudgetByTokens) + "，下面是它停下前交代的进展";
         }
         else
         {
             state.TryMove(SubtaskStatus.Failed);
             record.ErrorCode = run is null ? "no_run" : $"no_submission:{run.StopReason.ToString().ToLowerInvariant()}";
-            record.Error = run is null ? "专家没有交卷" : StopText(run.StopReason) + "，也没有交代结果";
+            record.Error = run is null ? "专家没有交卷" : StopText(run.StopReason, run.BudgetByTokens) + "，也没有交代结果";
         }
         record.Status = state.Status.Wire();
     }
 
-    internal static string StopText(AgentStopReason reason) => reason switch
+    internal static string StopText(AgentStopReason reason, bool budgetByTokens = true) => reason switch
     {
-        AgentStopReason.Budget => "用完了预算",
+        AgentStopReason.Budget => budgetByTokens ? "用完了预算" : "连续几轮没有新的进展",
         AgentStopReason.MaxSteps => "走完了步数上限",
         AgentStopReason.Stuck => "反复做同样的操作没有进展",
         AgentStopReason.TooManyFailures => "连续多次操作失败",

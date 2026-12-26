@@ -6,6 +6,7 @@ import { api } from '@/api'
 import type { SecurityCatalogItem, SecurityEffectiveItem } from '@/api/types'
 import { auth } from '@/store/auth'
 import DesktopAppsCard from '@/components/DesktopAppsCard.vue'
+import BrowserConfirmHostsCard from '@/components/BrowserConfirmHostsCard.vue'
 
 const catalog = ref<SecurityCatalogItem[]>([])
 const loading = ref(false)
@@ -166,6 +167,7 @@ function budgetWarning(key: string): string {
         </div>
       </div>
       <DesktopAppsCard :can-edit="canEdit" />
+      <BrowserConfirmHostsCard :can-edit="canEdit" />
     </div>
   </div>
 </template>

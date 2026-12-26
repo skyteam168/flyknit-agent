@@ -283,6 +283,24 @@ public static class EvidenceVerifier
         }
     }
 
+    /// <summary>引用不上的来源（不改 findings）：证据编号不存在或那次调用失败、文件不在或不是这次产出 / 交给它的。</summary>
+    public static IReadOnlyList<string> BadSources(IEnumerable<SubtaskFinding> findings, EvidenceLedger ledger, IReadOnlyCollection<string> allowedFiles)
+    {
+        var bad = new List<string>();
+        foreach (var ev in findings.SelectMany(f => f.Evidence))
+        {
+            var ok = ev.Kind == "tool"
+                ? ledger.Get(ev.Ref) is { Ok: true }
+                : File.Exists(ev.Ref) && (ledger.ProducedFiles.Contains(ev.Ref, StringComparer.OrdinalIgnoreCase)
+                    || allowedFiles.Contains(ev.Ref, StringComparer.OrdinalIgnoreCase));
+            if (!ok && !bad.Contains(ev.Ref))
+            {
+                bad.Add(ev.Ref);
+            }
+        }
+        return bad;
+    }
+
     /// <summary>结论里可比对的数字和编号，有几个能在证据里找到。</summary>
     public static (int Found, int Total) Match(string statement, IReadOnlyList<string> outputs)
     {

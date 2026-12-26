@@ -267,14 +267,14 @@ public class ToolMarkupTests : IDisposable
     }
 
     [Fact]
-    public async Task IfTheModelKeepsDoingItTheMarkupIsStrippedAndThereIsOnlyOneRetry()
+    public async Task IfTheModelKeepsDoingItTheMarkupIsStrippedAfterTwoRetries()
     {
         const string onlyMarkup = "<｜DSML｜calls><｜DSML｜invoke name=\"bash\"><｜DSML｜parameter name=\"command\" string=\"true\">dir</｜DSML｜parameter></｜DSML｜invoke></｜DSML｜calls>";
         var gateway = new Gateway((_, _) => new ChatTurn { Content = onlyMarkup });
 
         var (result, observer) = await Run(gateway, useTools: false);
 
-        Assert.Equal(2, gateway.Requests.Count);
+        Assert.Equal(1 + AgentLoop.MaxMarkupRetriesPerStep, gateway.Requests.Count); // 每步最多重答两次，不会一直重试
         Assert.Single(observer.Notices);
         Assert.Equal(AgentLoop.ChatModeFallback, Assert.Single(observer.Answers).Content);
         Assert.Equal(AgentStopReason.Completed, result.StopReason);
@@ -293,6 +293,22 @@ public class ToolMarkupTests : IDisposable
         Assert.NotNull(gateway.Requests[1].Tools);                              // 办事模式重试时照样带上工具
         Assert.Contains("web_browser", gateway.Requests[1].Messages[^1].Content);
         Assert.Single(observer.Notices);
+        Assert.StartsWith("这个问题不需要上网", Assert.Single(observer.Answers).Content);
+    }
+
+    [Fact]
+    public async Task TwoBadAnswersInARowAreStillRecoveredOnTheThirdTry()
+    {
+        // 审计 G-04：以前整轮只重试一次，第二次又写坏就只剩一段去掉标记的话
+        var bad = "<tool_call>{\"name\": \"web_browser\", \"arguments\": {}}</tool_call>";
+        var gateway = new Gateway((n, _) => n <= 2
+            ? new ChatTurn { Content = bad }
+            : new ChatTurn { Content = "这个问题不需要上网，答案是……" });
+
+        var (result, observer) = await Run(gateway, useTools: true);
+
+        Assert.Equal(3, gateway.Requests.Count);
+        Assert.Single(observer.Notices);                                        // 提示员工只提示一次
         Assert.StartsWith("这个问题不需要上网", Assert.Single(observer.Answers).Content);
     }
 }

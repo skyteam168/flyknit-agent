@@ -54,7 +54,7 @@ public sealed partial class AgentLoop
         private TokenUsage? usage;
         private Context.CompactionInfo? compaction;
         private readonly LoopGuard guard = new();
-        private bool markupRetried;      // 正文里的调用标记认不出来时，只提醒重答一次
+        private int markupRetries;       // 正文里的调用标记认不出来时提醒重答的次数（每步最多 MaxMarkupRetriesPerStep，整轮最多 MaxMarkupRetries）
         private bool deliveryChecked;    // 交付前核对只提醒一次
         private int streamRetries;       // 回答读到一半断了重新要的次数（每步最多一次，整轮最多 MaxStreamRetries 次）
         private int producedBeforeRound; // 上一轮结束时有几个产出文件：这一轮有没有新产出

@@ -28,7 +28,7 @@ from ..schemas import ClientModelOut
 from ..services import asr, mobile_hub, model_router, settings_store, usage_store, web_search
 from ..services.channel_hub import hub as channels
 from ..services.mobile_hub import CHANNEL, external_id, get_config, hub, save_config, task_out
-from .speech import ALLOWED_FORMATS, build_target
+from ..services.speech_targets import ALLOWED_FORMATS, build_target
 
 log = logging.getLogger("flyknit.mobile")
 

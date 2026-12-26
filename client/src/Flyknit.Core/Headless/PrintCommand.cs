@@ -465,7 +465,7 @@ public static class PrintCommand
         {
             AgentStopReason.Failed => "模型服务出错：" + (gateway?.LastError?.Message ?? ""),
             AgentStopReason.Stuck => "反复做同一个操作没有进展，已停下",
-            AgentStopReason.Budget => "这次任务的 token 预算用完了，已停下",
+            AgentStopReason.Budget => AgentRunResult.BudgetText(result.BudgetByTokens) + "，已停下",
             AgentStopReason.MaxSteps => "步数到上限，已停下",
             AgentStopReason.TooManyFailures => "连续失败太多次，已停下",
             _ => "任务没有完成",

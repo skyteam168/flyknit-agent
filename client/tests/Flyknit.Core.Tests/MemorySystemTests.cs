@@ -243,6 +243,31 @@ public class MemorySystemTests : IDisposable
         Assert.Equal(originals[0].Id, tools[0].Id);
     }
 
+    [Theory]
+    [InlineData("load_skill")]
+    [InlineData("memory_search")]
+    [InlineData("ask_user")]
+    public void SkillBodiesMemoryResultsAndEmployeeAnswersAreNotPruned(string tool)
+    {
+        // 审计 C-02：之后又有 10 条更新的工具结果，技能正文 / 记忆检索 / 员工回答仍然完整
+        var history = new List<ChatMessage> { ChatMessage.System("sys"), ChatMessage.User("go") };
+        var keep = new ToolCall("keep", tool, "{}");
+        history.Add(ChatMessage.Assistant("", new[] { keep }));
+        history.Add(ChatMessage.ToolResult(keep, new string('s', 5000)));
+        for (var i = 0; i < 10; i++)
+        {
+            var call = new ToolCall($"c{i}", "read_file", "{}");
+            history.Add(ChatMessage.Assistant("", new[] { call }));
+            history.Add(ChatMessage.ToolResult(call, new string('x', 5000)));
+        }
+        history.Add(ChatMessage.Assistant("看完了"));
+
+        Assert.Equal(8, ContextManager.PruneToolOutputs(history, keepRecent: 2, keepChars: 100));
+        var tools = history.Where(m => m.Role == ChatRole.Tool).ToList();
+        Assert.Equal(5000, tools[0].Content.Length);
+        Assert.Contains("已省略", tools[1].Content);
+    }
+
     [Fact]
     public void ToolResultsTheModelHasNotSeenYetAreNeverPruned()
     {

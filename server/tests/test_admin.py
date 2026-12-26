@@ -176,6 +176,25 @@ async def test_policy_desktop_apps_are_normalized_and_reach_clients(client, devi
         assert r.status_code == 400, bad
 
 
+async def test_policy_browser_confirm_hosts_are_normalized_and_reach_clients(client, device_headers):
+    """浏览器「打开前每次都要确认」的地址（S-05）：默认空；网址剥成主机名、网段规整、去重；乱写的拒收；员工端能拿到。"""
+    policy = (await client.get("/api/v1/admin/policy", headers=ADMIN)).json()
+    assert policy["browser_confirm_hosts"] == []
+
+    policy["browser_confirm_hosts"] = ["http://HR.corp:8080/admin", "*.finance.corp", ".mes", "10.8.3.4", "10.8.0.1/16", "hr.corp"]
+    r = await client.put("/api/v1/admin/policy", headers=ADMIN, json=policy)
+    assert r.status_code == 200, r.text
+    expected = ["hr.corp", "*.finance.corp", ".mes", "10.8.3.4", "10.8.0.0/16"]
+    assert r.json()["browser_confirm_hosts"] == expected
+    data = (await client.get("/api/v1/client/config", headers=device_headers)).json()
+    assert data["policy"]["browser_confirm_hosts"] == expected
+
+    for bad in (["*"], ["bad host!"], ["10.0.0.0/40"], [""], "hr.corp"):
+        policy["browser_confirm_hosts"] = bad
+        r = await client.put("/api/v1/admin/policy", headers=ADMIN, json=policy)
+        assert r.status_code == 400, bad
+
+
 async def test_computer_use_settings_default_off_and_locked(client):
     """电脑操作默认关、锁定；「每一步都先确认」默认开、锁定。"""
     catalog = {i["key"]: i for i in (await client.get("/api/v1/admin/security/catalog", headers=ADMIN)).json()}

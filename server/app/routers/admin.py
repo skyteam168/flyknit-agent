@@ -4,6 +4,7 @@ import logging
 
 import csv
 import io
+import ipaddress
 import re
 import time
 from datetime import date, datetime, time as dtime, timedelta, timezone
@@ -284,7 +285,7 @@ async def _is_tts_model(session: AsyncSession, m: ModelConfig) -> bool:
 
 async def _test_tts(request: Request, target: Target) -> dict:
     """真的合成一句话：和员工端朗读走同一段代码（音色、协议、额外参数都一样），能念才算通。"""
-    from .speech import tts_target_from
+    from ..services.speech_targets import tts_target_from
 
     t = tts_target_from(target)
     langs = [lang for lang in ("zh", "en", "vi") if t.voice_for(lang)]
@@ -378,6 +379,25 @@ def _normalize_domain(raw: str) -> str:
     return text.rstrip(".")
 
 
+_HOSTNAME = re.compile(r"^(\*\.|\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$")
+
+
+def _normalize_confirm_host(raw) -> str:
+    """浏览器「打开前要确认」的地址：主机名、后缀、IPv4、IPv4 网段。不合法返回空串。"""
+    text = str(raw).strip().lower()
+    if "/" in text and re.fullmatch(r"[0-9./]+", text):
+        try:
+            return str(ipaddress.IPv4Network(text, strict=False))
+        except ValueError:
+            return ""
+    text = _normalize_domain(text)
+    try:
+        return str(ipaddress.IPv4Address(text))
+    except ValueError:
+        pass
+    return text if _HOSTNAME.match(text) and text not in ("*", ".") else ""
+
+
 @router.put("/policy")
 async def put_policy(policy: dict, session: AsyncSession = Depends(get_session)):
     patterns = policy.get("blocked_patterns", [])
@@ -410,6 +430,18 @@ async def put_policy(policy: dict, session: AsyncSession = Depends(get_session))
             if name not in apps:
                 apps.append(name)
         policy["desktop_apps"] = apps
+    if "browser_confirm_hosts" in policy:
+        if not isinstance(policy["browser_confirm_hosts"], list):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "browser_confirm_hosts 必须是地址列表")
+        hosts: list[str] = []
+        for raw in policy["browser_confirm_hosts"]:
+            host = _normalize_confirm_host(raw)
+            if not host:
+                raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                                    f"地址无效：{raw}（写主机名 erp.corp、后缀 *.hr.corp、IP 或网段 10.8.0.0/16）")
+            if host not in hosts:
+                hosts.append(host)
+        policy["browser_confirm_hosts"] = hosts
     if "allow_private_network" in policy:
         policy["allow_private_network"] = bool(policy["allow_private_network"])
     try:

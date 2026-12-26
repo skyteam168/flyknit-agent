@@ -227,6 +227,20 @@ public sealed class ContextManager
                + summary.Trim() + "\n</较早对话的摘要>";
     }
 
+    /// <summary>校准系数的范围：最多把估算放大 3 倍，最多缩到 0.7。</summary>
+    internal const double MinCalibration = 0.7, MaxCalibration = 3.0;
+
+    /// <summary>
+    /// 按真实用量更新校准系数（审计 C-06）。以前只往大了校、最低 1.0：估算器按字数粗算，碰上分词更省的模型
+    /// （DeepSeek 一个汉字常常不到 0.75 token）一直估多，压缩线没到就压缩，白白丢了上下文、多花压缩的钱。
+    /// 现在两个方向都校，但不对称：往大立刻跟上（估少了会超窗口），往小每次只走一半、最低 0.7（宁可早一点压缩）。
+    /// </summary>
+    internal static double Calibrate(double current, int realTokens, int estimatedTokens)
+    {
+        var ratio = Math.Clamp((double)realTokens / estimatedTokens, MinCalibration, MaxCalibration);
+        return ratio >= current ? ratio : current + (ratio - current) * 0.5;
+    }
+
     /// <summary>记录模型返回的真实用量与上下文长度。</summary>
     public void Observe(ChatTurn turn)
     {
@@ -239,8 +253,7 @@ public sealed class ContextManager
             LastPromptTokens = usage.PromptTokens;
             if (_lastEstimate > 0)
             {
-                // 只往大了校：估少了会让压缩迟迟不触发；估多了顶多早一点裁剪，不往回调
-                _calibration = Math.Clamp((double)usage.PromptTokens / _lastEstimate, 1.0, 3.0);
+                _calibration = Calibrate(_calibration, usage.PromptTokens, _lastEstimate);
             }
         }
     }
@@ -417,10 +430,32 @@ public sealed class ContextManager
         return Math.Max(keepRecent, unseen);
     }
 
+    /// <summary>
+    /// 这几个工具的结果不当普通旧输出裁（审计 C-02）：技能正文是接下来要照着做的步骤，记忆检索结果是查回来的参考，
+    /// 员工的回答是员工的话——裁掉开头以外的部分，模型就只记得「读过一个技能」，步骤没了。它们一般也不长。
+    /// 整段压缩成摘要时照常参与（摘要另有员工原话和计划保留）。
+    /// </summary>
+    internal static readonly HashSet<string> KeepWhole = new(StringComparer.Ordinal) { "load_skill", "memory_search", "ask_user" };
+
+    /// <summary>可以裁剪的工具结果的位置：所有工具结果，去掉 KeepWhole 里那些工具的。</summary>
+    private static List<int> PrunableToolIndexes(IReadOnlyList<ChatMessage> history)
+    {
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var call in history.SelectMany(m => m.ToolCalls))
+        {
+            names[call.Id] = call.Name;
+        }
+        return history.Select((m, i) => (m, i))
+            .Where(x => x.m.Role == ChatRole.Tool
+                && !(x.m.ToolCallId is { } id && names.TryGetValue(id, out var name) && KeepWhole.Contains(name)))
+            .Select(x => x.i)
+            .ToList();
+    }
+
     /// <summary>现在裁剪能省下多少 token（估算，未校准）。</summary>
     public static int PrunableTokens(IReadOnlyList<ChatMessage> history, int keepRecent, int keepChars)
     {
-        var toolIndexes = history.Select((m, i) => (m, i)).Where(x => x.m.Role == ChatRole.Tool).Select(x => x.i).ToList();
+        var toolIndexes = PrunableToolIndexes(history);
         var saved = 0;
         foreach (var i in toolIndexes.Take(Math.Max(0, toolIndexes.Count - Protected(history, keepRecent))))
         {
@@ -436,7 +471,7 @@ public sealed class ContextManager
     /// <summary>微压缩：较早的大段工具输出只保留开头。</summary>
     public static int PruneToolOutputs(List<ChatMessage> history, int keepRecent, int keepChars)
     {
-        var toolIndexes = history.Select((m, i) => (m, i)).Where(x => x.m.Role == ChatRole.Tool).Select(x => x.i).ToList();
+        var toolIndexes = PrunableToolIndexes(history);
         var pruned = 0;
         foreach (var i in toolIndexes.Take(Math.Max(0, toolIndexes.Count - Protected(history, keepRecent))))
         {
