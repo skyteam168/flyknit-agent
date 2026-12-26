@@ -84,7 +84,7 @@ def worker_count(argv: list[str], env: dict) -> int:
 
 
 #: 只在单个进程里的状态（docs/architecture.md「部署：只能单 worker」）
-SINGLE_PROCESS_STATE = "配置推送、登录失败计数、钉钉 / 企业微信通道、手机中枢、执行池调度"
+SINGLE_PROCESS_STATE = "配置推送、钉钉 / 企业微信通道、手机中枢、执行池调度"
 
 
 @asynccontextmanager

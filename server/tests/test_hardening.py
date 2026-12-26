@@ -272,3 +272,41 @@ async def test_login_is_rate_limited_per_ip(client):
         await client.post("/api/v1/admin/login", json={"username": f"guess{i}", "password": "x"})
     r = await client.post("/api/v1/admin/login", json={"username": "someone-else", "password": "x"})
     assert r.status_code == 429
+
+
+async def test_login_failures_are_counted_across_workers(client):
+    """审计 P1-04：失败次数记在数据库里。两个独立连接（相当于两个 worker 进程）一起数，不会各数各的。"""
+    from datetime import datetime, timedelta, timezone
+
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+    from app.config import get_settings
+    from app.models import LoginFailure
+    from app.services import login_guard
+
+    workers = [create_async_engine(get_settings().database_url) for _ in range(2)]
+    try:
+        makers = [async_sessionmaker(e, expire_on_commit=False) for e in workers]
+        for i in range(login_guard.MAX_PER_USER):
+            async with makers[i % 2]() as s:  # 轮流落在两个「进程」上
+                assert not await login_guard.blocked(s, "IT.Boss", "10.0.0.9")
+                await login_guard.failed(s, "IT.Boss", "10.0.0.9")
+        for m in makers:
+            async with m() as s:
+                assert await login_guard.blocked(s, "it.boss", "10.0.0.8")  # 用户名不分大小写，换地址也挡
+        # 接口这边（第三个连接）同样挡住
+        r = await client.post("/api/v1/admin/login", json={"username": "it.boss", "password": "x"})
+        assert r.status_code == 429
+
+        # 过了 10 分钟的不算，下次记失败时顺手删掉
+        async with makers[0]() as s:
+            old = datetime.now(timezone.utc) - timedelta(seconds=login_guard.WINDOW_SECONDS + 5)
+            await s.execute(LoginFailure.__table__.update().values(at=old))
+            await s.commit()
+            assert not await login_guard.blocked(s, "it.boss", "10.0.0.9")
+            await login_guard.failed(s, "someone", "")
+            rows = (await s.execute(LoginFailure.__table__.select())).all()
+            assert [r.key for r in rows] == ["u:someone"]
+    finally:
+        for e in workers:
+            await e.dispose()

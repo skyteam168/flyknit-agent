@@ -45,7 +45,7 @@
 | C3 | R-06 | 本机统计和服务端看板区分「token 用完」和「没进展」：要改上报字段（协议） | ⏸ |
 | C4 | C-03 / C-04 / M-01 | 没接上的组件：接上（默认关）还是删 | ✅ 删掉。先确认零引用：`PromptCacheOptimizer`、AutoDream 及只有它用的 `ContradictionDetector` / `MemoryCluster` / `MemoryGraph` / `MemoryTier` 产品代码里没人用；`SessionMemory` 只在 `ContextManager` 里、开关永远是关的。删了 7 个文件和 `ContextManager` 里走不到的分支（`enableSessionMemory` 参数一起去掉），压缩照旧同步生成摘要。服务端的 `session_memory` 用途名留着（老员工端可能还报、看板要认）。Core 测试全过；命令行真跑 C 题（2 万压缩线，压缩 24 次）100 分、没有虚假完成 |
 | C5 | M-05 | 量记忆的效果：命令行加评测用记忆开关，还是另写评测宿主 | ⏸ |
-| C6 | A-03 / M-03 / S-04 / P1-04 登录限流进数据库 | 要改协议 / 加表 / 新功能 | ⏸ |
+| C6 | A-03 / M-03 / S-04 / P1-04 登录限流进数据库 | 要改协议 / 加表 / 新功能 | 进行中，拆成 4 个 PR。① P1-04 ✅ 登录失败计数挪到数据库（新表 `login_failures`，只存「用户名 / 地址 + 时间」，过了 10 分钟的顺手删），开多个 worker 也一起数；单进程提示里去掉这一项。② A-03 子代理登记 ③ M-03 项目记忆 ④ S-04 文件快照：待做 |
 
 ### D. 对话区体验
 

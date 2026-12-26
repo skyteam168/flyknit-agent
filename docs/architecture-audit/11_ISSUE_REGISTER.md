@@ -35,7 +35,7 @@
 | **P1-07** | Eval | 回归题集只有单句短任务，测不到长任务能力（R-01 因此长期没被发现） | **P1** | Confirmed | 已实现 A / B / C 三题（`server/long_eval`），不进 CI | 10 |
 | P1-01 | Server | 网关 `chat_completions` 单函数 320 行，约 10 个功能分支 | P2 | Confirmed | 已修复：准入和记账拆到 `services/gateway_pipeline.py`，行为不变 | 下文 |
 | P1-02 / R-04 | Client | `AgentHost.RunAsync` 508 行，4 项能力没走运行扩展 | P2 | Confirmed | 部分：后台命令、浏览器、开发者工具、计划模式说明已迁成运行扩展；code 场景、只读一轮的封顶留在宿主；沙箱要替换工具，收成 `AgentHost.Sandbox.cs` 里的方法、不迁（task.md C2） | 04 |
-| P1-04 | Server | 进程内状态（配置推送、登录限流、通道、手机中枢等）决定了只能单实例 | P2 | Confirmed | 部分：文档写明单进程 + 多 worker 启动报错；登录限流进数据库要加表，未做 | 下文 |
+| P1-04 | Server | 进程内状态（配置推送、登录限流、通道、手机中枢等）决定了只能单实例 | P2 | Confirmed | 部分：文档写明单进程 + 多 worker 启动报错；登录限流已进数据库（C6），多 worker 下也准（测试） | 下文 |
 | P1-08 / C-05 | Context | 默认配置下摘要压缩几乎不触发 | P2 | **Not a Defect**（设计结果）；遗留风险是「这条路径没被日常使用验证过」 | 用题集覆盖 | 05 |
 | G-02 / B-02 | Gateway | 上游没给 usage 或中途断流时，每日额度不计 | P2 | Confirmed | 已修复（已合并）：没有 usage 时按字符估算（和子任务预算同一套）记进每日额度和统计，断流、停止、上游不发 usage 都算；没有加 `estimated` 标记（要改表结构，未做，只写日志） | 07 |
 | G-03 | Gateway | 读到一半断流不重试，长任务被一次抖动打断 | P2 | Confirmed | 已修复（已合并）：网关把「回答开始后才断」标成 MidStream，AgentLoop 这一步重新要一次（还没执行工具，安全），每步一次、整轮最多 3 次 | 07 |
