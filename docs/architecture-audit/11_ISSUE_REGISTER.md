@@ -50,7 +50,7 @@
 | S-05 | Security | 浏览器打开内网不确认，被注入的页面可能借员工会话读取内网数据 | P2 | Probable | 已修复：污染模式下打开网址本来就要确认（复核更正）；新增命令策略 `browser_confirm_hosts`，IT 列的敏感地址每次都要确认，内网也一样 | 09 |
 | P1-03 | Server | 多个路由直接写数据库查询，路由之间互相 import | P3 | Confirmed | 部分：语音目标挪到 services；其余路由互相 import 和路由里的查询未动 | 下文 |
 | R-05 | Runtime | 工具执行完到结果落库之间崩溃会丢失副作用记录 | P3 | Confirmed | 已修复：结果一拿到就记进断点并落盘（执行中途被关仍只能提示先核对） | 04 |
-| R-06 / B-01 | Runtime | `Budget` 停止原因同时代表两种原因 | P3 | Confirmed | 部分修复：给人看的原因文字按 `BudgetByTokens` 区分（命令行、执行池、专家、子代理）；统计上报仍是一个值（要改协议，未做） | 04 |
+| R-06 / B-01 | Runtime | `Budget` 停止原因同时代表两种原因 | P3 | Confirmed | 已修复：原因文字按 `BudgetByTokens` 区分（命令行、执行池、专家、子代理）；本机统计和服务端效果排行也分开记 token 用完 / 没进展（C3，上报加 `budget_by_tokens`，老员工端记成分不清） | 04 |
 | R-07 | Runtime | 压缩线很低时，模型压缩后会回头重读原文，100 步上限 / 任务 token 预算先用完（R-01 修好后的新瓶颈：A 5 万 5 次里 3 次、C 2 万 5 次里 3 次）；命令行没有长任务模式（桌面端长任务 300 步） | P2 | Confirmed（long_eval） | 已修复（已合并）：`flyknit -p --long`，对照组 10 次里步数 / 预算停止从 5 次降到 0 次，见 12 | 04 |
 | B-03 | Runtime | 收尾调用发生在预算停止之后，最多多一次调用 | P3 | Confirmed（设计如此） | 不改，代码注释写清楚 | 04 |
 | C-03 | Context | `PromptCacheOptimizer` 是死代码 | P3 | Confirmed | — | 05 |

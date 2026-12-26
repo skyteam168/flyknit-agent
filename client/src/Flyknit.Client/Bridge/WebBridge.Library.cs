@@ -186,6 +186,8 @@ public sealed partial class WebBridge
                             avgTokens = r.AvgTokens,
                             maxTokens = r.MaxTokens,
                             budgetStops = r.BudgetStops,
+                            budgetTokenStops = r.BudgetTokenStops,
+                            budgetStalledStops = r.BudgetStalledStops,
                             stuckStops = r.StuckStops,
                             guardNudgeRuns = r.RunsWithGuardNudges,
                         }

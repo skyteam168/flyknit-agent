@@ -42,7 +42,7 @@
 | --- | --- | --- | --- |
 | C1 | P1-03 | 路由之间互相 import：`mobile.require_mobile` 挪到 deps、`tool_rules.current` 挪到 services；`landing` ↔ `releases`、`plugins` 用别的路由的请求结构，评估后能小步挪的就挪 | ✅ 只挪位置、不改行为：手机令牌认证（`require_mobile`）挪到 `deps`；「电脑在不在」挪到 `services/channel_hub.computer_online`；工具规则读取挪到 `services/tool_rules_store`；员工端安装包的存放 / 最新版本挪到 `services/release_store`，拼安装包挪到 `services/client_package`；手机 App 安装包的存放 / 最新版本挪到 `services/mobile_release_store`。落地页、运维代理、手机、执行池、员工端配置不再 import 别的路由，原路由里保留原来的名字。**没挪的两处**：`plugins` 用 tool_rules / hooks / commands 路由里的请求结构校验插件包、`user_connectors` 用 mcp 路由的输出结构——都是单向引用、没有循环，挪过去要搬带校验器的数据结构，收益小，先不动。服务端测试 995 个全过 |
 | C2 | P1-02 | 开发者工具 / 沙箱 / 计划模式：运行扩展只能「加、收紧」，要迁就得给约定加「换场景」「换工具表」的口子。先写方案给你看，你同意再做 | ⏸ |
-| C3 | R-06 | 本机统计和服务端看板区分「token 用完」和「没进展」：要改上报字段（协议） | ⏸ |
+| C3 | R-06 | 本机统计和服务端看板区分「token 用完」和「没进展」：要改上报字段（协议） | ✅ 只加不改：上报加 `budget_by_tokens`（只在停在 Budget 时带），服务端分开记 `BudgetTokens` / `BudgetStalled`，老员工端不带字段照旧记 `Budget`（分不清，不猜），老服务端不认新字段照旧；都放在原来的 `stop_reason` 列里，服务端不改表。本机 `run_stats` 加一列（默认 -1 = 加列之前记的），「任务效果」的提示里分开显示；后台效果排行每行多三个数；命令行 JSON 结果多一个同名字段。服务端、Core 测试全过；命令行真跑一次正常完成时这个字段是 null。停在预算的两种情况只有单测覆盖（命令行的 token 上限不读安全中心，真跑要花两百万 token 才停得下来） |
 | C4 | C-03 / C-04 / M-01 | 没接上的组件：接上（默认关）还是删 | ⏸ |
 | C5 | M-05 | 量记忆的效果：命令行加评测用记忆开关，还是另写评测宿主 | ⏸ |
 | C6 | A-03 / M-03 / S-04 / P1-04 登录限流进数据库 | 要改协议 / 加表 / 新功能 | ⏸ |

@@ -478,6 +478,33 @@ public class AgentQualityTests : IDisposable
     }
 
     [Fact]
+    public void BudgetStopsAreSplitIntoOutOfTokensAndNoProgress()
+    {
+        // 审计 R-06：「预算」停下分开记 token 用完 / 连续几轮没进展；加这一列之前记的分不清，不算进任何一边
+        var path = PathOf("budget.db");
+        var store = new ConversationStore(path);
+        var conv = store.Create(ConversationMode.Agent);
+        store.AddRunStats(new RunStatsRecord("t1", conv.Id, "Budget", 30, 29, 0, 0, true, true, false, BudgetByTokens: true));
+        store.AddRunStats(new RunStatsRecord("t2", conv.Id, "Budget", 30, 29, 0, 0, true, true, false, BudgetByTokens: true));
+        store.AddRunStats(new RunStatsRecord("s1", conv.Id, "Budget", 12, 11, 0, 0, true, true, false, BudgetByTokens: false));
+        store.AddRunStats(new RunStatsRecord("old", conv.Id, "Budget", 12, 11, 0, 0, true, true, false));
+        store.AddRunStats(new RunStatsRecord("c1", conv.Id, "Completed", 5, 4, 0, 0, true, true, false));
+        using (var c = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={path}"))
+        {
+            c.Open();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = "UPDATE run_stats SET budget_by_tokens = -1 WHERE message_id = 'old'";
+            cmd.ExecuteNonQuery();
+        }
+
+        var s = store.RunStats();
+        Assert.Equal(4, s.BudgetStops);
+        Assert.Equal(2, s.BudgetTokenStops);
+        Assert.Equal(1, s.BudgetStalledStops);
+        Assert.Equal(4, s.Paused);
+    }
+
+    [Fact]
     public void RunStatsKeepTokenUseForBeforeAndAfterComparisons()
     {
         var store = new ConversationStore(Path.Combine(_dir, "tokens.db"));

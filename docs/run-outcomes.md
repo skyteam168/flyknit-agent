@@ -15,6 +15,7 @@
 | `expert_id` / `team_id` | 对话的专家、团队 |
 | `skills` | 这一轮用过的技能：模型 `load_skill` 的，加上提示词里直接给了全文的（最多 20 个） |
 | `stop_reason` | `AgentStopReason`：Completed / MaxSteps / TooManyFailures / Cancelled / Stuck / Failed / Budget |
+| `budget_by_tokens` | 只在 `stop_reason` 是 Budget 时带：`true` = token 用完，`false` = 连续几轮没有新进展。服务端据此记成 `BudgetTokens` / `BudgetStalled`；老员工端不带，仍记 `Budget`（分不清）。看板每行给出 `budget_tokens` / `budget_stalled` / `budget_unknown` |
 | `steps` / `tool_calls` / `tokens` | 轮数、工具调用次数、输入 + 输出 token |
 
 员工点 👍 / 取消评价时宿主报评价；点 👎 时界面（`features/outcomes`）在回答下面问一句「哪里不好」，
