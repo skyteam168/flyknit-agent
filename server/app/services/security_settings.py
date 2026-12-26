@@ -482,6 +482,14 @@ SETTINGS: tuple[Setting, ...] = (
              "一个任务最多开 8 个，会多用 token。默认关闭。",
     ),
     Setting(
+        key="project_memory", kind="bool", default=False, locked=True,
+        title="项目记忆（AI 记住项目里的约定）",
+        risk="打开后，任务在员工建的某个项目里时，AI 可以把只对这个项目有用的事记到项目里（project_remember：文件放在哪、按什么格式、用哪个模板、谁负责），"
+             "这个项目以后的任务开头都会看到。和长期记忆一样：密码、密钥这类不记，公司关了「常用信息」的学习就不记，"
+             "员工原话核对过才标成「员工说的」。记下的存在这台电脑的项目清单里、不上传，员工在项目页能看、能删。"
+             "关掉后不再记、也不再给 AI 看，已经记下的留在项目里。默认关闭。",
+    ),
+    Setting(
         key="cli_access", kind="bool", default=False, locked=True,
         title="命令行 / IDE 接入",
         risk="打开后，这台电脑可以用 flyknit 命令行（flyknit -p \"要做的事\"，给脚本和 CI 用）和 ACP 服务（flyknit acp，"

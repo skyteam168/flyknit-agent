@@ -271,6 +271,8 @@ public class SecuritySwitchTests
             SecuritySettings.VoiceChat,
             SecuritySettings.VoiceWakeWord,
             SecuritySettings.VoiceConfirm,
+            // ProjectRunExtension 读它：关着（默认）时没有 project_remember、项目里记下的也不给 AI（见 ProjectMemoryTests）
+            SecuritySettings.ProjectMemory,
         };
         var declared = typeof(SecuritySettings)
             .GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)

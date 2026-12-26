@@ -568,7 +568,7 @@ public sealed partial class AgentHost : IDisposable
                 // 编码模式：员工正在看的项目、文件、位置 + 项目概况，放进本轮参考资料（Core/Code/EditorContext）
                 new Flyknit.Core.Code.EditorContextRunExtension(Code.Editors, Code.Handoffs),
                 // 项目：任务在某个项目的文件夹里时，第一次发消息带上项目目标和说明（Core/Projects）
-                new Flyknit.Core.Projects.ProjectRunExtension(Projects.Store),
+                new Flyknit.Core.Projects.ProjectRunExtension(Projects.Store, Security),
                 // 语言服务工具（code_diagnostics / go_to_definition / find_references / document_symbols）：开发者工具 + 信任的项目 + 装了语言服务
                 new Flyknit.Core.Lsp.LspRunExtension(Lsp.Hub, () => Security.On(SecuritySettings.DeveloperTools, fallback: false)),
                 // AI 浏览器（browser_* 工具 + 用法说明）：办事对话 + IT 打开「浏览器操作」+ 界面就绪（Core/Browser）
