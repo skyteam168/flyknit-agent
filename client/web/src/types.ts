@@ -173,6 +173,8 @@ export interface MemoryMetrics {
   skillsActive: number
   skillsCandidate: number
   skillsRetired: number
+  /** 用了长期记忆的任务和没用的比一比（审计 M-05）；老宿主没有 */
+  memoryEffect?: { with: MemoryEffectGroup; without: MemoryEffectGroup } | null
   /** 过了有效期、等确认的条数 */
   expired: number
   /** 语义检索最近一次是否可用（服务端配了向量模型） */
@@ -1903,4 +1905,12 @@ export interface SoundEvents {
   done: boolean
   attention: boolean
   failed: boolean
+}
+
+export interface MemoryEffectGroup {
+  runs: number
+  completionRate: number
+  dislikeRate: number
+  avgSteps: number
+  avgTokens: number
 }
