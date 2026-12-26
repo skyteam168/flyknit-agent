@@ -624,7 +624,7 @@ public sealed partial class MemoryStore
         var rest = items.Where(i => !i.Pinned && !i.IsExpired(today)).ToList();
         var prefs = PickRelevant(rest.Where(i => i.Kind == MemoryKind.Preference).ToList(), q, budgetTokens / 4, topUp: true, semantic);
         var facts = PickRelevant(rest.Where(i => i.Kind == MemoryKind.Fact).ToList(), q, budgetTokens * 3 / 10, topUp: false, semantic);
-        var lessons = PickRelevant(rest.Where(i => i.Kind is MemoryKind.Success or MemoryKind.Lesson).ToList(), q, budgetTokens / 4, topUp: false, semantic);
+        var lessons = PickRelevant(rest.Where(i => i.Kind is MemoryKind.Success or MemoryKind.Lesson && Proven(i)).ToList(), q, budgetTokens / 4, topUp: false, semantic);
         var stale = PickRelevant(items.Where(i => i.IsExpired(today)).ToList(), q, budgetTokens / 10, topUp: false, semantic);
 
         if (pinned.Count + prefs.Count + facts.Count + lessons.Count + stale.Count > 0)
@@ -650,6 +650,17 @@ public sealed partial class MemoryStore
         }
         return new MemoryPrompt(sb.ToString(), pinned.Concat(prefs).Concat(facts).Concat(lessons).Concat(stale).Select(i => i.Id).ToList());
     }
+
+    /// <summary>推测出来的经验 / 教训至少要被几次复盘独立得出（或者员工点过赞）才放进提示词。</summary>
+    public const int InferredLessonMinProof = 2;
+
+    /// <summary>
+    /// 经验 / 教训能不能自动放进提示词（审计 M-02）：AI 推测的，只复盘出过一次时不放——一次任务里的偶然情况
+    /// （某个文件那次恰好打不开）会被当成规律反复提醒，还可能是读到的内容带偏了复盘。再复盘出一次、或员工点过赞再放。
+    /// 员工说的、确认过的、来源不明的老条目照旧；memory_search 照样能查到。
+    /// </summary>
+    internal static bool Proven(MemoryItem i) =>
+        i.Origin != MemoryOrigin.Inferred || i.FromUser || i.ProofCount >= InferredLessonMinProof || i.Feedback > 0;
 
     /// <summary>AI 推测出来的（不是用户说的）标一下，模型据此掂量可信度。</summary>
     private static string Tag(MemoryItem i) => i.Origin == MemoryOrigin.Inferred ? "（AI 推测）" : "";
