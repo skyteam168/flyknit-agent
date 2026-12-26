@@ -8,7 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .config import Settings, get_settings
 from .crypto import hash_token
 from .db import get_session
-from .models import AdminSession, AdminUser, Device, MachineAgent
+from .models import AdminSession, AdminUser, Device, MachineAgent, MobileDevice
+from .services.mobile_hub import get_config as mobile_config
 
 
 def _bearer(authorization: str | None) -> str:
@@ -245,3 +246,33 @@ async def require_device_or_task(
         return grant.device
     request.state.runner_task = None
     return await require_device(authorization, session)
+
+
+# ---------- 手机 App（mobile / mobile_meetings / mobile_releases / shares 共用，审计 P1-03 从 routers/mobile 挪来） ----------
+
+def _mobile_bearer(authorization: str | None) -> str:
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "缺少手机令牌")
+    return authorization[7:].strip()
+
+
+async def resolve_mobile(session: AsyncSession, token: str) -> tuple[MobileDevice, Device]:
+    """手机令牌 → 手机 + 绑定的电脑。总开关关着、电脑被停用都不放行。"""
+    mobile = await session.scalar(select(MobileDevice).where(MobileDevice.token_hash == hash_token(token)))
+    if mobile is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "手机未绑定或已被解绑，请重新扫码绑定")
+    if not (await mobile_config(session))["enabled"]:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "管理员已关闭手机端")
+    device = await session.get(Device, mobile.device_id)
+    if device is None or device.disabled:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "绑定的电脑已被管理员停用或删除")
+    mobile.last_seen = datetime.now(timezone.utc)
+    await session.commit()
+    return mobile, device
+
+
+async def require_mobile(
+    authorization: str | None = Header(default=None),
+    session: AsyncSession = Depends(get_session),
+) -> tuple[MobileDevice, Device]:
+    return await resolve_mobile(session, _mobile_bearer(authorization))

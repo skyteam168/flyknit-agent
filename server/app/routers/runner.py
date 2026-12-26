@@ -20,7 +20,7 @@ from ..models import AdminUser, ChannelMessage, Device, Expert, RunnerNode
 from ..services import device_security, expert_registry, item_scope, model_router, plugin_scope, runner_service
 from ..services.channel_hub import hub
 from ..services.settings_store import get_policy
-from . import tool_rules
+from ..services import tool_rules_store as tool_rules
 
 admin_router = APIRouter(prefix="/api/v1/admin/runners", tags=["runner"])
 router = APIRouter(prefix="/api/v1/runner", tags=["runner"])
