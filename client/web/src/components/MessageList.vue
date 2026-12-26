@@ -261,6 +261,7 @@ function revealCall(e: Event) {
     requestAnimationFrame(() => {
       const el = document.querySelector<HTMLElement>(`[data-call-id="${CSS.escape(callId)}"]`)
       if (!el) return
+      stick.value = false // 定位到这一步，别再被拉回底部
       el.scrollIntoView({ block: 'center', behavior: 'smooth' })
       el.classList.add('flash')
       window.setTimeout(() => el.classList.remove('flash'), 1400)
@@ -378,6 +379,7 @@ const windowed = computed(() => (start.value > 0 ? visible.value.slice(start.val
 async function showEarlier() {
   const el = scroller.value
   const before = el?.scrollHeight ?? 0
+  stick.value = false // 在看更早的内容：不跟到底
   limit.value += PAGE
   await nextTick()
   // 保持当前看的位置不跳：新画出来的内容加在上面
@@ -392,11 +394,68 @@ function isContinuation(i: number) {
 let jumping = false
 let jumpTimer: ReturnType<typeof setTimeout> | undefined
 
+/**
+ * 只有员工自己滚（滚轮、触摸、键盘、拖滚动条）才让列表不再跟到底。
+ * 以前每个滚动事件都重新判断「离底部近不近」：打开对话时消息、代码块、图片是陆续画出来的，
+ * 内容一变高就判成「往上翻了」，停在中间要点向下箭头；员工发新消息时也因此不滚到底。
+ */
+let userScrollAt = 0
+let pointerAt = 0
+function markUserScroll() {
+  userScrollAt = Date.now()
+}
+function markPointer() {
+  pointerAt = userScrollAt = Date.now()
+}
+
 function onScroll() {
   const el = scroller.value
   if (!el || jumping) return
-  stick.value = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+  const near = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+  if (near) stick.value = true
+  else if (Date.now() - userScrollAt < 800) stick.value = false
 }
+
+function toBottom() {
+  const el = scroller.value
+  if (el) el.scrollTop = el.scrollHeight
+}
+
+/**
+ * 跟到底的时候，内容后来变高（Markdown、代码高亮、图表、图片陆续画好，展开了一步）也补滚到底。
+ * 员工刚在列表里点过（展开上面某一步）就先不拉，免得点的东西被拉走。
+ */
+let resizeObserver: ResizeObserver | undefined
+let childObserver: MutationObserver | undefined
+function observeContent(el: HTMLElement) {
+  resizeObserver = new ResizeObserver(() => {
+    if (stick.value && !jumping && Date.now() - pointerAt > 800) toBottom()
+  })
+  const watchChildren = () => {
+    resizeObserver?.disconnect()
+    resizeObserver?.observe(el)
+    for (const child of Array.from(el.children)) resizeObserver?.observe(child)
+  }
+  watchChildren()
+  childObserver = new MutationObserver(watchChildren)
+  childObserver.observe(el, { childList: true })
+}
+watch(scroller, (el) => {
+  resizeObserver?.disconnect()
+  childObserver?.disconnect()
+  if (el) observeContent(el)
+}, { immediate: true })
+// 焦点不在列表里时按 PageUp / Home 这类键，页面也会滚：同样算员工自己滚
+const ScrollKeys = new Set(['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown', ' '])
+function onDocKey(e: KeyboardEvent) {
+  if (ScrollKeys.has(e.key)) markUserScroll()
+}
+document.addEventListener('keydown', onDocKey, true)
+onBeforeUnmount(() => {
+  resizeObserver?.disconnect()
+  childObserver?.disconnect()
+  document.removeEventListener('keydown', onDocKey, true)
+})
 
 /** 往上翻看历史时输入框上方那个圆按钮：平滑滚回底部，之后继续跟着新内容走 */
 function jumpToBottom() {
@@ -413,14 +472,38 @@ function jumpToBottom() {
   }, 500)
 }
 
+// 打开（切换到）一个对话：从底部开始看，读出消息、内容画完的过程中一直跟着
 watch(
-  () => [visible.value.length, s.value?.draft?.content.length, s.value?.draft?.reasoning.length, state.currentId, waiting.value],
-  async (n, o) => {
-    const switched = o && o[3] !== state.currentId
-    const newConfirm = n[4] && !(o && o[4])
-    if (!stick.value && !switched && !newConfirm) return
+  () => state.currentId,
+  async () => {
+    stick.value = true
     await nextTick()
-    scroller.value?.scrollTo({ top: scroller.value.scrollHeight })
+    toBottom()
+  },
+  { immediate: true },
+)
+
+// 员工自己发了一条（或插话、改了重发）：不管刚才翻到哪，立刻回到底部
+const lastUserId = computed(() => {
+  const list = visible.value
+  for (let i = list.length - 1; i >= 0; i--) if (list[i].role === 'user') return list[i].id
+  return null
+})
+watch(lastUserId, async (id, old) => {
+  if (!id || !old || id === old) return
+  stick.value = true
+  await nextTick()
+  toBottom()
+})
+
+watch(
+  () => [visible.value.length, s.value?.draft?.content.length, s.value?.draft?.reasoning.length, s.value?.loaded, waiting.value],
+  async (n, o) => {
+    const newConfirm = n[4] && !(o && o[4])
+    if (!stick.value && !newConfirm) return
+    if (newConfirm) stick.value = true
+    await nextTick()
+    toBottom()
   },
 )
 
@@ -450,7 +533,15 @@ const isImage = (mime: string) => mime.startsWith('image/')
 </script>
 
 <template>
-  <div ref="scroller" class="scroller" @scroll="onScroll">
+  <div
+    ref="scroller"
+    class="scroller"
+    @scroll="onScroll"
+    @wheel.passive="markUserScroll"
+    @touchmove.passive="markUserScroll"
+    @keydown="markUserScroll"
+    @pointerdown="markPointer"
+  >
     <!-- 打开旧对话、消息还没读出来：先画出对话的样子，避免一片白 -->
     <div v-if="s && !s.loaded && s.messages.length === 0" class="column" aria-busy="true">
       <div v-if="s.loadError" class="load-error">
