@@ -40,6 +40,7 @@ BUILTIN_TOOLS: dict[str, str] = {
     "run_shell": "执行命令",
     "open_app": "打开软件",
     "update_plan": "制定计划",
+    "calculate": "计算",
     "memory_write": "记住信息",
     "memory_search": "查找记忆",
     "load_skill": "使用技能",

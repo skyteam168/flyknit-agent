@@ -105,6 +105,7 @@ public sealed class ToolRegistry
         .Add(new DeletePathTool())
         .Add(new RunShellTool())
         .Add(new UpdatePlanTool())
+        .Add(new CalculateTool())
         .Add(new MemoryWriteTool())
         .Add(new MemorySearchTool())
         .Add(new LoadSkillTool())

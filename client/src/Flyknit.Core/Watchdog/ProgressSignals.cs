@@ -24,7 +24,7 @@ public sealed class ProgressSignals
     public static readonly IReadOnlySet<string> ReadOnlyTools = new HashSet<string>(StringComparer.Ordinal)
     {
         "read_file", "list_dir", "search_files", "grep", "git_status", "git_diff", "git_log", "memory_search",
-        "search_skills", "load_skill", "browser_read", "pr_status",
+        "search_skills", "load_skill", "browser_read", "pr_status", "calculate",
     };
 
     /// <summary>结果变了就算进展的工具（后台命令的新输出），不看参数是不是做过。</summary>
