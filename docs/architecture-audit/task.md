@@ -42,7 +42,7 @@
 | --- | --- | --- | --- | --- | --- |
 | 14 | P1-01 | 网关 `chat_completions` 一个函数约 330 行、10 个功能分支 | 转发前的几道关（执行池、专家子任务、AI 审核员、带图改走 vision、配额、选模型）→ `gateway_pipeline.admit`；转发后的记账（存档、用量、子任务预算）→ `gateway_pipeline.CallRecorder`。逻辑逐行搬过去，路由只剩 HTTP、脱敏、联网、转发；函数从 325 行降到约 160 行 | 服务端全部 988 通过 + 新增 4 个直接调 `admit` 的单测 | ✅ |
 | 15 | P1-03 | 多个路由直接写数据库查询，路由之间互相 import | 语音：`build_target` / `tts_target_from` / `ALLOWED_FORMATS` 挪到 `services/speech_targets.py`，手机端、控制台、管理后台改从 services 取（speech 路由里留了老名字）。其余路由之间的 import（`mobile.require_mobile`、`tool_rules`、`mcp._admin_out`、`releases`）还在；路由里的查询没动 | 语音 / 手机 / 管理后台相关 85 个测试通过 | 🟡 部分（只做了语音这一组） |
-| 16 | P1-02 / R-04 | 桌面端 `AgentHost.RunAsync` 508 行，浏览器 / 后台命令 / 开发者工具 / 沙箱 / 计划模式没走运行扩展 | 一次迁一个能力到 `IRunExtension`，迁之前写对照测试锁定现状 | Core 测试 + Mac 构建 + Windows CI 都通过 | ⬜ |
+| 16 | P1-02 / R-04 | 桌面端 `AgentHost.RunAsync` 508 行，浏览器 / 后台命令 / 开发者工具 / 沙箱 / 计划模式没走运行扩展 | 已迁：后台命令（`Terminal/TerminalRunExtension`）、AI 浏览器（`Browser/BrowserRunExtension`），条件和加的提示词、工具与原来一致（用法说明在系统提示词里的位置挪到了扩展段）。没迁：开发者工具（会把场景换成 code）、沙箱（要**替换**工具表）、计划模式（要**过滤**工具表）——运行扩展的约定是「只能加、只能收紧」，没有换场景、换工具的口子，硬迁就得放宽约定，不做 | 对照测试 11 个；Core 2753 通过；Mac 构建通过；Windows 构建要等 CI | 🟡 部分（2 / 5） |
 
 ## 第五组：要量化或要你确认的
 

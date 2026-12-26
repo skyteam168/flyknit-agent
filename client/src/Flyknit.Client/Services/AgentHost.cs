@@ -571,6 +571,10 @@ public sealed partial class AgentHost : IDisposable
                 new Flyknit.Core.Projects.ProjectRunExtension(Projects.Store),
                 // 语言服务工具（code_diagnostics / go_to_definition / find_references / document_symbols）：开发者工具 + 信任的项目 + 装了语言服务
                 new Flyknit.Core.Lsp.LspRunExtension(Lsp.Hub, () => Security.On(SecuritySettings.DeveloperTools, fallback: false)),
+                // AI 浏览器（browser_* 工具 + 用法说明）：办事对话 + IT 打开「浏览器操作」+ 界面就绪（Core/Browser）
+                new Flyknit.Core.Browser.BrowserRunExtension(conv => BrowserFor(conv) is not null),
+                // 后台命令（shell_output / shell_stop + 用法说明）：IT 打开「后台命令」+ 办事对话 + 有 run_shell（Core/Terminal）
+                new Flyknit.Core.Terminal.TerminalRunExtension(() => Security.On(SecuritySettings.BackgroundCommands, fallback: false), () => Tools.Get("run_shell")),
                 // 电脑操作（desktop_* 工具，UI Automation）：IT 打开「电脑操作」+ 办事对话；能操作哪些程序看命令策略 desktop_apps
                 new Flyknit.Core.Desktop.DesktopRunExtension(() => DesktopEnabled, DesktopFor, DesktopOptionsNow, () => DesktopGuideEnabled,
                     () => DesktopVisionEnabled, (capture, conversationId, token) => Flyknit.Core.Desktop.DesktopVision.AskAsync(Server, capture, conversationId, token)),
@@ -1158,17 +1162,13 @@ public sealed partial class AgentHost : IDisposable
             var promptBuilder = new PromptBuilder(Memory, Skills, Episodes);
             var persona = PersonaForPrompt();
             var semantic = conv.Mode == ConversationMode.Translate ? null : await SemanticScoresAsync(text, cts.Token);
-            // AI 浏览器：IT 打开了「浏览器操作」时这一轮才有（提示词和工具要一致）
+            // AI 浏览器：IT 打开了「浏览器操作」时这一轮才有。工具和用法说明由 BrowserRunExtension 加（提示词和工具一起出场），
+            // 浏览器本身在这里拿，交给工具上下文
             var browser = BrowserFor(conv);
             if (conv.Mode == ConversationMode.Agent)
             {
                 Log.Info($"对话 {id}：AI 浏览器{(browser is null ? "未开启（安全中心「浏览器操作」关着，或界面未就绪）" : "已开启")}");
             }
-            // 后台命令：IT 打开了「后台命令」、这一轮能执行命令时才有（提示词和工具要一致）
-            var backgroundCommands = conv.Mode == ConversationMode.Agent
-                && Security.On(Flyknit.Core.Security.SecuritySettings.BackgroundCommands, fallback: false)
-                && Tools.Get("run_shell") is { } shellTool
-                && (expert is null || Flyknit.Core.Experts.ExpertRuntime.Allows(expert, shellTool));
             // 开发者工具：IT 打开了「开发者工具」时办事模式才有（grep、multi_edit、git_*），这一轮走 code 场景
             var developerTools = DeveloperToolsFor(conv, expert);
             var (prompt, turnContext) = promptBuilder.BuildSplit(new PromptContext
@@ -1187,8 +1187,6 @@ public sealed partial class AgentHost : IDisposable
                 SemanticScores = semantic,
                 McpServers = mcpServers,
                 Expert = expert,
-                BrowserAvailable = browser is not null && (expert is null || Flyknit.Core.Experts.ExpertRuntime.Allows(expert, Flyknit.Core.Browser.BrowserToolSet.All[0])),
-                BackgroundCommands = backgroundCommands,
                 DeveloperTools = developerTools.Count > 0,
                 PlanMode = planMode,
                 Rehearsal = rehearsal,
@@ -1384,21 +1382,6 @@ public sealed partial class AgentHost : IDisposable
             if (AskUserFor(conv) is { } askUser && (expert is null || Flyknit.Core.Experts.ExpertRuntime.Allows(expert, askUser)))
             {
                 extra.Add(askUser);
-            }
-            if (browser is not null)
-            {
-                foreach (var tool in Flyknit.Core.Browser.BrowserToolSet.All)
-                {
-                    if (expert is null || Flyknit.Core.Experts.ExpertRuntime.Allows(expert, tool))
-                    {
-                        extra.Add(tool);
-                    }
-                }
-            }
-            if (backgroundCommands)
-            {
-                extra.AddRange(Flyknit.Core.Terminal.TerminalToolSet.All
-                    .Where(t => expert is null || Flyknit.Core.Experts.ExpertRuntime.Allows(expert, t)));
             }
             extra.AddRange(developerTools);
             // 运行扩展加的工具；专家对话里按专家的限制再筛一遍（专家只做减法）
