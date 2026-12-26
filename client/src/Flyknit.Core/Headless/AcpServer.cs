@@ -401,7 +401,7 @@ public sealed class AcpServer
         "search_files" or "grep" or "search_skills" => "search",
         "write_file" or "edit_file" or "multi_edit" or "create_document" or "edit_document" or "convert_document" => "edit",
         "delete_path" => "delete",
-        "update_plan" => "think",
+        "update_plan" or "calculate" => "think",
         _ when name == "run_shell" || name.StartsWith("git_", StringComparison.Ordinal) => "execute",
         _ => "other",
     };
