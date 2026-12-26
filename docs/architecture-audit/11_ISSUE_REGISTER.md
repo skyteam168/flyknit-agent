@@ -59,7 +59,7 @@
 | M-03 | Memory | 没有项目级记忆 | P3 | Confirmed | 已修复（C6）：项目记忆存在项目清单里（不另建记忆库），安全中心 `project_memory` 默认关，闸门同长期记忆 | 06 |
 | M-04 | Memory | 每次写入都全量读取 + 和 md 文件同步 | P3 | Confirmed | 不改：实测 1 万条时单次写入约 3ms（Linux 容器），远低于 50ms 目标 | 06 |
 | G-04 | Gateway | 文本写法的调用只重试 1 次 | P3 | Confirmed | 已修复：原来是整轮只重试 1 次，改为每步最多 2 次、整轮最多 6 次 | 07 |
-| A-03 | Multi-Agent | 子代理不在服务端登记 | P3 | Confirmed | — | 08 |
+| A-03 | Multi-Agent | 子代理不在服务端登记 | P3 | Confirmed | 已修复（C6）：跑完报一次数字到 `subagent_runs`，不报正文；服务端按 `subagents` 开关收；后台「专家」页看 | 08 |
 | S-03 | Security | `config_events` 是进程内的（并入 P1-04） | P3 | Confirmed | 同 P1-04 | 09 |
 | S-04 | Security | 没有整体文件快照 | P3 | Confirmed | — | 09 |
 | S-06 | Security | 日常办事没有 OS 级隔离（设计取舍） | P3 | Confirmed | 暂不处理 | 09 |

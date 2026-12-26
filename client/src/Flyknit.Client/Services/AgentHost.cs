@@ -602,7 +602,9 @@ public sealed partial class AgentHost : IDisposable
                 new Flyknit.Core.Agent.SubAgents.SubAgentRunExtension(Security,
                     scope => new Flyknit.Core.Agent.SubAgents.SubAgentRunner(Server, scope.Confirm, () => AgentOptionsFor(scope.Conversation), _auditSink, Approvals, Store, DelegationEvents,
                             new Flyknit.Core.Agent.SubAgents.SubAgentLimits { MaxTokensSetting = SubtaskTokenCap })
-                        .WithTraceSerializer((trace, stop) => Bridge.TraceDto.Serialize(trace, stop)),
+                        .WithTraceSerializer((trace, stop) => Bridge.TraceDto.Serialize(trace, stop))
+                        // 跑完报服务端登记（审计 A-03）：只有数字，服务端按这台电脑的「子代理」开关决定收不收
+                        .WithRegistry(Server, message => Log.Warn(message)),
                     ChatExtraBody,
                     // 子代理能选的模型：和员工在输入框里能选的同一批（后台启用的），再去掉不能调用工具的；服务端还会再查是否启用
                     () => (_models ?? new List<ClientModel>()).Where(m => m.SupportsTools)

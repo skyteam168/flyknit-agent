@@ -179,6 +179,81 @@ public sealed class SubAgentTests : IDisposable
         Assert.Contains("finished:completed", _events.Seen);
     }
 
+    private sealed class Registry : ISubAgentRegistry
+    {
+        public List<SubAgentReport> Reports { get; } = new();
+        public bool Fail { get; set; }
+
+        public Task ReportSubAgentAsync(SubAgentReport report, CancellationToken ct)
+        {
+            if (Fail)
+            {
+                throw new HttpRequestException("服务器连不上");
+            }
+            lock (Reports)
+            {
+                Reports.Add(report);
+            }
+            return Task.CompletedTask;
+        }
+    }
+
+    [Fact]
+    public async Task FinishedSubAgentIsRegisteredWithNumbersOnly()
+    {
+        // 审计 A-03：子代理跑完报服务端登记，只有数字和状态，不带任务说明、标题和回答
+        var registry = new Registry();
+        var (tools, runner) = Setup();
+        runner.WithRegistry(registry);
+        _gateway.Parent.Enqueue(Spawn(new { description = "梳理登录流程", prompt = "读一遍 src/auth 下的代码，说清楚登录的调用链" }));
+        _gateway.Parent.Enqueue(new ChatTurn { Content = "好了" });
+
+        await Run(tools);
+        await runner.LastRegistration;
+
+        var report = Assert.Single(registry.Reports);
+        var record = Assert.Single(_store.Records.Values);
+        Assert.Equal((record.Id, "c1", "run1", "fork", true, "completed"), (report.Id, report.ConversationId, report.RunId, report.Context, report.ReadOnly, report.Status));
+        Assert.Equal(record.PromptTokens, report.PromptTokens);
+        Assert.Equal(record.TokenCap, report.TokenCap);
+        var json = JsonSerializer.Serialize(report);
+        Assert.DoesNotContain("登录", json);
+        Assert.DoesNotContain("src/auth", json);
+        Assert.DoesNotContain("一切正常", json);
+        Assert.Contains("\"tool_calls\":", json); // 服务端认的字段名
+    }
+
+    [Fact]
+    public async Task RegistrationFailureDoesNotAffectTheResult()
+    {
+        var warnings = new List<string>();
+        var (tools, runner) = Setup();
+        runner.WithRegistry(new Registry { Fail = true }, warnings.Add);
+        _gateway.Parent.Enqueue(Spawn(new { description = "梳理登录流程", prompt = "读一遍 src/auth 下的代码，说清楚登录的调用链" }));
+        _gateway.Parent.Enqueue(new ChatTurn { Content = "好了" });
+
+        var result = await Run(tools);
+        await runner.LastRegistration;
+
+        Assert.Contains("子代理的结论：一切正常", result.NewMessages.Single(m => m.Role == ChatRole.Tool).Content);
+        Assert.Contains(warnings, w => w.Contains("子代理登记失败"));
+    }
+
+    [Fact]
+    public void ReportCountsToolCallsAndFailures()
+    {
+        var record = new SubtaskRecord
+        {
+            Id = "sa_x", Context = "fresh", Status = "partial", ErrorCode = "stopped:" + new string('b', 60),
+            ToolCalls = { new ToolCallStat { Name = "read_file", Count = 5, Failed = 1 }, new ToolCallStat { Name = "grep", Count = 2 } },
+            StartedAt = DateTimeOffset.Now.AddSeconds(-30), FinishedAt = DateTimeOffset.Now,
+        };
+        var r = SubAgentReport.From(record, readOnly: false);
+        Assert.Equal((7, 1, false, "fresh"), (r.ToolCalls, r.ToolFailures, r.ReadOnly, r.Context));
+        Assert.Equal(48, r.ErrorCode.Length);
+        Assert.InRange(r.DurationMs, 29_000, 31_000);
+    }
+
     [Fact]
     public async Task FreshOnlySeesThePrompt()
     {

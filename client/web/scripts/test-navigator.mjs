@@ -20,6 +20,8 @@ try {
   const page = await browser.newPage({ viewport: { width: 1200, height: 800 } })
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
+  // 首页第一次打开会弹「你主要做哪类工作？」（features/home），它的遮罩会挡住鼠标、悬停测试就超时了：当作已经答过
+  await page.addInitScript(() => localStorage.setItem('flyknit.home.onboarded', '1'))
   await page.goto('http://localhost:5182/?lang=zh-CN')
   await page.waitForFunction(() => !!document.querySelector('.main .body'), null, { timeout: 30000 })
 
@@ -136,6 +138,13 @@ try {
   // 用 locator.hover：会等细线稳定、确认鼠标真落在它上面（不是被别的东西挡住）再移过去。
   // 以前直接按量好的坐标挪鼠标、只等 2 秒，CI 机器忙时偶尔没触发 mouseenter 就超时了
   const lines = page.locator('.chat-nav .lines')
+  // 模拟宿主打开 1.2 秒后会推一条「重要通知」弹窗（mockHost 的 nt_sec），遮罩挡住鼠标：等它出来再关掉
+  await page.waitForFunction(() => performance.now() > 2000, null, { timeout: 10000 })
+  await page.evaluate(async () => {
+    const m = await import('/src/features/notices/store.ts')
+    m.notices.popup = null
+  })
+  await page.waitForFunction(() => !document.querySelector('.scrim'), null, { timeout: 5000 })
   for (let i = 0; i < 3 && !(await page.locator('.flyout').isVisible()); i++) {
     if (i > 0) {
       await page.mouse.move(5, 5) // 先移开再进来，重新触发 mouseenter

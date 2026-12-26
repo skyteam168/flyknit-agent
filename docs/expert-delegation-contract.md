@@ -220,7 +220,7 @@
 | --- | --- | --- |
 | 谁定义 | IT 在后台配置（提示词、模型、业务系统） | 主助手按任务即开即用 |
 | 模型、工具 | 专家自己的；工具按专家限制 | 主助手这一轮的模型和工具，只会更少 |
-| 服务端登记 | 要（计次、预算硬上限、审计） | 不登记；照常按设备 + 场景计量和限额，审计 `actor = subagent` |
+| 服务端登记 | 要（计次、预算硬上限、审计） | 不经服务端派遣、不计次；跑完报一次数字（见下面「登记」），照常按设备 + 场景计量和限额，审计 `actor = subagent` |
 | 上下文 | 只看任务书 | `fork`（默认）带上整段对话；`fresh` 只看 prompt |
 | 开关 | `expert_delegation`（默认关） | `subagents`（默认关，锁定） |
 
@@ -231,6 +231,10 @@
 - 子代理永远没有：`spawn_agent`（只开一层）、`ask_expert`、`ask_user`、`memory_write`、`suggest_task`、浏览器工具。
 - 每轮最多 8 个；每个从主任务剩余预算里预留（最多 40 万 token、至少留 3 万给主助手）；15 分钟、40 步上限。
 - 进度事件、存档沿用专家子任务（`expert.started / step / finished`，`expert.id = "subagent"`），界面用同一种卡片。
+- 登记（审计 A-03）：每个子代理跑完，员工端 `POST /api/v1/client/subagents` 报一次（`SubAgentReport`）：编号、对话 / 这一轮的编号、fork / fresh、只读与否、
+  状态、错误码、工具调用次数和失败次数、token、上限、耗时。**不报任务说明、标题和回答**，服务端也只收这些字段（`subagent_runs` 表）。
+  服务端只在这台电脑的 `subagents` 开关开着时收（`services/subagent_service.py`）；同一个编号重复报按最后一次；和审计日志保留一样久。
+  不等它：结果照常马上交回主助手，报失败（老服务端 404、断网）只记日志。后台「专家」页的「子代理记录」看最近 30 天。
 - 模型（`model` 参数）：只能从后台启用、`supports_tools` 的模型里选（和员工输入框里能选的同一批，宿主缓存的 `/client/models`），按显示名或模型标识匹配；
   选错了交回可选列表。网关照常按 `flyknit_model_id` 校验是否启用，不可用时退回场景配置的模型。
 - 项目子代理定义（`agent` 参数，`SubAgentDefinitions`）：工作区 `.flyknit/agents/*.md`，frontmatter 写 `name / description / model / read_only / tools`，正文是角色说明。

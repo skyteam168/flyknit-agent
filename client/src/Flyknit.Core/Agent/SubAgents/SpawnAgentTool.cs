@@ -219,7 +219,7 @@ public sealed class SubAgentLimits
 
 /// <summary>
 /// 跑子代理：搭工具表和上下文 → 跑一个独立的 <see cref="AgentLoop"/> → 收尾、存档、交回。
-/// 进度和结果沿用专家子任务的事件与存档（界面上是同一种卡片），但不经服务端登记——用的是主助手自己的模型和额度，
+/// 进度和结果沿用专家子任务的事件与存档（界面上是同一种卡片），但不经服务端派遣、不计次——用的是主助手自己的模型和额度，
 /// 服务端照常按设备、场景计量和限额。
 /// </summary>
 public sealed class SubAgentRunner
@@ -436,6 +436,7 @@ public sealed class SubAgentRunner
         }
         Save(record);
         _events?.Finished(record, ++seq);
+        Register(record, request.ReadOnly);
 
         return new ToolResult(state.Status is SubtaskStatus.Completed or SubtaskStatus.Partial, ForParent(record, title, request.ModelNote))
         {
@@ -447,6 +448,43 @@ public sealed class SubAgentRunner
     }
 
     private Func<Trace, string, string>? _traceSerializer;
+    private ISubAgentRegistry? _registry;
+    private Action<string>? _warn;
+
+    /// <summary>
+    /// 跑完报给服务端登记（审计 A-03）：只报数字和状态，不报任务说明和回答；服务端按这台电脑的「子代理」开关决定收不收。
+    /// 不等它：结果照常马上交回主助手，报失败（老服务端没这个接口、断网）只记一条日志。
+    /// </summary>
+    public SubAgentRunner WithRegistry(ISubAgentRegistry registry, Action<string>? warn = null)
+    {
+        _registry = registry;
+        _warn = warn;
+        return this;
+    }
+
+    /// <summary>最后一次登记的任务（测试等它报完）。</summary>
+    internal Task LastRegistration { get; private set; } = Task.CompletedTask;
+
+    private void Register(SubtaskRecord record, bool readOnly)
+    {
+        if (_registry is not { } registry)
+        {
+            return;
+        }
+        var report = SubAgentReport.From(record, readOnly);
+        LastRegistration = Task.Run(async () =>
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            try
+            {
+                await registry.ReportSubAgentAsync(report, cts.Token);
+            }
+            catch (Exception ex)
+            {
+                _warn?.Invoke($"子代理登记失败：{ex.Message}");
+            }
+        });
+    }
 
     /// <summary>执行记录怎么存（宿主给，和消息上的执行链路同一种格式）。</summary>
     public SubAgentRunner WithTraceSerializer(Func<Trace, string, string> serialize)
