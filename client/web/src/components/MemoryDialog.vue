@@ -47,6 +47,16 @@ async function load() {
 const pct = (x: number) => `${Math.round(x * 100)}%`
 /** 12345 → 1.2万 / 12.3k，按界面语言 */
 const compact = (x: number) => new Intl.NumberFormat(locale.value, { notation: 'compact', maximumFractionDigits: 1 }).format(x)
+// 用了记忆 / 没用的两组都有任务时才比（只有一组没法比）
+const effect = computed(() => {
+  const e = metrics.value?.memoryEffect
+  if (!e || !e.with.runs || !e.without.runs) return null
+  return {
+    days: metrics.value!.days,
+    with: pct(e.with.completionRate), withRuns: e.with.runs, withDown: pct(e.with.dislikeRate), withSteps: e.with.avgSteps, withTokens: compact(e.with.avgTokens),
+    without: pct(e.without.completionRate), withoutRuns: e.without.runs, withoutDown: pct(e.without.dislikeRate), withoutSteps: e.without.avgSteps, withoutTokens: compact(e.without.avgTokens),
+  }
+})
 
 async function reviveSkill(name: string) {
   const k = data.value?.skills.find((s) => s.name === name)
@@ -232,6 +242,10 @@ const close = () => (state.memoryOpen = false)
         <div :data-tip="t('ui.memory.metrics.reuseHint', { recent: metrics.episodesRecent, active: metrics.skillsActive, candidate: metrics.skillsCandidate, retired: metrics.skillsRetired })">
           <dt>{{ t('ui.memory.metrics.reuse') }}</dt>
           <dd>{{ metrics.episodesReused }}/{{ metrics.episodes }}</dd>
+        </div>
+        <div v-if="effect" :data-tip="t('ui.memory.metrics.effectHint', effect)">
+          <dt>{{ t('ui.memory.metrics.effect') }}</dt>
+          <dd>{{ t('ui.memory.metrics.effectValue', { with: effect.with, without: effect.without }) }}</dd>
         </div>
       </dl>
 

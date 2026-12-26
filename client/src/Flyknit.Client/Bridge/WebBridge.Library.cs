@@ -196,6 +196,8 @@ public sealed partial class WebBridge
                     skillsActive = learned.Count(k => k.LearnedStatus == Flyknit.Core.Skills.LearnedSkillStatus.Active),
                     skillsCandidate = learned.Count(k => k.LearnedStatus == Flyknit.Core.Skills.LearnedSkillStatus.Candidate),
                     skillsRetired = learned.Count(k => k.LearnedStatus == Flyknit.Core.Skills.LearnedSkillStatus.Retired),
+                    // 用了记忆的任务和没用的比一比（审计 M-05）；记忆库读不出来时不给
+                    memoryEffect = MemoryEffectDto(m.Days),
                 };
             }
 
@@ -551,6 +553,29 @@ public sealed partial class WebBridge
 
             default:
                 return NotHandled;
+        }
+    }
+
+    /// <summary>「用了记忆」和「没用」的任务各做得怎么样（只有数字）。读不出来时返回 null，界面不显示这一格。</summary>
+    private object? MemoryEffectDto(int days)
+    {
+        try
+        {
+            var e = _host.Store.MemoryEffect(_host.Memory.AnswersWithMemory(days), days);
+            static object Group(Flyknit.Core.Storage.RunGroupStats g) => new
+            {
+                runs = g.Runs,
+                completionRate = g.CompletionRate,
+                dislikeRate = g.DislikeRate,
+                avgSteps = g.AvgSteps,
+                avgTokens = g.AvgTokens,
+            };
+            return new { with = Group(e.WithMemory), without = Group(e.WithoutMemory) };
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("统计记忆效果失败", ex);
+            return null;
         }
     }
 }
