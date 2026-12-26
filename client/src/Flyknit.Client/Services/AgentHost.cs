@@ -511,7 +511,7 @@ public sealed partial class AgentHost : IDisposable
             SuggestMessage = SuggestCommitMessageAsync,
         };
         Projects = new Flyknit.Core.Projects.ProjectFeature(new Flyknit.Core.Projects.ProjectStore(Path.Combine(AppPaths.Root, "projects.json")), message => Log.Info(message));
-        Code = new Flyknit.Core.Code.CodeFeature(WorkspaceOf, message => Log.Info(message)) { Summarize = HandoffSummaryAsync };
+        Code = new Flyknit.Core.Code.CodeFeature(WorkspaceOf, message => Log.Info(message)) { Summarize = HandoffSummaryAsync, Exists = id => Store.Get(id) is not null };
         Runtimes = new Flyknit.Core.Runtimes.RuntimeManager(Flyknit.Core.Runtimes.RuntimeManager.DefaultRoot(), async (url, dest, ct) =>
         {
             var r = await Server.DownloadShareFileAsync(url, dest, ct);

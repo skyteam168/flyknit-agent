@@ -61,6 +61,7 @@ import {
   stop,
   toast, openSchedules, openSkills, rightPanelWide,
 } from './store'
+import { handoffs } from './handoff'
 import { loadShortcuts, registerShortcut, startShortcuts } from './shortcuts'
 
 // 打开才用到的对话框：用到时才加载，不进主包
@@ -146,7 +147,8 @@ const dockBottom = computed(() => showRight.value && !ideActive.value && !state.
  */
 const blankConversation = computed(() => {
   const c = current.value
-  if (!c || ideActive.value || c.expertId || c.teamId) return false
+  // 带着交接摘要新开的任务（handoff.ts）：留在对话页，输入框上面显示摘要整理到哪了
+  if (!c || ideActive.value || c.expertId || c.teamId || handoffs[c.id]) return false
   const s = state.byId[c.id]
   if (!s || !s.loaded || s.busy || s.draft) return false
   return s.messages.length === 0 && (c.messageCount ?? 0) === 0

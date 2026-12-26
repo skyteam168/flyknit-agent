@@ -181,4 +181,25 @@ public sealed class TaskHandoffTests : IDisposable
         Assert.Equal("旧摘要", await context.SummarizeForHandoffAsync(Array.Empty<ChatMessage>(), CancellationToken.None));
         Assert.Empty(gateway.Requests);
     }
+
+    [Fact]
+    public async Task TwoTasksWithoutAWorkspaceCanHandOffWhenTheHostKnowsThem()
+    {
+        // 普通办事对话太长了，员工点「带上摘要新建」：两个都没有工作区
+        var known = new HashSet<string> { "chat-old", "chat-new" };
+        var code = new CodeFeature(_ => null, _log.Add)
+        {
+            Summarize = (from, _) => Task.FromResult<string?>($"任务 {from}：报价单整理到第 3 家"),
+            Exists = known.Contains,
+        };
+        var r = await code.HandoffAsync("chat-new", "chat-old");
+        Assert.True(Prop<bool>(r, "ok"));
+        Assert.Contains("第 3 家", Prop<string>(r, "summary"));
+        // 不认识的对话、一个有工作区一个没有：照旧不行
+        Assert.False(Prop<bool>(await code.HandoffAsync("chat-new", "ghost"), "ok"));
+        Assert.False(Prop<bool>(await _code.HandoffAsync("new", "unknown"), "ok"));
+    }
+
+    [Fact]
+    public void HandoffSummaryLeavesOutSecrets() => Assert.Contains("不要写密码", ContextManager.HandoffFocus);
 }
