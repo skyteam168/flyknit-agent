@@ -42,7 +42,7 @@ async def _reset_pg(url: str) -> None:
 async def client(tmp_path):
     from app.services import login_guard
 
-    login_guard.reset()  # 登录失败计数在进程内存里，别让上一个用例的失败挡住这一个
+    login_guard.reset()  # 失败记录在数据库里、每个用例换库；保留调用，免得以后又放回内存时漏清
     from app.services import dlp_store
 
     dlp_store.reset_cache()  # 敏感保护的索引缓存在进程里：每个用例换了数据库

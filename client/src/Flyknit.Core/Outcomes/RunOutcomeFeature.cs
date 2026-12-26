@@ -15,7 +15,9 @@ public sealed record RunOutcomeReport(
     [property: JsonPropertyName("stop_reason")] string StopReason,
     [property: JsonPropertyName("steps")] int Steps,
     [property: JsonPropertyName("tool_calls")] int ToolCalls,
-    [property: JsonPropertyName("tokens")] long Tokens);
+    [property: JsonPropertyName("tokens")] long Tokens,
+    // 停在「预算」时：true = token 用完，false = 连续几轮没进展；别的停止原因不带（null）。老服务端不认这个字段，照旧只记 Budget
+    [property: JsonPropertyName("budget_by_tokens"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? BudgetByTokens = null);
 
 /// <summary>服务端 /api/v1/client/outcomes/settings。</summary>
 public sealed class RunOutcomeSettings
@@ -96,7 +98,8 @@ public sealed class RunOutcomeFeature : IBridgeModule
     /// <summary>组一条上报（纯函数，便于测试）。</summary>
     public static RunOutcomeReport Build(string messageId, string? expertId, string? teamId, IReadOnlyList<string> skills, AgentRunResult result) =>
         new(messageId, expertId ?? "", teamId ?? "", skills, result.StopReason.ToString(), result.Steps, result.ToolCalls,
-            (result.Usage?.PromptTokens ?? 0) + (result.Usage?.CompletionTokens ?? 0));
+            (result.Usage?.PromptTokens ?? 0) + (result.Usage?.CompletionTokens ?? 0),
+            result.StopReason == AgentStopReason.Budget ? result.BudgetByTokens : null);
 
     /// <summary>一轮办事结束。开关关着时什么都不做。</summary>
     public async Task ReportAsync(RunOutcomeReport report, CancellationToken ct = default)

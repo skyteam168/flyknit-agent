@@ -1935,7 +1935,8 @@ class RunOutcome(Base):
     expert_id: Mapped[str] = mapped_column(String(40), default="", server_default=text("''"), index=True)
     team_id: Mapped[str] = mapped_column(String(40), default="", server_default=text("''"), index=True)
     skills: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
-    #: Completed / MaxSteps / TooManyFailures / Cancelled / Stuck / Failed / Budget（员工端 AgentStopReason），认不出的记 Other
+    #: Completed / MaxSteps / TooManyFailures / Cancelled / Stuck / Failed / Budget（员工端 AgentStopReason），认不出的记 Other。
+    #: 新员工端停在预算时分开记 BudgetTokens（token 用完）/ BudgetStalled（连续几轮没进展），老员工端仍是 Budget
     stop_reason: Mapped[str] = mapped_column(String(24), default="", server_default=text("''"))
     steps: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
     tool_calls: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
@@ -1948,6 +1949,20 @@ class RunOutcome(Base):
     day: Mapped[str] = mapped_column(String(10), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class LoginFailure(Base):
+    """
+    管理端登录失败一次记一行（services/login_guard.py）：同一个用户名 / 来源地址 10 分钟内错太多次就先挡住。
+    以前记在进程内存里，开多个 worker 时每个进程各数各的，爆破上限变成 N 倍（审计 P1-04）。只存键和时间，不存密码。
+    """
+
+    __tablename__ = "login_failures"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    #: u:<小写用户名> 或 ip:<来源地址>
+    key: Mapped[str] = mapped_column(String(160), index=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
 
 
 class SubagentRun(Base):

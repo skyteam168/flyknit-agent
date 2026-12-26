@@ -21,6 +21,8 @@ class OutcomeIn(BaseModel):
     team_id: str = Field(default="", max_length=40)
     skills: list[str] = Field(default_factory=list, max_length=50)
     stop_reason: str = Field(default="", max_length=24)
+    #: 停在 Budget 时：true = token 用完，false = 连续几轮没进展；老员工端不带（None）
+    budget_by_tokens: bool | None = None
     steps: int = 0
     tool_calls: int = 0
     tokens: int = 0

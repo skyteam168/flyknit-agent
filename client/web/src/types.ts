@@ -203,6 +203,8 @@ export interface RunStats {
   maxTokens?: number
   /** 超出预算 / 空转被暂停的次数，被提醒过空转或预算的任务数 */
   budgetStops?: number
+  budgetTokenStops?: number
+  budgetStalledStops?: number
   stuckStops?: number
   guardNudgeRuns?: number
 }

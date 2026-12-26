@@ -235,7 +235,7 @@ const close = () => (state.memoryOpen = false)
           <dt>{{ t('ui.memory.metrics.runs') }}</dt>
           <dd>{{ pct(metrics.runs.completionRate) }}<small>{{ t('ui.memory.metrics.runsValue', { n: metrics.runs.total, steps: metrics.runs.avgSteps }) }}</small></dd>
         </div>
-        <div v-if="metrics.runs?.avgTokens" :data-tip="t('ui.memory.metrics.tokensHint', { days: metrics.days, max: (metrics.runs.maxTokens ?? 0).toLocaleString(), budget: metrics.runs.budgetStops ?? 0, stuck: metrics.runs.stuckStops ?? 0, nudged: metrics.runs.guardNudgeRuns ?? 0, paused: metrics.runs.paused, disliked: metrics.runs.disliked })">
+        <div v-if="metrics.runs?.avgTokens" :data-tip="t('ui.memory.metrics.tokensHint', { days: metrics.days, max: (metrics.runs.maxTokens ?? 0).toLocaleString(), budget: metrics.runs.budgetStops ?? 0, byTokens: metrics.runs.budgetTokenStops ?? 0, stalled: metrics.runs.budgetStalledStops ?? 0, stuck: metrics.runs.stuckStops ?? 0, nudged: metrics.runs.guardNudgeRuns ?? 0, paused: metrics.runs.paused, disliked: metrics.runs.disliked })">
           <dt>{{ t('ui.memory.metrics.tokens') }}</dt>
           <dd>{{ compact(metrics.runs.avgTokens) }}<small>{{ t('ui.memory.metrics.tokensValue', { paused: metrics.runs.paused, n: metrics.runs.total }) }}</small></dd>
         </div>

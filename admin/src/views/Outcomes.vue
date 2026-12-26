@@ -19,6 +19,9 @@ interface Stats {
   avg_tool_calls: number
   avg_tokens: number
   unfinished: number
+  budget_tokens?: number
+  budget_stalled?: number
+  budget_unknown?: number
   up: number
   down: number
   reasons: Reason[]
@@ -135,7 +138,7 @@ function rateClass(x: number) {
               <p v-for="(c, i) in row.comments" :key="i" class="comment">「{{ c.text }}」<span class="muted">{{ c.reason }} · {{ c.day }}</span></p>
             </div>
             <p v-if="!row.reasons.length && !row.comments.length" class="muted">还没有人点踩。</p>
-            <p class="muted">平均 {{ row.avg_tool_calls }} 次工具、{{ row.avg_tokens.toLocaleString() }} tokens；没正常做完的 {{ row.unfinished }} 次（超步数、超预算、出错、被停止）。</p>
+            <p class="muted">平均 {{ row.avg_tool_calls }} 次工具、{{ row.avg_tokens.toLocaleString() }} tokens；没正常做完的 {{ row.unfinished }} 次（超步数、超预算、出错、被停止）<template v-if="(row.budget_tokens ?? 0) + (row.budget_stalled ?? 0) + (row.budget_unknown ?? 0) > 0">，其中超预算：token 用完 {{ row.budget_tokens ?? 0 }} 次、连续几轮没进展 {{ row.budget_stalled ?? 0 }} 次<template v-if="row.budget_unknown">、旧版员工端报的分不清 {{ row.budget_unknown }} 次</template></template>。</p>
           </div>
         </template>
       </el-table-column>
