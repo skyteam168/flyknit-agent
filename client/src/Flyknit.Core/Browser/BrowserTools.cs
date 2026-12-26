@@ -126,8 +126,9 @@ public static partial class BrowserRisk
         {
             return false;
         }
-        var a = BitConverter.ToUInt32(ip.GetAddressBytes().Reverse().ToArray());
-        var b = BitConverter.ToUInt32(net.GetAddressBytes().Reverse().ToArray());
+        // 按网络字节序（大端）读成整数。不用 bytes.Reverse()：新编译器会把它认成原地翻转 Span（返回 void）
+        var a = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(ip.GetAddressBytes());
+        var b = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(net.GetAddressBytes());
         var mask = bits == 0 ? 0u : uint.MaxValue << (32 - bits);
         return (a & mask) == (b & mask);
     }
