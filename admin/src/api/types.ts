@@ -667,6 +667,32 @@ export interface Expert extends ExpertIn {
 // ---------- 专家派遣 ----------
 export type SubtaskStatus = 'running' | 'completed' | 'partial' | 'needs_input' | 'failed' | 'cancelled' | 'timed_out'
 
+/** 一次子代理（spawn_agent，审计 A-03）：员工端跑完报的数字，没有任务说明和回答 */
+export interface SubagentRun {
+  id: string
+  device_id: number | null
+  machine_name: string
+  user_name: string
+  department: string
+  run_id: string
+  context: 'fork' | 'fresh' | ''
+  read_only: boolean
+  status: 'completed' | 'partial' | 'failed' | 'cancelled' | 'timed_out'
+  error_code: string
+  tool_calls: number
+  tool_failures: number
+  prompt_tokens: number
+  completion_tokens: number
+  token_cap: number
+  duration_ms: number
+  created_at: string
+}
+
+export interface SubagentRuns {
+  items: SubagentRun[]
+  summary: { runs: number; tokens: number; by_status: Record<string, { runs: number; tokens: number }> }
+}
+
 /** 一次派遣。task / summary / error 属于聊天内容，没有查看聊天内容的权限时为空 */
 export interface Subtask {
   id: string

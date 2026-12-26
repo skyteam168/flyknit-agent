@@ -1948,3 +1948,40 @@ class RunOutcome(Base):
     day: Mapped[str] = mapped_column(String(10), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class SubagentRun(Base):
+    """
+    一次子代理（spawn_agent）的登记（services/subagent_service.py，审计 A-03）：子代理在员工电脑上跑完后报一次，
+    后台在「专家」页的派遣记录下面能看到谁开了子代理、结果怎样、花了多少 token。
+    只存数字和状态：不存任务说明、不存子代理的回答（对话正文不出员工电脑）。
+    和专家子任务（Subtask）分开：子代理不经服务端派遣、不按子任务限额，用量照常按设备和场景计。
+    id 是员工端的子代理编号（sa_ 开头）；同一台电脑重复报按最后一次算。
+    """
+
+    __tablename__ = "subagent_runs"
+    __table_args__ = (UniqueConstraint("device_id", "run_ref", name="uq_subagent_runs_device_ref"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    device_id: Mapped[int | None] = mapped_column(Integer, index=True, nullable=True)
+    machine_name: Mapped[str] = mapped_column(String(200), default="", server_default=text("''"))
+    user_name: Mapped[str] = mapped_column(String(200), default="", server_default=text("''"))
+    department: Mapped[str] = mapped_column(String(200), default="", server_default=text("''"))
+    #: 员工端的子代理编号
+    run_ref: Mapped[str] = mapped_column(String(64))
+    conversation_id: Mapped[str] = mapped_column(String(64), default="", server_default=text("''"))
+    #: 主任务这一轮的编号（同一轮开的几个子代理一样）
+    run_id: Mapped[str] = mapped_column(String(64), default="", server_default=text("''"), index=True)
+    #: fork（带上前面的对话）/ fresh（只带任务说明）
+    context: Mapped[str] = mapped_column(String(8), default="", server_default=text("''"))
+    read_only: Mapped[bool] = mapped_column(Boolean, default=True)
+    #: completed / partial / failed / cancelled / timed_out
+    status: Mapped[str] = mapped_column(String(16), default="", server_default=text("''"), index=True)
+    error_code: Mapped[str] = mapped_column(String(48), default="", server_default=text("''"))
+    tool_calls: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    tool_failures: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    prompt_tokens: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    completion_tokens: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    token_cap: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)

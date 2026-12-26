@@ -20,7 +20,7 @@ from sqlalchemy import delete, desc, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import (AuditLog, ChannelBindCode, ChannelBinding, ChatRecord, Device, DevicePolicy, Feedback,
-                      InstructionRun, MobileDevice, MobileMeeting, MobilePairCode, Subtask, UsageDaily)
+                      InstructionRun, MobileDevice, MobileMeeting, MobilePairCode, SubagentRun, Subtask, UsageDaily)
 
 log = logging.getLogger("flyknit.audit")
 
@@ -85,6 +85,11 @@ async def _merge_into(session: AsyncSession, old: Device, keep: Device) -> None:
     await session.execute(update(Subtask).where(Subtask.device_id == old.id, Subtask.run_id.not_in(taken))
                           .values(device_id=keep.id))
     await session.execute(update(Subtask).where(Subtask.device_id == old.id).values(device_id=None))
+    # 子代理记录同理：(设备, 子代理编号) 唯一，撞上的不搬
+    taken_refs = select(SubagentRun.run_ref).where(SubagentRun.device_id == keep.id)
+    await session.execute(update(SubagentRun).where(SubagentRun.device_id == old.id, SubagentRun.run_ref.not_in(taken_refs))
+                          .values(device_id=keep.id))
+    await session.execute(update(SubagentRun).where(SubagentRun.device_id == old.id).values(device_id=None))
 
     # 单独的安全设置：新行没有就把旧行的搬过来
     old_policy = await session.get(DevicePolicy, old.id)
@@ -109,8 +114,8 @@ async def _merge_into(session: AsyncSession, old: Device, keep: Device) -> None:
 
 
 async def delete_device(session: AsyncSession, device: Device) -> None:
-    """后台删除一台设备：用量、指令执行记录、单独设置随它删掉；聊天、审计、反馈、派遣记录留着（记录里有电脑名和账号）。"""
-    for model in (AuditLog, ChatRecord, Feedback, Subtask):
+    """后台删除一台设备：用量、指令执行记录、单独设置随它删掉；聊天、审计、反馈、派遣记录、子代理记录留着（记录里有电脑名和账号）。"""
+    for model in (AuditLog, ChatRecord, Feedback, Subtask, SubagentRun):
         await session.execute(update(model).where(model.device_id == device.id).values(device_id=None))
     for model in (UsageDaily, InstructionRun, DevicePolicy):
         await session.execute(delete(model).where(model.device_id == device.id))

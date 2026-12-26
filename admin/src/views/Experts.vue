@@ -4,7 +4,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import type { UploadRequestOptions } from 'element-plus'
 import { Clock, Delete, Download, Edit, MagicStick, Plus, Promotion, Refresh, Search, SwitchButton } from '@element-plus/icons-vue'
 import { api } from '@/api'
-import type { Expert, ExpertFields, ExpertOptions, ExpertVersion, ItemScope, Subtask, SubtaskStatus } from '@/api/types'
+import type { Expert, ExpertFields, ExpertOptions, ExpertVersion, ItemScope, SubagentRuns, Subtask, SubtaskStatus } from '@/api/types'
 import { auth } from '@/store/auth'
 import { dateTime, num } from '@/utils/format'
 import { toSquareDataUrl } from '@/utils/image'
@@ -355,9 +355,24 @@ function duration(ms: number | null) {
   return sec < 60 ? `${sec} 秒` : `${Math.floor(sec / 60)} 分 ${sec % 60} 秒`
 }
 
+// 子代理（审计 A-03）：主助手自己临时开的分身，不经服务端派遣；跑完报一次数字
+const subagents = ref<SubagentRuns>({ items: [], summary: { runs: 0, tokens: 0, by_status: {} } })
+const subagentsLoading = ref(false)
+const subagentStatus = ref<SubtaskStatus | ''>('')
+
+async function loadSubagents() {
+  subagentsLoading.value = true
+  try {
+    subagents.value = await api.subagentRuns({ days: 30, limit: 200, status: subagentStatus.value })
+  } finally {
+    subagentsLoading.value = false
+  }
+}
+
 onMounted(() => {
   loadDelegation()
   loadSubtasks()
+  loadSubagents()
 })
 
 const toolLabel = (name: string) => options.value.tools.find((t) => t.value === name)?.label ?? name
@@ -515,6 +530,62 @@ const readOnlyBlocked = computed(() => (form.read_only ? WRITE_TOOLS.map(toolLab
         <el-table-column label="错误" min-width="140">
           <template #default="{ row }">
             <span v-if="row.error_code || row.error" class="clip err" :title="row.error">{{ row.error || row.error_code }}</span>
+            <span v-else class="muted">—</span>
+          </template>
+        </el-table-column>
+      </el-table>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">
+        <h3>子代理记录 <small>主助手自己临时开的分身（安全中心「子代理」开着的电脑才有）。只有结果和数字，没有任务说明和回答；最近 30 天共 {{ subagents.summary.runs }} 个、{{ num(subagents.summary.tokens) }} token</small></h3>
+        <div class="toolbar">
+          <el-select v-model="subagentStatus" placeholder="全部状态" clearable style="width: 140px" @change="loadSubagents">
+            <el-option v-for="k in ['completed', 'partial', 'failed', 'cancelled', 'timed_out'] as SubtaskStatus[]" :key="k" :label="subtaskStatus[k].label" :value="k" />
+          </el-select>
+          <el-button :icon="Refresh" :loading="subagentsLoading" @click="loadSubagents" />
+        </div>
+      </div>
+      <el-table v-loading="subagentsLoading" :data="subagents.items" size="default" empty-text="还没有子代理记录">
+        <el-table-column label="时间" width="150">
+          <template #default="{ row }">{{ dateTime(row.created_at) }}</template>
+        </el-table-column>
+        <el-table-column label="员工 / 电脑" min-width="150">
+          <template #default="{ row }">
+            <div class="who">
+              <span>{{ row.user_name || '—' }}</span>
+              <small>{{ row.machine_name }}</small>
+            </div>
+          </template>
+        </el-table-column>
+        <el-table-column label="方式" width="150">
+          <template #default="{ row }">
+            {{ row.context === 'fresh' ? '只带任务说明' : '带上前面的对话' }} · {{ row.read_only ? '只读' : '可修改' }}
+          </template>
+        </el-table-column>
+        <el-table-column label="状态" width="120">
+          <template #default="{ row }">
+            <el-tag size="small" :type="subtaskStatus[row.status as SubtaskStatus]?.type ?? 'info'" effect="light">
+              {{ subtaskStatus[row.status as SubtaskStatus]?.label ?? row.status }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="工具调用" width="110" align="right">
+          <template #default="{ row }">{{ row.tool_calls }}<span v-if="row.tool_failures" class="err">（失败 {{ row.tool_failures }}）</span></template>
+        </el-table-column>
+        <el-table-column label="Token" width="130" align="right">
+          <template #default="{ row }">
+            <el-tooltip :content="`提示 ${num(row.prompt_tokens)} · 回答 ${num(row.completion_tokens)} · 上限 ${num(row.token_cap)}`" placement="top">
+              <span>{{ num(row.prompt_tokens + row.completion_tokens) }}</span>
+            </el-tooltip>
+          </template>
+        </el-table-column>
+        <el-table-column label="耗时" width="100">
+          <template #default="{ row }">{{ duration(row.duration_ms) }}</template>
+        </el-table-column>
+        <el-table-column label="错误" min-width="120">
+          <template #default="{ row }">
+            <span v-if="row.error_code" class="clip err">{{ row.error_code }}</span>
             <span v-else class="muted">—</span>
           </template>
         </el-table-column>

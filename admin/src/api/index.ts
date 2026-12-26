@@ -30,6 +30,7 @@ import type { RoamingPerson, ObservabilityConfig, ObservabilityIn, EvalLibraryIm
   ExpertOptions,
   ExpertVersion,
   Subtask,
+  SubagentRuns,
   SubtaskStatus,
   EnrollmentTicket,
   FeedbackItem,
@@ -170,6 +171,8 @@ export const api = {
   expertDelegation: () => get<{ enabled: boolean }>('/experts/delegation'),
   setExpertDelegation: (enabled: boolean) => put<{ enabled: boolean }>('/experts/delegation', { enabled }),
   subtasks: (query: { limit: number; expert_id?: string; status?: SubtaskStatus | '' }) => get<Subtask[]>('/subtasks', query),
+  // 子代理登记（安全中心「子代理」开着的电脑才报，只有数字）
+  subagentRuns: (query: { days: number; limit: number; status?: string }) => get<SubagentRuns>('/subagents', query),
 
   // MCP 连接器（和技能库是两套接口）
   mcpVendors: () => get<McpVendor[]>('/mcp/vendors'),

@@ -307,7 +307,8 @@ public sealed class ChannelBindCode
 public sealed class FlyknitServerClient : IChatGateway, IEmbeddingGateway, Flyknit.Core.Mcp.IMcpRuntimeSource, Flyknit.Core.Experts.Delegation.ISubtaskRegistry,
     Flyknit.Core.Teams.ITeamService, Flyknit.Core.Notices.INoticeService, Flyknit.Core.Security.IHookClient, Flyknit.Core.Sharing.IShareServer,
     Flyknit.Core.Speech.ISpeechSynthesisService, Flyknit.Core.Meetings.IPhoneMeetingServer, Flyknit.Core.Home.IHomeSceneService,
-    Flyknit.Core.Brand.IBrandService, Flyknit.Core.Outcomes.IRunOutcomeService, Flyknit.Core.Roaming.IRoamingServer, Flyknit.Core.Roaming.IChatRoamingServer, Flyknit.Core.Roaming.IRoamingFileServer
+    Flyknit.Core.Brand.IBrandService, Flyknit.Core.Outcomes.IRunOutcomeService, Flyknit.Core.Roaming.IRoamingServer, Flyknit.Core.Roaming.IChatRoamingServer, Flyknit.Core.Roaming.IRoamingFileServer,
+    Flyknit.Core.Agent.SubAgents.ISubAgentRegistry
 {
     private HttpClient _http;
     private string? _token;
@@ -1363,6 +1364,18 @@ public sealed class FlyknitServerClient : IChatGateway, IEmbeddingGateway, Flykn
         using var req = Authorized(HttpMethod.Post, "api/v1/client/outcomes");
         req.Content = JsonContent.Create(report);
         using var resp = await SendAsync(req, ct);
+        await EnsureOk(resp, ct);
+    }
+
+    public async Task ReportSubAgentAsync(Flyknit.Core.Agent.SubAgents.SubAgentReport report, CancellationToken ct)
+    {
+        using var req = Authorized(HttpMethod.Post, "api/v1/client/subagents");
+        req.Content = JsonContent.Create(report);
+        using var resp = await SendAsync(req, ct);
+        if (resp.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return; // 老服务端没有子代理登记
+        }
         await EnsureOk(resp, ct);
     }
 
