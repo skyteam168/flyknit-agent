@@ -119,12 +119,14 @@ public class RunAssemblyTests
             Assert.Equal(300_000, got.MaxRunTokens);
             Assert.Equal(plan, got.PlanGuidance);
             Assert.Equal(verify, got.VerifyOutputs);
-            // 收拢前专家就没有落盘目录、不识图，这次不改
+            // 没给落盘目录时和收拢前一样；识图不设
             Assert.Null(got.ToolOutputDir);
             Assert.False(got.InlineToolImages);
             Assert.False(got.AutoContinues);
         }
         Assert.Equal(30, RunAssembly.ForExpert(Security(), 30, 40, 1).MaxSteps);
+        // 专家的长结果落盘（桌面端传 tool-outputs/experts）
+        Assert.Equal("D:/tmp/experts", RunAssembly.ForExpert(Security(), 30, 40, 1, "D:/tmp/experts").ToolOutputDir);
     }
 
     [Fact]

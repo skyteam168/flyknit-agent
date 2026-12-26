@@ -177,8 +177,10 @@ public sealed partial class AgentHost
             };
         }
 
+        // 太长的工具结果落盘：和主任务同一个临时目录（7 天后清掉），专家的放在 experts 子文件夹
         public AgentOptions Options(long maxTokens) =>
-            RunAssembly.ForExpert(_host.Security, _host._settings.ResolveAgentMaxSteps(), _host.Dispatcher.Limits.MaxSteps, maxTokens);
+            RunAssembly.ForExpert(_host.Security, _host._settings.ResolveAgentMaxSteps(), _host.Dispatcher.Limits.MaxSteps, maxTokens,
+                Path.Combine(ToolOutputRoot, "experts"));
 
         public string SerializeTrace(Trace trace, string stopReason) => Bridge.TraceDto.Serialize(trace, stopReason);
 

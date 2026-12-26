@@ -67,14 +67,16 @@ public static class RunAssembly
 
     /// <summary>
     /// 派出去的专家：步数取本机设置和派遣上限里小的，token 是这次派遣分到的额度。
-    /// 注意：和主任务不同，这里没有设落盘目录、识图（收拢前就是这样，保持不变）。
+    /// 太长的工具结果和主任务一样落盘（toolOutputDir），只留头尾在上下文里：专家的额度比主任务小，
+    /// 以前没设，一次读到的大段输出只能截断丢掉中间、也没法回头分段读。识图仍不设（专家模型不一定识图）。
     /// </summary>
-    public static AgentOptions ForExpert(SecuritySettings security, int baseMaxSteps, int dispatchMaxSteps, long maxTokens) => new()
+    public static AgentOptions ForExpert(SecuritySettings security, int baseMaxSteps, int dispatchMaxSteps, long maxTokens, string? toolOutputDir = null) => new()
     {
         MaxSteps = Math.Min(baseMaxSteps, dispatchMaxSteps),
         PlanGuidance = security.On(SecuritySettings.PlanGuidance),
         VerifyOutputs = security.On(SecuritySettings.VerifyOutputs),
         MaxRunTokens = maxTokens,
+        ToolOutputDir = toolOutputDir,
     };
 
     /// <summary>子代理：照主任务的设置，步数不超过子代理上限，token 是分到的额度，不做规划提醒。</summary>
