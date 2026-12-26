@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import BrandLoader from './BrandLoader.vue'
-import { Code2, ExternalLink, FolderOpen, PenLine, X } from '@lucide/vue'
+import { Code2, ExternalLink, FolderOpen, FolderTree, ListTree, PenLine, X } from '@lucide/vue'
 import { renderMarkdown } from '../markdown'
 import { closePreview, current as currentConv, launchFile, openDocument, revealFile, setPreviewWidth, state } from '../store'
 import { useRichBlocks } from '../render/useRichBlocks'
@@ -11,6 +11,9 @@ import { encodeBlockCode, hasBlockRenderer } from '../render/blocks'
 import HtmlFrame from './HtmlFrame.vue'
 import SlideView from './SlideView.vue'
 import { highlightCode } from '../highlight'
+import Popover from './Popover.vue'
+import FilesTab from './FilesTab.vue'
+import { closePreviewTab, previewTabs, switchPreviewTab } from '../previewTabs'
 
 // 右侧分屏：按宿主给的 kind 渲染，不在这里二次判断扩展名
 // 编码模式里放在编辑器右边（CodeWorkspace），传 openInEditor：文本类文件可以转到编辑器里改，代替文档画布（编码模式不显示画布）
@@ -52,6 +55,51 @@ const codeHtml = computed(() => highlightCode(doc.value?.text ?? '', doc.value?.
 
 // markdown 里也可能有图表和流程图（比如 Word 转出来的，或者 .md 产出文件）
 useRichBlocks(body, () => [state.preview?.file.path, doc.value?.kind, doc.value?.text?.length])
+
+// ---------- 路径：在工作区里的显示相对路径（task.md B2） ----------
+const shownPath = computed(() => {
+  const p = state.preview?.file.path ?? ''
+  const ws = (currentConv.value?.workspace ?? '').replace(/[\\/]+$/, '')
+  if (ws && p.toLowerCase().startsWith(ws.toLowerCase()) && /[\\/]/.test(p.charAt(ws.length))) return p.slice(ws.length + 1)
+  return p
+})
+
+// ---------- 大纲：按标题跳（Markdown、Word 转出来的文稿） ----------
+interface OutlineItem {
+  level: number
+  text: string
+  el: HTMLElement
+}
+const outline = ref<OutlineItem[]>([])
+function collectOutline() {
+  const root = body.value?.querySelector('.prose')
+  outline.value = root
+    ? [...root.querySelectorAll<HTMLElement>('h1, h2, h3, h4')]
+        .map((el) => ({ level: Number(el.tagName.slice(1)), text: (el.textContent ?? '').trim(), el }))
+        .filter((x) => x.text)
+    : []
+}
+watch(
+  () => [state.preview?.file.path, doc.value?.kind, doc.value?.text, state.preview?.loading],
+  () => void nextTick(collectOutline),
+  { immediate: true },
+)
+/** 大纲最浅一级（有的文稿从 h2 开始），缩进按它算 */
+const outlineTop = computed(() => Math.min(...outline.value.map((x) => x.level), 6))
+const outlineMenu = ref<InstanceType<typeof Popover>>()
+function jump(item: OutlineItem) {
+  outlineMenu.value?.close()
+  item.el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+
+// ---------- 文件树并排（有工作区的办事对话；编码模式左边已经有文件树） ----------
+const TreeKey = 'flyknit.preview.tree'
+const treeOpen = ref(localStorage.getItem(TreeKey) === '1')
+const canTree = computed(() => !props.ide && currentConv.value?.mode === 'agent' && !!currentConv.value.workspace)
+function toggleTree() {
+  treeOpen.value = !treeOpen.value
+  localStorage.setItem(TreeKey, treeOpen.value ? '1' : '0')
+}
 
 // ---------- 拖拽调整宽度 ----------
 const dragging = ref(false)
@@ -97,8 +145,42 @@ function onKeyResize(e: KeyboardEvent) {
       @keydown="onKeyResize"
     />
 
+    <!-- 一次开多个文件：打开过的排成标签 -->
+    <div v-if="previewTabs.files.length > 1" class="file-tabs" role="tablist">
+      <div v-for="f in previewTabs.files" :key="f.path" class="file-tab" :class="{ on: f.path === preview.file.path }" :title="f.path">
+        <button type="button" role="tab" :aria-selected="f.path === preview.file.path" class="file-tab-main" @click="switchPreviewTab(f)">{{ f.name }}</button>
+        <button type="button" class="file-tab-x" :title="t('ui.preview.closeTab')" :aria-label="t('ui.preview.closeTab')" @click="closePreviewTab(f.path)"><X :size="11" /></button>
+      </div>
+    </div>
+
     <header>
-      <span class="name" :title="preview.file.path">{{ preview.file.name }}</span>
+      <button v-if="canTree" type="button" class="ico" :class="{ on: treeOpen }" :aria-pressed="treeOpen" :title="t(treeOpen ? 'ui.preview.hideTree' : 'ui.preview.showTree')" @click="toggleTree">
+        <FolderTree :size="15" />
+      </button>
+      <span class="title">
+        <span class="name" :title="preview.file.path">{{ preview.file.name }}</span>
+        <span v-if="shownPath !== preview.file.name" class="path" :title="preview.file.path">{{ shownPath }}</span>
+      </span>
+      <Popover v-if="outline.length > 1" ref="outlineMenu" placement="down" align="end" :width="280">
+        <template #trigger="{ toggle }">
+          <button type="button" class="ico" :title="t('ui.preview.outline')" :aria-label="t('ui.preview.outline')" @click="toggle">
+            <ListTree :size="15" />
+          </button>
+        </template>
+        <div class="outline">
+          <button
+            v-for="(o, i) in outline"
+            :key="i"
+            type="button"
+            class="outline-item"
+            :class="`lv${o.level - outlineTop}`"
+            :style="{ paddingLeft: 10 + (o.level - outlineTop) * 14 + 'px' }"
+            @click="jump(o)"
+          >
+            {{ o.text }}
+          </button>
+        </div>
+      </Popover>
       <button v-if="editable" type="button" class="ico" :title="t('ui.doc.openInCanvas')" @click="openDocument(currentConv!.id, preview.file.path)">
         <PenLine :size="15" />
       </button>
@@ -116,6 +198,9 @@ function onKeyResize(e: KeyboardEvent) {
       </button>
     </header>
 
+    <div class="split">
+    <FilesTab v-if="canTree && treeOpen" compact :active-path="preview.file.path" class="tree" />
+    <div class="col">
     <nav v-if="sections.length > 1 && doc?.kind !== 'slides'" class="tabs">
       <button
         v-for="(s, i) in sections"
@@ -206,6 +291,8 @@ function onKeyResize(e: KeyboardEvent) {
 
       <p v-else class="hint">{{ preview.error || t('ui.preview.unsupported') }}</p>
     </div>
+    </div>
+    </div>
   </aside>
 </template>
 
@@ -247,8 +334,124 @@ header {
   padding: 10px 12px;
   border-bottom: 1px solid var(--line);
 }
-.name {
+.title {
+  display: flex;
   flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.path {
+  overflow: hidden;
+  color: var(--ink-faint);
+  font-family: var(--font-code);
+  font-size: calc(11.5px * var(--font-scale));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+}
+.ico.on {
+  background: var(--thread-wash);
+  color: var(--thread);
+}
+.file-tabs {
+  display: flex;
+  gap: 2px;
+  overflow-x: auto;
+  padding: 6px 8px 0;
+  border-bottom: 1px solid var(--line);
+  scrollbar-width: thin;
+}
+.file-tab {
+  display: flex;
+  flex: none;
+  align-items: center;
+  max-width: 180px;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 7px 7px 0 0;
+  color: var(--ink-soft);
+}
+.file-tab.on {
+  border-color: var(--line);
+  background: var(--cloth-sunk);
+  color: var(--ink);
+}
+.file-tab-main {
+  overflow: hidden;
+  padding: 5px 4px 5px 10px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: calc(12.5px * var(--font-scale));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.file-tab-x {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-right: 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink-faint);
+  cursor: pointer;
+}
+.file-tab-x:hover {
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  color: var(--ink);
+}
+.split {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.split > .tree {
+  width: 220px;
+  flex: none;
+  border-left: 0;
+  border-right: 1px solid var(--line);
+}
+.col {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.outline {
+  display: flex;
+  flex-direction: column;
+  max-height: 60vh;
+  overflow-y: auto;
+  padding: 4px;
+}
+.outline-item {
+  overflow: hidden;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  font-size: calc(13px * var(--font-scale));
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.outline-item.lv0 {
+  font-weight: 600;
+}
+.outline-item:not(.lv0) {
+  color: var(--ink-soft);
+}
+.outline-item:hover {
+  background: var(--cloth-sunk);
+  color: var(--ink);
+}
+.name {
   overflow: hidden;
   font-size: calc(13.5px * var(--font-scale));
   font-weight: 600;

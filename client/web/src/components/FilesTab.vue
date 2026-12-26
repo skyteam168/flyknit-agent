@@ -13,6 +13,9 @@ import RepoPanel from './RepoPanel.vue'
  * 列表和路径都由宿主按工作区校验，跳不出工作区。
  */
 const { t, locale } = useI18n()
+/** compact：放在预览左边并排（task.md B2）：不显示仓库卡片和底部说明，正在预览的文件高亮 */
+const props = defineProps<{ compact?: boolean; activePath?: string }>()
+const isActive = (e: WorkspaceEntry) => !!props.activePath && e.fullPath.toLowerCase() === props.activePath.toLowerCase()
 
 const conv = computed(() => current.value?.id ?? '')
 const rootName = computed(() => (current.value?.workspace ?? '').split(/[\\/]/).filter(Boolean).pop() ?? '')
@@ -156,7 +159,7 @@ function tip(e: WorkspaceEntry) {
 </script>
 
 <template>
-  <aside class="files" :aria-label="t('ui.files.title')">
+  <aside class="files" :class="{ compact }" :aria-label="t('ui.files.title')">
     <header class="head">
       <FolderTree :size="15" />
       <strong :title="current?.workspace ?? ''">{{ rootName || t('ui.files.title') }}</strong>
@@ -164,7 +167,7 @@ function tip(e: WorkspaceEntry) {
       <button type="button" class="icon" :title="t('ui.files.refresh')" @click="refresh"><RefreshCw :size="14" /></button>
       <button type="button" class="icon" :title="t('ui.files.reveal')" @click="current?.workspace && openPath(current.workspace)"><FolderOpen :size="14" /></button>
     </header>
-    <RepoPanel v-if="state.app?.developerTools && conv" :conversation-id="conv" />
+    <RepoPanel v-if="!compact && state.app?.developerTools && conv" :conversation-id="conv" />
     <label class="search">
       <Search :size="14" />
       <input v-model="query" type="search" :placeholder="t('ui.files.search')" :aria-label="t('ui.files.search')" />
@@ -203,7 +206,7 @@ function tip(e: WorkspaceEntry) {
           v-for="r in rows"
           :key="r.entry.path"
           class="row"
-          :class="{ noise: r.entry.noise }"
+          :class="{ noise: r.entry.noise, active: isActive(r.entry) }"
           role="treeitem"
           :aria-expanded="r.entry.isDir ? !!dirs[r.entry.path]?.open : undefined"
           :title="tip(r.entry)"
@@ -226,11 +229,21 @@ function tip(e: WorkspaceEntry) {
         <p v-if="dirs['']?.truncated" class="empty small">{{ t('ui.files.truncated') }}</p>
       </template>
     </div>
-    <p class="hint">{{ t('ui.files.hint') }}</p>
+    <p v-if="!compact" class="hint">{{ t('ui.files.hint') }}</p>
   </aside>
 </template>
 
 <style scoped>
+.files.compact {
+  width: auto;
+}
+.row.active {
+  background: var(--thread-wash);
+}
+.row.active .name {
+  color: var(--thread);
+  font-weight: 600;
+}
 .files {
   display: flex;
   flex-direction: column;

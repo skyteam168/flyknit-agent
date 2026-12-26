@@ -1720,6 +1720,7 @@ const zh = {
       more: '更多操作',
     },
     preview: {
+      closeTab: '关掉这个文件', outline: '大纲（按标题跳）', showTree: '在旁边显示文件树', hideTree: '收起文件树',
       pdfPages: '共 {n} 页', pdfLoading: '正在打开 PDF…', pdfFailed: 'PDF 打开失败：{error}', zoomIn: '放大', zoomOut: '缩小',
       close: '关闭预览',
       openInEditor: '在编辑器里打开（可以改）',
@@ -5394,6 +5395,7 @@ const vi: Messages = {
       more: 'Thêm thao tác',
     },
     preview: {
+      closeTab: 'Đóng tệp này', outline: 'Mục lục (nhảy theo tiêu đề)', showTree: 'Hiện cây thư mục bên cạnh', hideTree: 'Ẩn cây thư mục',
       pdfPages: '{n} trang', pdfLoading: 'Đang mở PDF…', pdfFailed: 'Không mở được PDF: {error}', zoomIn: 'Phóng to', zoomOut: 'Thu nhỏ',
       close: 'Đóng xem trước',
       openInEditor: 'Mở trong trình soạn thảo (sửa được)',
@@ -9073,6 +9075,7 @@ const en: Messages = {
       more: 'More actions',
     },
     preview: {
+      closeTab: 'Close this file', outline: 'Outline (jump to a heading)', showTree: 'Show the file tree alongside', hideTree: 'Hide the file tree',
       pdfPages: '{n} pages', pdfLoading: 'Opening PDF…', pdfFailed: 'Could not open this PDF: {error}', zoomIn: 'Zoom in', zoomOut: 'Zoom out',
       close: 'Close preview',
       openInEditor: 'Open in editor (editable)',
