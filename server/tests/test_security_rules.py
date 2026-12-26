@@ -168,6 +168,8 @@ def test_a_setting_only_exists_if_something_enforces_it():
         "developer_tools",
         # 客户端 SubAgentRunner.Enabled 读它：主助手有没有 spawn_agent
         "subagents",
+        # 客户端 WorkspaceSnapshotRunExtension 读它：开发者工具的任务每轮开始前拍工作区快照（审计 S-04）
+        "workspace_snapshots",
         # 客户端 ProjectRunExtension 读它：项目记忆（project_remember、项目里记下的给不给 AI）
         "project_memory",
         # 命令行 flyknit.exe（HeadlessAccess.Problem）读它：关着时 flyknit -p 和 flyknit acp 都不执行任务

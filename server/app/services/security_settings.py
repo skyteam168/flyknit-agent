@@ -490,6 +490,11 @@ SETTINGS: tuple[Setting, ...] = (
              "关掉后不再记、也不再给 AI 看，已经记下的留在项目里。默认关闭。",
     ),
     Setting(
+        key="workspace_snapshots", kind="bool", default=False, locked=True,
+        title="工作区快照（改坏了能一键回去）",
+        risk="打开后，开了开发者工具的办事任务每一轮开始前，给工作区拍一张快照（存在这台电脑的数据目录里，用单独的 git 仓库，不碰项目自己的 git、不在项目里留文件；.gitignore 里的和 node_modules 这类大目录不拍）。AI 改坏了，员工可以在侧面板「快照」里一键回到某一轮之前；恢复前会先把当前状态再拍一张，恢复也能撤回；之后新建的文件不删，列出来让员工决定。AI 不能自己恢复。文件超过 2 万个或 500 MB、磁盘根 / 用户目录 / 系统目录不拍。会多占一些磁盘。默认关闭。",
+    ),
+    Setting(
         key="cli_access", kind="bool", default=False, locked=True,
         title="命令行 / IDE 接入",
         risk="打开后，这台电脑可以用 flyknit 命令行（flyknit -p \"要做的事\"，给脚本和 CI 用）和 ACP 服务（flyknit acp，"

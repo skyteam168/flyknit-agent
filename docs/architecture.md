@@ -952,6 +952,23 @@ WebView2 中的页面通过 `window.chrome.webview.postMessage` 发送 JSON 消�
 
 完整列表见 `client/web/src/bridge.ts` 与 `client/src/Flyknit.Client/Bridge/WebBridge.cs`，两边需保持一致。
 
+## 工作区快照（开发者工具任务）
+
+审计 S-04。`write_file` / `edit_file` 的单文件备份（`FileBackup`）只能一个一个找回；开发者工具的任务一轮里常常改十几个文件，
+改坏了想整体回去没有办法。参照 Gemini CLI 的 shadow git，加了整体快照，**只在 `code` 场景**（开了开发者工具的办事任务）用。
+
+- 开关：安全中心 `workspace_snapshots`（默认关、锁定，全厂 / 部门 / 单台）。客户端 `SecuritySettings.WorkspaceSnapshots`。
+- 代码：`Flyknit.Core/Snapshots/WorkspaceSnapshots.cs`（拍 / 列 / 恢复 / 清空）、`WorkspaceSnapshotRunExtension`（每轮开始前拍）、
+  `WorkspaceSnapshotFeature`（桥接 `snapshot.status / list / restore / clear`）；界面 `client/web/src/features/snapshots`（侧面板「快照」标签）。
+- 存哪：`%APPDATA%\Flyknit\snapshots\<工作区路径哈希>`，一个单独的 bare git 仓库，用 `--git-dir` / `--work-tree` 指向工作区：
+  不碰项目自己的 `.git`、不在工作区里留文件；项目的 `.gitignore` 照样生效，另外固定跳过 `node_modules`、`.venv` 等大目录。
+  不上传、不同步。
+- 什么时候拍：`code` 场景、办事模式、有工作区、不是只读的一轮（计划模式 / 预演）时，每轮开始前拍一张；没变化不新建。
+  文件超过 2 万个或 500 MB、快照仓库超过 2 GB、磁盘根 / 用户目录 / 系统目录（同 `TrustedFolders.Ineligible`）、没装 git 时不拍，只记日志，不影响任务。
+- 恢复：**只由员工在界面上点**，AI 没有恢复的工具。恢复前先把当前状态拍一张（「恢复前自动保存」），所以恢复也能撤回；
+  只把快照里的文件写回去，之后新建的文件不删，列出来让员工决定。开关关掉后不再拍，以前拍的照样能恢复、能清空。
+- 安全：恢复是员工自己的操作，不经过命令确认（和改动记录里的「撤销」一样）；快照里的提交说明只有这一轮的任务说明和对话编号。
+
 ## 沙箱任务（本机 Docker）
 
 开了「开发者工具」和「沙箱任务」（安全中心，默认关）后，办事对话可以打开「沙箱」：
