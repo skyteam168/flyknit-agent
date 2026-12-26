@@ -336,6 +336,10 @@ public sealed partial class AgentLoop
             var summaryText = p.DecisionText == "reviewed" && audit.Summary.Length > 0 ? audit.Summary + "｜" + result.Output : result.Output;
             audit.Summary = summaryText.Length > 500 ? summaryText[..500] : summaryText;
             _audit.Record(audit);
+            // 审计 R-05：结果一拿到就先记进断点（打过码的摘要 + 产出文件），再通知界面、检查产出文件。
+            // 以前要等收尾全做完才更新，这中间程序被关，「继续」时只知道它开始了、不知道做成了什么。
+            checkpoint.ToolExecuted(call.Id, result.Ok, result.Output, result.Outputs);
+            SaveCheckpoint();
 
             obs.OnToolFinished(call, result, p.DecisionText);
             ctx.Hooks?.After(HookCallOf(call, ctx), result.Ok, result.Output);

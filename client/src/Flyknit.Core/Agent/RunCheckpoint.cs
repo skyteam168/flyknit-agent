@@ -42,6 +42,19 @@ public sealed class RunCheckpoint
         }
     }
 
+    /// <summary>工具已经执行完、结果拿到了（收尾还没做完）：记下结果开头和产出文件，「继续」时 AI 知道这一步做成了什么。</summary>
+    public void ToolExecuted(string callId, bool ok, string output, IReadOnlyList<string> outputs)
+    {
+        lock (_gate)
+        {
+            if (LastTool is { } last && last.CallId == callId)
+            {
+                var files = outputs.Count == 0 ? "" : "；产出：" + string.Join("、", outputs.Take(5)) + (outputs.Count > 5 ? $" 等 {outputs.Count} 个" : "");
+                LastTool = last with { State = ok ? "ok" : "failed", Result = Clip(output.ReplaceLineEndings(" ").Trim(), 300) + files };
+            }
+        }
+    }
+
     public void ToolFinished(string callId, bool ok)
     {
         lock (_gate)
@@ -126,7 +139,8 @@ public sealed class RunCheckpoint
         {
             sb.AppendLine(last.State == "started"
                 ? $"最后一个操作 {last.Name}（{last.Summary}）开始后程序就关了，不知道有没有执行完、可能只做了一半：先核对它的结果（文件在不在、内容对不对），不要直接重做。"
-                : $"最后一个操作 {last.Name}（{last.Summary}）已{(last.State == "ok" ? "完成" : "失败")}。");
+                : $"最后一个操作 {last.Name}（{last.Summary}）已{(last.State == "ok" ? "完成" : "失败")}"
+                  + (string.IsNullOrEmpty(last.Result) ? "。" : $"，结果：{last.Result}"));
         }
         sb.Append(cp.Stage.Length > 0 ? $"从「{cp.Stage}」接着做，" : "");
         sb.Append("已经完成的步骤不要重做；做完后照常总结。");
@@ -146,4 +160,8 @@ public sealed record CheckpointTool(
     [property: JsonPropertyName("callId")] string CallId,
     [property: JsonPropertyName("name")] string Name,
     [property: JsonPropertyName("summary")] string Summary,
-    [property: JsonPropertyName("state")] string State);
+    [property: JsonPropertyName("state")] string State)
+{
+    /// <summary>结果开头（已打码）和产出文件。老版本留下的断点没有这一项。</summary>
+    [JsonPropertyName("result")] public string? Result { get; init; }
+}

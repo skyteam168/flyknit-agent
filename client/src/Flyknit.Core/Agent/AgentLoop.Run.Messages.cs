@@ -78,6 +78,8 @@ public sealed partial class AgentLoop
             newMessages.LastOrDefault(m => m.Role == ChatRole.Tool && m.ToolCallId == call.Id);
 
         // 暂停前的收尾回答：不带工具，模型只能用文字说明情况。出错就算了，暂停照常
+        // 预算停下后也会调这一次、不再查预算（审计 B-03，设计如此）：最多多一次不带工具的短调用，换员工看得懂的说明；
+        // 用量照常计入，可以用 WrapUpOnPause 关掉
         async Task WrapUpAsync(string note)
         {
             if (!_options.WrapUpOnPause || ct.IsCancellationRequested

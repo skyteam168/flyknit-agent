@@ -115,6 +115,48 @@ public sealed class RunCheckpointTests : IDisposable
     }
 
     [Fact]
+    public async Task TheResultIsSavedBeforeTheScreenIsToldTheToolFinished()
+    {
+        // 审计 R-05：模拟「工具执行完、收尾还没做完程序就没了」——界面收到完成通知那一刻，最后落盘的断点里已经有结果
+        var snapshots = new List<string>();
+        var file = Path.Combine(_dir, "产量.txt");
+        File.WriteAllText(file, "三号机今日产量 1250 双");
+        var gateway = new Gateway(Call("read_file", new { path = file }), new ChatTurn { Content = "好了" });
+        var loop = new AgentLoop(gateway, ToolRegistry.CreateDefault(), new Confirm()) { Checkpoint = snapshots.Add };
+        var observer = new SnapshotAtFinish(snapshots);
+
+        await loop.RunAsync(new List<ChatMessage> { ChatMessage.User("读一下") }, Scenes.Agent, Ctx(), observer, true, CancellationToken.None);
+
+        var atCrash = RunCheckpoint.Parse(observer.Seen!)!;
+        Assert.Equal("ok", atCrash.LastTool!.State);
+        Assert.Contains("1250", atCrash.LastTool.Result);
+        var note = RunCheckpoint.ResumeNote(atCrash);
+        Assert.Contains("已完成，结果：", note);
+        Assert.Contains("1250", note);
+        Assert.DoesNotContain("先核对它的结果", note);
+    }
+
+    [Fact]
+    public void OldCheckpointsWithoutAResultStillParse()
+    {
+        var cp = RunCheckpoint.Parse("""{"runId":"r","lastTool":{"callId":"x","name":"write_file","summary":"写 a.txt","state":"ok"}}""")!;
+        Assert.Null(cp.LastTool!.Result);
+        Assert.Contains("已完成。", RunCheckpoint.ResumeNote(cp));
+    }
+
+    private sealed class SnapshotAtFinish(List<string> snapshots) : IAgentObserver
+    {
+        public string? Seen;
+        public void OnContent(string delta) { }
+        public void OnReasoning(string delta) { }
+        public void OnAssistantMessage(ChatMessage message) { }
+        public void OnToolStarted(ToolCall call, string summary, PolicyDecision decision) { }
+        public void OnToolFinished(ToolCall call, ToolResult result, string decision) => Seen ??= snapshots.Last();
+        public void OnToolMessage(ChatMessage message) { }
+        public void OnPlanUpdated(IReadOnlyList<PlanItem> plan) { }
+    }
+
+    [Fact]
     public void ResumeNoteShowsPlanProgress()
     {
         var cp = new RunCheckpoint { Steps = 7, ToolCalls = 5 };
