@@ -117,6 +117,8 @@ onMounted(() => {
   if (props.run) attachRun(props.run.conversationId, props.run.runId, props.run.seed, write)
   else if (props.id) attachPty(props.id, write)
   term.onData(send)
+  // 选中文字时报给「问 AI」（features/askai）：xterm 的选中不在页面 DOM 里，页面自己看不到
+  term.onSelectionChange(() => window.dispatchEvent(new CustomEvent('flyknit:terminal-selection', { detail: term?.getSelection() ?? '' })))
   resize = new ResizeObserver(refit)
   resize.observe(host.value!)
   observer = new MutationObserver(() => term && (term.options.theme = theme()))

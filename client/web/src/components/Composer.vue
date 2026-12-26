@@ -791,6 +791,24 @@ watch(
   { immediate: true },
 )
 
+// 面板里选中一段点「问 AI」（features/askai）：作为引用放进输入框。已经写了一半的话不覆盖，接在后面
+function onQuote(e: Event) {
+  const value = (e as CustomEvent<string>).detail
+  if (!value) return
+  const before = text.value.trimEnd()
+  const start = before ? before.length + 2 : 0
+  const next = before ? `${before}\n\n${value}` : value
+  previewText.value = ''
+  text.value = next
+  void nextTick(() => {
+    resize()
+    box.value?.focus()
+    const hole = nextPlaceholder(next, start)
+    if (hole) box.value?.setSelectionRange(hole[0], hole[1])
+    else box.value?.setSelectionRange(next.length, next.length)
+  })
+}
+
 // 写在这里而不是 resize 旁边：placeholder 用到后面才声明的 previewText，提前读会出错（提示文字整个不见）
 watch(() => placeholder.value, () => nextTick(resize))
 
@@ -798,6 +816,7 @@ const focus = () => box.value?.focus()
 let offSpeech: (() => void) | null = null
 onMounted(() => {
   window.addEventListener('flyknit:focus-input', focus)
+  window.addEventListener('flyknit:insert-quote', onQuote)
   offSpeech = onSpeechText(insert)
   focus()
   if (box.value && typeof ResizeObserver !== 'undefined') {
@@ -816,6 +835,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   widthWatcher?.disconnect()
   window.removeEventListener('flyknit:focus-input', focus)
+  window.removeEventListener('flyknit:insert-quote', onQuote)
   offSpeech?.()
   // 组件卸载时还在录，就别留着麦克风开着
   if (state.speech.phase !== 'idle') cancelSpeech()

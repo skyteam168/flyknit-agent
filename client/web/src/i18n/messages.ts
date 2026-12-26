@@ -2562,6 +2562,12 @@ const zh = {
       truncated: "文件太多，只列出前 500 个",
       hint: "点文件在右侧预览；悬停可以加到输入框、改 Markdown、在文件夹中显示。",
     },
+    askai: {
+      button: '问 AI',
+      hint: '把选中的这段作为引用放进输入框',
+      fill: '关于「{source}」里的这一段：\n{text}\n\n[你的问题]',
+      truncated: '>（太长了，后面省略）',
+    },
     follow: {
       label: '跟随 AI',
       on: '跟随 AI：开（AI 改到哪个文件、跑起命令，面板跟过去；点一下关掉）',
@@ -6244,6 +6250,12 @@ const vi: Messages = {
       truncated: "Quá nhiều tệp, chỉ liệt kê 500 tệp đầu",
       hint: "Bấm tệp để xem trước bên phải; rê chuột để thêm vào ô nhập, sửa Markdown, hiện trong thư mục.",
     },
+    askai: {
+      button: 'Hỏi AI',
+      hint: 'Đưa đoạn đã chọn vào ô nhập làm trích dẫn',
+      fill: 'Về đoạn này trong «{source}»:\n{text}\n\n[Câu hỏi của bạn]',
+      truncated: '> (quá dài, phần sau đã lược bớt)',
+    },
     follow: {
       label: 'Theo AI',
       on: 'Theo AI: bật (AI sửa tệp nào, chạy lệnh gì thì khung bên phải chuyển theo; bấm để tắt)',
@@ -9923,6 +9935,12 @@ const en: Messages = {
       tooMany: "Too many results; only the first ones are shown. Try a more specific name",
       truncated: "Too many files; only the first 500 are shown",
       hint: "Click a file to preview it on the right; hover to add it to the input box, edit Markdown or show it in its folder.",
+    },
+    askai: {
+      button: 'Ask AI',
+      hint: 'Put the selected passage into the input box as a quote',
+      fill: 'About this passage in “{source}”:\n{text}\n\n[Your question]',
+      truncated: '> (too long, the rest was left out)',
     },
     follow: {
       label: 'Follow AI',
