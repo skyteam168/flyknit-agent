@@ -17,6 +17,10 @@ public sealed partial class AgentLoop
 
     public const string LeakRetryNotice = "模型返回的格式不对，正在重新生成回答…";
 
+    /// <summary>模型把工具调用写坏在正文里时，每步最多提醒重答几次、整轮最多几次（审计 G-04）。</summary>
+    internal const int MaxMarkupRetriesPerStep = 2;
+    internal const int MaxMarkupRetries = 6;
+
     /// <summary>回答读到一半断了、自动重新要一次时给员工的提示（审计 G-03）。</summary>
     public const string StreamRetryNotice = "和模型服务的连接中途断了，正在重新生成这一步的回答…";
 

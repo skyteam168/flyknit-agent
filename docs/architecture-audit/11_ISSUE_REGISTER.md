@@ -58,7 +58,7 @@
 | C-06 | Context | token 估算校准只往大调 | P3 | Confirmed | — | 05 |
 | M-03 | Memory | 没有项目级记忆 | P3 | Confirmed | — | 06 |
 | M-04 | Memory | 每次写入都全量读取 + 和 md 文件同步 | P3 | Confirmed | — | 06 |
-| G-04 | Gateway | 文本写法的调用只重试 1 次 | P3 | Confirmed | — | 07 |
+| G-04 | Gateway | 文本写法的调用只重试 1 次 | P3 | Confirmed | 已修复：原来是整轮只重试 1 次，改为每步最多 2 次、整轮最多 6 次 | 07 |
 | A-03 | Multi-Agent | 子代理不在服务端登记 | P3 | Confirmed | — | 08 |
 | S-03 | Security | `config_events` 是进程内的（并入 P1-04） | P3 | Confirmed | — | 09 |
 | S-04 | Security | 没有整体文件快照 | P3 | Confirmed | — | 09 |

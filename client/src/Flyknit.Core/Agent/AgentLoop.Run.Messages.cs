@@ -140,11 +140,17 @@ public sealed partial class AgentLoop
             }
             step.Status = "warning";
             step.Summary = tools is null ? "对话模式下模型想调用工具，已去掉调用标记" : $"认不出的工具调用：{string.Join("、", calls.Select(c => c.Name).Distinct())}";
-            if (!markupRetried)
+            // 提醒后再要一次回答（审计 G-04：以前整轮只重试一次，长任务里第二次写坏就只能拿到一段去掉标记的空话）。
+            // 每步最多 MaxMarkupRetriesPerStep 次、整轮最多 MaxMarkupRetries 次，防止模型一直写坏时无限重试烧 token。
+            // 不往界面流式输出（前面那段已经流出去了），新回答出来后整条替换
+            var usageSoFar = leaked.Usage;
+            for (var attempt = 0; attempt < MaxMarkupRetriesPerStep && markupRetries < MaxMarkupRetries; attempt++)
             {
-                // 提醒一次再要一次回答。不往界面流式输出（前面那段已经流出去了），新回答出来后整条替换
-                markupRetried = true;
-                observer.OnNotice(LeakRetryNotice);
+                markupRetries++;
+                if (attempt == 0)
+                {
+                    observer.OnNotice(LeakRetryNotice);
+                }
                 try
                 {
                     var retry = await _gateway.CompleteAsync(new ChatRequest
@@ -156,21 +162,31 @@ public sealed partial class AgentLoop
                         ModelId = modelId,
                         ConversationId = ctx.ConversationId,
                     }, null, ct);
-                    // 两次请求的用量都算上（外面按返回的这一轮累计）
-                    var both = Sum(leaked.Usage, retry.Usage);
+                    // 每次请求的用量都算上（外面按返回的这一轮累计）
+                    usageSoFar = Sum(usageSoFar, retry.Usage);
                     if (retry.ToolCalls.Count > 0 || !ToolMarkup.Contains(retry.Content))
                     {
-                        step.Summary += "；提醒后重新回答";
-                        return WithContent(retry, retry.Content, retry.ToolCalls, both);
+                        step.Summary += attempt == 0 ? "；提醒后重新回答" : $"；提醒 {attempt + 1} 次后重新回答";
+                        return WithContent(retry, retry.Content, retry.ToolCalls, usageSoFar);
                     }
-                    clean = ToolMarkup.Extract(retry.Content).Text;
-                    leaked = WithContent(leaked, leaked.Content, leaked.ToolCalls, both);
+                    // 又写进了正文：这次认得出来就直接用
+                    var (retryClean, retryCalls) = ToolMarkup.Extract(retry.Content);
+                    var retryMapped = tools is null ? new List<ToolCall>() : retryCalls.Select(MapLeakedCall).OfType<ToolCall>().ToList();
+                    if (retryCalls.Count > 0 && retryMapped.Count == retryCalls.Count)
+                    {
+                        step.Summary += $"；重答后识别：{string.Join("、", retryMapped.Select(c => c.Name))}";
+                        return WithContent(retry, retryClean, retryMapped, usageSoFar);
+                    }
+                    clean = retryClean;
+                    calls = retryCalls;
                 }
                 catch (GatewayException ex)
                 {
                     step.Summary += $"；重试失败：{ex.Message}";
+                    break;
                 }
             }
+            leaked = WithContent(leaked, leaked.Content, leaked.ToolCalls, usageSoFar);
             return WithContent(leaked, clean.Length > 0 ? clean : tools is null ? ChatModeFallback : AgentModeFallback, Array.Empty<ToolCall>());
         }
 
