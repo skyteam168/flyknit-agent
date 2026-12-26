@@ -35,7 +35,7 @@
 | **P1-07** | Eval | 回归题集只有单句短任务，测不到长任务能力（R-01 因此长期没被发现） | **P1** | Confirmed | 已实现 A / B / C 三题（`server/long_eval`），不进 CI | 10 |
 | P1-01 | Server | 网关 `chat_completions` 单函数 320 行，约 10 个功能分支 | P2 | Confirmed | 已修复：准入和记账拆到 `services/gateway_pipeline.py`，行为不变 | 下文 |
 | P1-02 / R-04 | Client | `AgentHost.RunAsync` 508 行，4 项能力没走运行扩展 | P2 | Confirmed | 部分：后台命令、浏览器已迁成运行扩展；开发者工具 / 沙箱 / 计划模式要换场景或换工具表，超出「只能加」的约定，未迁 | 04 |
-| P1-04 | Server | 进程内状态（配置推送、登录限流、通道、手机中枢等）决定了只能单实例 | P2 | Confirmed | 未修复 | 下文 |
+| P1-04 | Server | 进程内状态（配置推送、登录限流、通道、手机中枢等）决定了只能单实例 | P2 | Confirmed | 部分：文档写明单进程 + 多 worker 启动报错；登录限流进数据库要加表，未做 | 下文 |
 | P1-08 / C-05 | Context | 默认配置下摘要压缩几乎不触发 | P2 | **Not a Defect**（设计结果）；遗留风险是「这条路径没被日常使用验证过」 | 用题集覆盖 | 05 |
 | G-02 / B-02 | Gateway | 上游没给 usage 或中途断流时，每日额度不计 | P2 | Confirmed | 已修复（已合并）：没有 usage 时按字符估算（和子任务预算同一套）记进每日额度和统计，断流、停止、上游不发 usage 都算；没有加 `estimated` 标记（要改表结构，未做，只写日志） | 07 |
 | G-03 | Gateway | 读到一半断流不重试，长任务被一次抖动打断 | P2 | Confirmed | 已修复（已合并）：网关把「回答开始后才断」标成 MidStream，AgentLoop 这一步重新要一次（还没执行工具，安全），每步一次、整轮最多 3 次 | 07 |
@@ -60,7 +60,7 @@
 | M-04 | Memory | 每次写入都全量读取 + 和 md 文件同步 | P3 | Confirmed | 不改：实测 1 万条时单次写入约 3ms（Linux 容器），远低于 50ms 目标 | 06 |
 | G-04 | Gateway | 文本写法的调用只重试 1 次 | P3 | Confirmed | 已修复：原来是整轮只重试 1 次，改为每步最多 2 次、整轮最多 6 次 | 07 |
 | A-03 | Multi-Agent | 子代理不在服务端登记 | P3 | Confirmed | — | 08 |
-| S-03 | Security | `config_events` 是进程内的（并入 P1-04） | P3 | Confirmed | — | 09 |
+| S-03 | Security | `config_events` 是进程内的（并入 P1-04） | P3 | Confirmed | 同 P1-04 | 09 |
 | S-04 | Security | 没有整体文件快照 | P3 | Confirmed | — | 09 |
 | S-06 | Security | 日常办事没有 OS 级隔离（设计取舍） | P3 | Confirmed | 暂不处理 | 09 |
 

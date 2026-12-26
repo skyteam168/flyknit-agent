@@ -1,6 +1,8 @@
 import asyncio
 import io
 import logging
+import os
+import sys
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import NamedTuple
@@ -60,6 +62,31 @@ def unparsable_env_lines(env_file: Path) -> list[BadEnvLine]:
     return bad
 
 
+def worker_count(argv: list[str], env: dict) -> int:
+    """从启动参数 / 环境变量看这个服务开了几个 worker（审计 P1-04）。看不出来就当 1。
+
+    uvicorn 的 worker 是 spawn 出来的子进程，子进程里的 sys.argv 和父进程一样，所以每个 worker 自己都看得到 --workers。
+    gunicorn 用 -w / --workers；两者都认 WEB_CONCURRENCY。
+    """
+    count = 1
+    for i, arg in enumerate(argv):
+        value = None
+        if arg in ("--workers", "-w") and i + 1 < len(argv):
+            value = argv[i + 1]
+        elif arg.startswith("--workers="):
+            value = arg.split("=", 1)[1]
+        if value is not None and value.isdigit():
+            count = max(count, int(value))
+    concurrency = str(env.get("WEB_CONCURRENCY") or "")
+    if concurrency.isdigit():
+        count = max(count, int(concurrency))
+    return count
+
+
+#: 只在单个进程里的状态（docs/architecture.md「部署：只能单 worker」）
+SINGLE_PROCESS_STATE = "配置推送、登录失败计数、钉钉 / 企业微信通道、手机中枢、执行池调度"
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
@@ -67,6 +94,10 @@ async def lifespan(app: FastAPI):
     env_file = Path(__file__).resolve().parents[1] / ".env"
     log.info(".env 路径：%s（%s）", env_file, "已找到" if env_file.exists() else "不存在，使用默认配置")
     log.info("管理员令牌：%s****（共 %d 个字符）", settings.admin_token[:3], len(settings.admin_token))
+    if (workers := worker_count(sys.argv, dict(os.environ))) > 1:
+        # 这些状态都在进程内存里：配置推送只通知到同一个 worker、登录失败上限变成 N 倍、手机 / 通道连接要落在同一个进程
+        log.error("检测到 %d 个 worker：服务端只能单 worker 运行（%s 都在进程内存里），请去掉 --workers / WEB_CONCURRENCY",
+                  workers, SINGLE_PROCESS_STATE)
     for line in unparsable_env_lines(env_file):
         log.error(".env 第 %d 行没有生效，这一项用的是默认值 —— %s", line.number, line.hint)
     # 只点名真正还是默认值的那几项。原来不管哪个没改都念一遍「ADMIN_TOKEN / SECRET_KEY」，
