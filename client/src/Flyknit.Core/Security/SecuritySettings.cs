@@ -133,6 +133,9 @@ public sealed class SecuritySettings
     /// <summary>工作区快照（开发者工具的任务每轮开始前给整个工作区拍一张，员工能一键回去，见审计 S-04）。默认关闭。</summary>
     public const string WorkspaceSnapshots = "workspace_snapshots";
 
+    /// <summary>项目记忆（project_remember：AI 把只对某个项目有用的事记到项目里，见审计 M-03）。默认关闭。</summary>
+    public const string ProjectMemory = "project_memory";
+
     /// <summary>语音对话（服务端按它放行转写；客户端只用来决定唤醒词能不能开）。默认关闭。</summary>
     public const string VoiceChat = "voice_chat";
 

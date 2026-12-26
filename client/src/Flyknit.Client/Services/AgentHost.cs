@@ -575,7 +575,7 @@ public sealed partial class AgentHost : IDisposable
                 // 编码模式：员工正在看的项目、文件、位置 + 项目概况，放进本轮参考资料（Core/Code/EditorContext）
                 new Flyknit.Core.Code.EditorContextRunExtension(Code.Editors, Code.Handoffs),
                 // 项目：任务在某个项目的文件夹里时，第一次发消息带上项目目标和说明（Core/Projects）
-                new Flyknit.Core.Projects.ProjectRunExtension(Projects.Store),
+                new Flyknit.Core.Projects.ProjectRunExtension(Projects.Store, Security),
                 // 工作区快照：开发者工具的任务每轮开始前拍一张（Core/Snapshots，默认关）
                 new Flyknit.Core.Snapshots.WorkspaceSnapshotRunExtension(_snapshots, Security),
                 // 语言服务工具（code_diagnostics / go_to_definition / find_references / document_symbols）：开发者工具 + 信任的项目 + 装了语言服务
@@ -611,7 +611,9 @@ public sealed partial class AgentHost : IDisposable
                 new Flyknit.Core.Agent.SubAgents.SubAgentRunExtension(Security,
                     scope => new Flyknit.Core.Agent.SubAgents.SubAgentRunner(Server, scope.Confirm, () => AgentOptionsFor(scope.Conversation), _auditSink, Approvals, Store, DelegationEvents,
                             new Flyknit.Core.Agent.SubAgents.SubAgentLimits { MaxTokensSetting = SubtaskTokenCap })
-                        .WithTraceSerializer((trace, stop) => Bridge.TraceDto.Serialize(trace, stop)),
+                        .WithTraceSerializer((trace, stop) => Bridge.TraceDto.Serialize(trace, stop))
+                        // 跑完报服务端登记（审计 A-03）：只有数字，服务端按这台电脑的「子代理」开关决定收不收
+                        .WithRegistry(Server, message => Log.Warn(message)),
                     ChatExtraBody,
                     // 子代理能选的模型：和员工在输入框里能选的同一批（后台启用的），再去掉不能调用工具的；服务端还会再查是否启用
                     () => (_models ?? new List<ClientModel>()).Where(m => m.SupportsTools)

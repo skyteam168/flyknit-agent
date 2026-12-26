@@ -110,6 +110,12 @@ export async function removeReference(id: string, path: string) {
   await loadProjects()
 }
 
+/** 删一条项目记忆（AI 记错了、过时了） */
+export async function removeMemory(id: string, memoryId: string) {
+  await bridge.projectRemoveMemory(id, memoryId).catch(() => null)
+  await loadProjects()
+}
+
 export async function setPrimaryReference(id: string, path: string) {
   await bridge.projectSetPrimaryReference(id, path).catch(() => null)
   await loadProjects()

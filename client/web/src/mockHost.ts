@@ -2522,6 +2522,11 @@ const mockMigrationHistory: Record<string, unknown>[] = []
         }
         return { ok: true }
       }
+      case 'project.removeMemory': {
+        const x = mockProjects.find((y) => y.id === p.id) as { memories?: { id: string }[] } | undefined
+        if (x?.memories) x.memories = x.memories.filter((m) => m.id !== p.memoryId)
+        return { ok: true }
+      }
       case 'project.setPrimaryReference': {
         const x = mockProjects.find((y) => y.id === p.id) as { references?: { path: string; primary: boolean }[] } | undefined
         for (const r of x?.references ?? []) r.primary = r.path === p.path

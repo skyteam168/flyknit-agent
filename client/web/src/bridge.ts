@@ -635,6 +635,7 @@ class Bridge {
     this.call<{ ok: boolean; message: string; path?: string }>('project.addReference', { id, path }, undefined, 10 * 60_000)
   projectRemoveReference = (id: string, path: string) => this.call<{ ok: boolean }>('project.removeReference', { id, path })
   projectSetPrimaryReference = (id: string, path: string) => this.call<{ ok: boolean }>('project.setPrimaryReference', { id, path })
+  projectRemoveMemory = (id: string, memoryId: string) => this.call<{ ok: boolean }>('project.removeMemory', { id, memoryId })
   codeHandoff = (conversationId: string, from: string) => this.call<{ ok: boolean; message: string; summary?: string }>('code.handoff', { conversationId, from })
   /** 不带了（还在整理的也取消） */
   codeHandoffClear = (conversationId: string) => this.call<{ ok: boolean }>('code.handoffClear', { conversationId })

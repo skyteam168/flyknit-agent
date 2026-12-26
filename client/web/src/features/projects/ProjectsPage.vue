@@ -16,6 +16,7 @@ import {
   openProjectTask,
   projects,
   removeProject,
+  removeMemory,
   removeReference,
   saveProject,
   selectedProject,
@@ -164,6 +165,22 @@ function remove() {
               </li>
             </ul>
             <small>{{ t('ui.projects.refs.hint') }}</small>
+          </div>
+
+          <!-- 项目记忆：AI 在这个项目里记下的事（安全中心「项目记忆」开着才有），员工能看、能删 -->
+          <div v-if="p.memories?.length" class="refs">
+            <div class="refs-head">
+              <span>{{ t('ui.projects.memories.title') }}</span>
+              <span class="count">{{ p.memories.length }}/30</span>
+            </div>
+            <ul class="ref-list">
+              <li v-for="m in p.memories" :key="m.id">
+                <span class="ref-path" :title="m.text">{{ m.text }}</span>
+                <em v-if="m.userSaid" class="tag">{{ t('ui.projects.memories.userSaid') }}</em>
+                <button type="button" class="x" :title="t('ui.projects.memories.remove')" @click="removeMemory(p.id, m.id)"><X :size="13" /></button>
+              </li>
+            </ul>
+            <small>{{ t('ui.projects.memories.hint') }}</small>
           </div>
           <div class="about-actions">
             <button type="button" class="link danger" @click="remove"><Trash2 :size="13" /> {{ t('ui.projects.remove') }}</button>
