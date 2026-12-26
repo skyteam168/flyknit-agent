@@ -150,7 +150,7 @@ public sealed partial class AgentHost
         {
             return null;
         }
-        var context = new ContextManager(Server, "", summary, _contextLength, ContextOptionsNow(), enableSessionMemory: false)
+        var context = new ContextManager(Server, "", summary, _contextLength, ContextOptionsNow())
         {
             Scene = Scenes.Agent,
             ModelId = conv.ModelId,
@@ -199,7 +199,7 @@ public sealed partial class AgentHost
             summary = null;
         }
 
-        var context = new ContextManager(Server, "", summary, _contextLength, ContextOptionsNow(), enableSessionMemory: false)
+        var context = new ContextManager(Server, "", summary, _contextLength, ContextOptionsNow())
         {
             Scene = conv.Mode == ConversationMode.Chat ? Scenes.Chat : Scenes.Agent,
             ModelId = conv.ModelId,

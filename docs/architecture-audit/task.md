@@ -43,7 +43,7 @@
 | C1 | P1-03 | 路由之间互相 import：`mobile.require_mobile` 挪到 deps、`tool_rules.current` 挪到 services；`landing` ↔ `releases`、`plugins` 用别的路由的请求结构，评估后能小步挪的就挪 | ✅ 只挪位置、不改行为：手机令牌认证（`require_mobile`）挪到 `deps`；「电脑在不在」挪到 `services/channel_hub.computer_online`；工具规则读取挪到 `services/tool_rules_store`；员工端安装包的存放 / 最新版本挪到 `services/release_store`，拼安装包挪到 `services/client_package`；手机 App 安装包的存放 / 最新版本挪到 `services/mobile_release_store`。落地页、运维代理、手机、执行池、员工端配置不再 import 别的路由，原路由里保留原来的名字。**没挪的两处**：`plugins` 用 tool_rules / hooks / commands 路由里的请求结构校验插件包、`user_connectors` 用 mcp 路由的输出结构——都是单向引用、没有循环，挪过去要搬带校验器的数据结构，收益小，先不动。服务端测试 995 个全过 |
 | C2 | P1-02 | 开发者工具 / 沙箱 / 计划模式：运行扩展只能「加、收紧」，要迁就得给约定加「换场景」「换工具表」的口子。先写方案给你看，你同意再做 | ✅ 做法 A（不改「只能加、只能收紧」的约定）：开发者工具（工具 + 开发说明）迁成 `DeveloperToolsRunExtension`，计划模式 / 预演的说明迁成 `PlanModeRunExtension`；这一轮走不走 code 场景、只读一轮的权限封顶和只留只读工具仍在宿主（场景要在扩展准备前定；权限要在写「当前权限」前封顶，也不能因为少注册一个扩展就失效）；沙箱要替换工具，不迁，三处分支收成 `AgentHost.Sandbox.cs` 里的方法。命令行和桌面端共用 `DeveloperToolsRunExtension.ToolsFor` 判断（命令行没有扩展管道，开发说明仍走 PromptBuilder 的开关）。唯一行为差异：开发说明、计划模式说明从系统提示词中间挪到末尾 |
 | C3 | R-06 | 本机统计和服务端看板区分「token 用完」和「没进展」：要改上报字段（协议） | ⏸ |
-| C4 | C-03 / C-04 / M-01 | 没接上的组件：接上（默认关）还是删 | ⏸ |
+| C4 | C-03 / C-04 / M-01 | 没接上的组件：接上（默认关）还是删 | ✅ 删掉。先确认零引用：`PromptCacheOptimizer`、AutoDream 及只有它用的 `ContradictionDetector` / `MemoryCluster` / `MemoryGraph` / `MemoryTier` 产品代码里没人用；`SessionMemory` 只在 `ContextManager` 里、开关永远是关的。删了 7 个文件和 `ContextManager` 里走不到的分支（`enableSessionMemory` 参数一起去掉），压缩照旧同步生成摘要。服务端的 `session_memory` 用途名留着（老员工端可能还报、看板要认）。Core 测试全过；命令行真跑 C 题（2 万压缩线，压缩 24 次）100 分、没有虚假完成 |
 | C5 | M-05 | 量记忆的效果：命令行加评测用记忆开关，还是另写评测宿主 | ✅ 先做不改规则的一步：员工端「记忆指标」加一格「记忆的效果」，最近 30 天的办事任务按这一轮放没放长期记忆（记忆或历史任务）分两组，比完成率、点踩率、平均步数和 token。数据现成（记忆库的 `memory_injections` + 会话库的 `run_stats`，两个文件按消息编号在代码里对上），不改表、不改协议。是平常用下来的数字、不是对照实验，提示里写明。**没做的**：命令行加记忆开关跑对照评测（CLAUDE.md 规定命令行没有记忆，放开要你定）；服务端看板按记忆分组（要给效果排行加一列） |
 | C6 | A-03 / M-03 / S-04 / P1-04 登录限流进数据库 | 要改协议 / 加表 / 新功能 | ⏸ |
 
@@ -81,9 +81,9 @@
 
 | # | 编号 | 问题 | 做法 | 验收 | 状态 |
 | --- | --- | --- | --- | --- | --- |
-| 11 | C-03 | `PromptCacheOptimizer` 没有任何地方调用 | 先确认零引用；是的话删除（不是现有功能，只是没接上的代码） | 产品代码里没有零引用的这个类；全部测试通过 | ⏸ |
-| 12 | C-04 | `SessionMemory` 永远不启用 | 同上 | 同上 | ⏸ |
-| 13 | M-01 | AutoDream 等 5 个记忆组件（约 1,900 行）没有接入产品 | 二选一：① 接入，从「合并 + 冷数据清理」开始，加开关默认关；② 删掉 | 产品代码里不再有零引用的记忆组件 | ⏸ |
+| 11 | C-03 | `PromptCacheOptimizer` 没有任何地方调用 | 先确认零引用；是的话删除（不是现有功能，只是没接上的代码） | 产品代码里没有零引用的这个类；全部测试通过 | ✅ 已删（C4） |
+| 12 | C-04 | `SessionMemory` 永远不启用 | 同上 | 同上 | ✅ 已删（C4） |
+| 13 | M-01 | AutoDream 等 5 个记忆组件（约 1,900 行）没有接入产品 | 二选一：① 接入，从「合并 + 冷数据清理」开始，加开关默认关；② 删掉 | 产品代码里不再有零引用的记忆组件 | ✅ 已删（C4） |
 
 ## 第四组：结构重构（行为不变，有测试兜底）
 
