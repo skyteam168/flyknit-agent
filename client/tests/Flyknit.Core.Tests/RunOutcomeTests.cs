@@ -91,6 +91,19 @@ public class RunOutcomeTests
     }
 
     [Fact]
+    public void BudgetStopCarriesWhetherTokensRanOut()
+    {
+        // 审计 R-06：只有停在预算时带 budget_by_tokens；别的停止原因不带这个字段（老服务端看到的和以前一样）
+        var byTokens = RunOutcomeFeature.Build("m1", null, null, Array.Empty<string>(), new AgentRunResult { NewMessages = Array.Empty<ChatMessage>(), StopReason = AgentStopReason.Budget, BudgetByTokens = true });
+        var stalled = RunOutcomeFeature.Build("m2", null, null, Array.Empty<string>(), new AgentRunResult { NewMessages = Array.Empty<ChatMessage>(), StopReason = AgentStopReason.Budget });
+        var done = RunOutcomeFeature.Build("m3", null, null, Array.Empty<string>(), new AgentRunResult { NewMessages = Array.Empty<ChatMessage>(), StopReason = AgentStopReason.Completed, BudgetByTokens = true });
+        Assert.Contains("\"budget_by_tokens\":true", JsonSerializer.Serialize(byTokens));
+        Assert.Contains("\"budget_by_tokens\":false", JsonSerializer.Serialize(stalled));
+        Assert.DoesNotContain("budget_by_tokens", JsonSerializer.Serialize(done));
+        Assert.Equal("Budget", byTokens.StopReason);
+    }
+
+    [Fact]
     public async Task ReasonOnlyFromTheServerListAndOnlyForThumbsDown()
     {
         var server = new FakeServer();

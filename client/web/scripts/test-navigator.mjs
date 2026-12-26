@@ -133,9 +133,20 @@ try {
   await page.screenshot({ path: process.env.NAV_SHOT_DIR ? `${process.env.NAV_SHOT_DIR}/rail.png` : '/dev/null' }).catch(() => {})
 
   // 悬停展开
-  const rail = await page.locator('.chat-nav .lines').boundingBox()
-  await page.mouse.move(rail.x + rail.width / 2, rail.y + 20)
-  await page.waitForSelector('.flyout', { timeout: 2000 })
+  // 用 locator.hover：会等细线稳定、确认鼠标真落在它上面（不是被别的东西挡住）再移过去。
+  // 以前直接按量好的坐标挪鼠标、只等 2 秒，CI 机器忙时偶尔没触发 mouseenter 就超时了
+  const lines = page.locator('.chat-nav .lines')
+  for (let i = 0; i < 3 && !(await page.locator('.flyout').isVisible()); i++) {
+    if (i > 0) {
+      await page.mouse.move(5, 5) // 先移开再进来，重新触发 mouseenter
+      await page.waitForTimeout(400)
+    }
+    const box = await lines.boundingBox()
+    await lines.hover({ position: { x: box.width / 2, y: 20 }, timeout: 10000 })
+    await page.waitForSelector('.flyout', { timeout: 3000 }).catch(() => {})
+  }
+  await page.waitForSelector('.flyout', { timeout: 5000 })
+  const rail = await lines.boundingBox()
   await page.waitForTimeout(300) // 等展开动画走完再量
   const fly = await page.evaluate(() => {
     const f = document.querySelector('.flyout').getBoundingClientRect()

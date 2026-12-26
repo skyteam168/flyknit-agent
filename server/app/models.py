@@ -1935,7 +1935,8 @@ class RunOutcome(Base):
     expert_id: Mapped[str] = mapped_column(String(40), default="", server_default=text("''"), index=True)
     team_id: Mapped[str] = mapped_column(String(40), default="", server_default=text("''"), index=True)
     skills: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
-    #: Completed / MaxSteps / TooManyFailures / Cancelled / Stuck / Failed / Budget（员工端 AgentStopReason），认不出的记 Other
+    #: Completed / MaxSteps / TooManyFailures / Cancelled / Stuck / Failed / Budget（员工端 AgentStopReason），认不出的记 Other。
+    #: 新员工端停在预算时分开记 BudgetTokens（token 用完）/ BudgetStalled（连续几轮没进展），老员工端仍是 Budget
     stop_reason: Mapped[str] = mapped_column(String(24), default="", server_default=text("''"))
     steps: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
     tool_calls: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))

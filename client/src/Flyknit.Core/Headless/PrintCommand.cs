@@ -361,6 +361,8 @@ public static class PrintCommand
             ["ok"] = exit == ExitCodes.Ok,
             ["exit_code"] = exit,
             ["stop_reason"] = StopReasonName(result.StopReason),
+            // 停在预算时分清是 token 用完还是连续几轮没进展；别的停止原因是 null（新加的字段，老字段不变）
+            ["budget_by_tokens"] = result.StopReason == AgentStopReason.Budget ? result.BudgetByTokens : null,
             ["answer"] = answer,
             ["error"] = exit == ExitCodes.Ok ? null : ErrorText(result, gateway, exit, options.TimeoutSeconds),
             ["session_id"] = session.Id,

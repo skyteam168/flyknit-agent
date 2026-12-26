@@ -30,6 +30,11 @@ REASONS = ("wrong", "incomplete", "misunderstood", "slow", "unsafe", "other")
 REASON_LABELS = {"wrong": "结果不对", "incomplete": "没做完", "misunderstood": "没听懂意思", "slow": "太慢 / 绕路",
                  "unsafe": "操作不当", "other": "其他"}
 STOP_REASONS = ("Completed", "MaxSteps", "TooManyFailures", "Cancelled", "Stuck", "Failed", "Budget")
+#: 员工端停在 Budget 时带上 budget_by_tokens，这里分开记：token 用完 / 连续几轮没进展。
+#: 老员工端不带，照旧记 Budget（分不清，不猜）。都放得进原来的 stop_reason 列，不改表（审计 R-06）
+BUDGET_TOKENS = "BudgetTokens"
+BUDGET_STALLED = "BudgetStalled"
+RECORDED_STOPS = STOP_REASONS + (BUDGET_TOKENS, BUDGET_STALLED)
 KINDS = ("skill", "expert", "team")
 MAX_SKILLS = 20
 ID = re.compile(r"^[\w.\-\u0080-￿]{1,64}$")
@@ -76,13 +81,16 @@ async def record(session: AsyncSession, device: Device, data: dict) -> bool:
     expert, team, skills = await _known(session, str(data.get("expert_id") or "")[:40], str(data.get("team_id") or "")[:40],
                                         list(data.get("skills") or []))
     stop = str(data.get("stop_reason") or "")
+    by_tokens = data.get("budget_by_tokens")
+    if stop == "Budget" and isinstance(by_tokens, bool):
+        stop = BUDGET_TOKENS if by_tokens else BUDGET_STALLED
     row = await session.scalar(select(RunOutcome).where(RunOutcome.device_id == device.id, RunOutcome.message_id == message_id))
     if row is None:
         row = RunOutcome(device_id=device.id, message_id=message_id, day=datetime.now(timezone.utc).date().isoformat())
         session.add(row)
     row.department = device.department or ""
     row.expert_id, row.team_id, row.skills = expert, team, skills
-    row.stop_reason = stop if stop in STOP_REASONS else "Other"
+    row.stop_reason = stop if stop in RECORDED_STOPS else "Other"
     row.steps = _clamp(data.get("steps"), 10_000)
     row.tool_calls = _clamp(data.get("tool_calls"), 100_000)
     row.tokens = _clamp(data.get("tokens"), 2_000_000_000)
@@ -136,6 +144,10 @@ async def board(session: AsyncSession, kind: str, days: int) -> dict:
             "avg_tool_calls": round(sum(r.tool_calls for r in items) / n, 1) if n else 0.0,
             "avg_tokens": int(sum(r.tokens for r in items) / n) if n else 0,
             "unfinished": sum(1 for r in items if r.stop_reason != "Completed"),
+            # 停在预算的：token 用完 / 连续几轮没进展 / 老员工端报的分不清
+            "budget_tokens": sum(1 for r in items if r.stop_reason == BUDGET_TOKENS),
+            "budget_stalled": sum(1 for r in items if r.stop_reason == BUDGET_STALLED),
+            "budget_unknown": sum(1 for r in items if r.stop_reason == "Budget"),
             "up": sum(1 for r in items if r.rating > 0),
             "down": len(down),
             "reasons": [{"code": c, "label": REASON_LABELS.get(c, c), "count": k} for c, k in reasons.most_common()],
