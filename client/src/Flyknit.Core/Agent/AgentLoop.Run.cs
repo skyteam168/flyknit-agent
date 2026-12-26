@@ -55,6 +55,8 @@ public sealed partial class AgentLoop
         private Context.CompactionInfo? compaction;
         private readonly LoopGuard guard = new();
         private bool markupRetried;      // 正文里的调用标记认不出来时，只提醒重答一次
+        private bool deliveryChecked;    // 交付前核对只提醒一次
+        private int producedBeforeRound; // 上一轮结束时有几个产出文件：这一轮有没有新产出
         private int steps;
         private int toolCalls;
         private int actions;               // 除了更新计划以外的操作次数
@@ -229,6 +231,28 @@ public sealed partial class AgentLoop
             }
             AddRoundNudges();
             return await CheckStopAsync() ?? AddStepNotes(step);
+        }
+
+        /// <summary>
+        /// 交付前核对：长任务（这一轮工具调用够多、或压缩过上下文）里第一次出现新的产出文件时——多半是最终结果——
+        /// 在这一步的工具结果后面提醒一次：先回原文件抽查几条、改正后再交差。只提醒一次，不拦截。
+        /// 为什么：长任务评测里模型以「完成」结束、结果却不对的情况很多——一次读几份文件时会记进原文里没有的条目，
+        /// 回答里还说「交叉核对过」。系统不知道正确答案，能做的是让它在交差前真的回原文件看一遍。
+        /// 放在工具结果里而不是另加一条消息：和其他【系统提醒】一样，不改对话记录的格式、界面上不多出一条「用户消息」。
+        /// </summary>
+        private void AddDeliveryCheck()
+        {
+            var fresh = _produced.Count > producedBeforeRound;
+            producedBeforeRound = _produced.Count;
+            if (deliveryChecked || !fresh || !_options.VerifyOutputs || _options.DeliveryCheckAfterCalls <= 0
+                || (toolCalls < _options.DeliveryCheckAfterCalls && compaction is null)
+                || newMessages.LastOrDefault(m => m.Role == ChatRole.Tool) is not { } lastTool)
+            {
+                return;
+            }
+            deliveryChecked = true;
+            lastTool.Content += DeliveryCheckText(TaskPlan.HasOpenSteps(ctx.Plan));
+            using var step = trace.Begin("verify", "交付前核对", $"{toolCalls} 次操作后出现新的产出文件，提醒交差前回原文件抽查");
         }
 
         /// <summary>调模型之前：暂停闸门、停止、接上插话、刷新工具清单、全局预算。</summary>
@@ -528,6 +552,7 @@ public sealed partial class AgentLoop
         /// <summary>这一轮工具做完后的提醒：还没列计划、计划一直不勾、连着失败。只提醒，不拦截，附在最后一个工具结果后面。</summary>
         private void AddRoundNudges()
         {
+            AddDeliveryCheck();
             // 规划提醒：只提醒，不拦截，每种情况至多一次，不影响失败计数
             if (_options.PlanGuidance && newMessages.LastOrDefault(m => m.Role == ChatRole.Tool) is { } lastTool)
             {

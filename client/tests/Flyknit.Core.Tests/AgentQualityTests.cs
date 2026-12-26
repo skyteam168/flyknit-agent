@@ -204,6 +204,92 @@ public class AgentQualityTests : IDisposable
         Assert.DoesNotContain(result.Trace!.Steps, s => s.Kind == "verify");
     }
 
+    // ---------- 交付前核对（长任务第一次出现新的产出文件时提醒一次） ----------
+
+    /// <summary>先读 reads 份资料（每份一次 read_file），再写 outputs 个结果文件（一轮一个），然后回答。</summary>
+    private Gateway ReadThenWrite(int reads, params string[] outputs)
+    {
+        for (var i = 0; i < reads; i++)
+        {
+            File.WriteAllText(PathOf($"r{i}.txt"), $"第 {i} 份");
+        }
+        return new Gateway((n, _) =>
+            n <= reads ? Tools(("read_file", new { path = PathOf($"r{n - 1}.txt") }))
+            : n <= reads + outputs.Length ? Tools(("write_file", new { path = PathOf(outputs[n - reads - 1]), content = $"结果 {n}\n" }))
+            : Answer("汇总好了"));
+    }
+
+    private static List<string> ToolTexts(AgentRunResult r) => r.NewMessages.Where(m => m.Role == ChatRole.Tool).Select(m => m.Content).ToList();
+
+    [Fact]
+    public async Task ALongTaskIsRemindedOnceToSpotCheckWhenTheResultFileAppears()
+    {
+        var (result, _) = await Run(ReadThenWrite(5, "汇总.csv", "附表.csv"), new AgentOptions { DeliveryCheckAfterCalls = 5 });
+
+        var tools = ToolTexts(result);
+        Assert.Equal(7, tools.Count);
+        Assert.Contains("交付前核对", tools[5]);          // 第一次写出结果文件的那一步
+        Assert.Contains("回到原文件", tools[5]);
+        Assert.Equal(1, tools.Count(t => t.Contains("交付前核对"))); // 只提醒一次：后面再写文件不再提醒
+        Assert.Contains(result.Trace!.Steps, s => s.Kind == "verify" && s.Name == "交付前核对");
+        Assert.Equal(AgentStopReason.Completed, result.StopReason);  // 只提醒，不拦截
+    }
+
+    [Fact]
+    public async Task NotesWrittenEarlyDoNotUseUpTheReminderButTheLaterResultFileGetsIt()
+    {
+        // 前几步就建了笔记文件（还不算长任务），读够了之后才写出新的结果文件：提醒落在结果文件上
+        for (var i = 0; i < 6; i++)
+        {
+            File.WriteAllText(PathOf($"r{i}.txt"), $"第 {i} 份");
+        }
+        var notes = PathOf("笔记.md");
+        var gateway = new Gateway((n, _) => n switch
+        {
+            1 => Tools(("write_file", new { path = notes, content = "# 笔记\n" })),
+            <= 7 => Tools(("read_file", new { path = PathOf($"r{n - 2}.txt") })),
+            8 => Tools(("write_file", new { path = notes, content = "r0~r5 都看过了\n", append = true })),
+            9 => Tools(("write_file", new { path = PathOf("结果.csv"), content = "a,b\n" })),
+            _ => Answer("好了"),
+        });
+
+        var (result, _) = await Run(gateway, new AgentOptions { DeliveryCheckAfterCalls = 5 });
+
+        var tools = ToolTexts(result);
+        Assert.DoesNotContain("交付前核对", tools[0]);
+        Assert.DoesNotContain("交付前核对", tools[7]);  // 往老笔记里追加不是新产出
+        Assert.Contains("交付前核对", tools[8]);
+    }
+
+    [Fact]
+    public async Task ShortTasksAndTasksWithoutFilesAreNotReminded()
+    {
+        var (short1, _) = await Run(ReadThenWrite(2, "汇总.csv"), new AgentOptions { DeliveryCheckAfterCalls = 5 });
+        Assert.DoesNotContain(ToolTexts(short1), t => t.Contains("交付前核对"));
+
+        var (noFile, _) = await Run(ReadThenWrite(8), new AgentOptions { DeliveryCheckAfterCalls = 5 });
+        Assert.DoesNotContain(ToolTexts(noFile), t => t.Contains("交付前核对"));
+        Assert.DoesNotContain(noFile.Trace!.Steps, s => s.Name == "交付前核对");
+    }
+
+    [Fact]
+    public async Task TheDeliveryCheckFollowsTheOutputCheckSwitch()
+    {
+        var (off, _) = await Run(ReadThenWrite(6, "汇总.csv"), new AgentOptions { DeliveryCheckAfterCalls = 5, VerifyOutputs = false });
+        Assert.DoesNotContain(ToolTexts(off), t => t.Contains("交付前核对"));
+
+        var (zero, _) = await Run(ReadThenWrite(6, "汇总.csv"), new AgentOptions { DeliveryCheckAfterCalls = 0 });
+        Assert.DoesNotContain(ToolTexts(zero), t => t.Contains("交付前核对"));
+    }
+
+    [Fact]
+    public void TheDeliveryCheckMentionsOpenPlanStepsOnlyWhenThereAreSome()
+    {
+        Assert.Contains("计划里还有没完成的步骤", AgentLoop.DeliveryCheckText(planOpen: true));
+        Assert.DoesNotContain("计划", AgentLoop.DeliveryCheckText(planOpen: false));
+        Assert.Equal(30, new AgentOptions().DeliveryCheckAfterCalls);
+    }
+
     [Fact]
     public async Task APlanThatIsNeverTickedGetsOneReminderAfterSeveralSteps()
     {

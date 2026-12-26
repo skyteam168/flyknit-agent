@@ -170,6 +170,12 @@ public sealed class AgentOptions
     /// 最后回答前再查一遍，有问题在回答末尾注明。由 IT 在安全中心开关（verify_outputs）。
     /// </summary>
     public bool VerifyOutputs { get; init; } = true;
+
+    /// <summary>
+    /// 交付前核对：这一轮工具调用到这么多次（或中途压缩过上下文）之后第一次出现新的产出文件时，
+    /// 提醒模型交差前回原文件抽查几条（只提醒一次）。随 <see cref="VerifyOutputs"/> 开关；0 = 不做。
+    /// </summary>
+    public int DeliveryCheckAfterCalls { get; init; } = 30;
 }
 
 public enum AgentStopReason
