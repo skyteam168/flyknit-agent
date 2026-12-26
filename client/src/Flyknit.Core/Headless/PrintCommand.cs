@@ -520,6 +520,7 @@ public static class PrintCommand
         public void OnToolMessage(ChatMessage message) { _a.OnToolMessage(message); _b.OnToolMessage(message); }
         public void OnPlanUpdated(IReadOnlyList<PlanItem> plan) { _a.OnPlanUpdated(plan); _b.OnPlanUpdated(plan); }
         public void OnContextCompacted(Context.CompactionInfo info) { _a.OnContextCompacted(info); _b.OnContextCompacted(info); }
+        public void OnContextTrimmed(Context.ContextTrim trim) { _a.OnContextTrimmed(trim); _b.OnContextTrimmed(trim); }
         public void OnNotice(string text) { _a.OnNotice(text); _b.OnNotice(text); }
     }
 

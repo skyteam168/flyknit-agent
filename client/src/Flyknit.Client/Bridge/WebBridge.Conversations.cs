@@ -554,6 +554,10 @@ public sealed partial class WebBridge
             case "context.usage":
                 return _host.ContextUsageOf(Str("conversationId"));
 
+            case "context.summary":
+                // 对话里「以上内容已压缩为摘要」那条分隔线点开：看 AI 现在凭的是哪份摘要（只读）
+                return _host.Store.Get(Str("conversationId"))?.Summary;
+
             case "context.compact":
             {
                 // focus：输入框里「/compact 保留报价和交期」后面那段（老界面不传）

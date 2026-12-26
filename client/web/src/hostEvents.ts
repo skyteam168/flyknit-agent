@@ -38,6 +38,24 @@ import {
 import type { HostEvent } from './types'
 import { i18n } from './i18n'
 import { bridge } from './bridge'
+/**
+ * 这一轮整理过上下文（裁剪 / 去掉旧资料 / 压缩）：在这一轮下面留一句，员工知道对话再长也有人在管。
+ * 只留最新的一句（同一轮里整理几次不刷屏），下一轮开始时和别的提示一起清掉。
+ */
+const contextNotice = new WeakMap<ConversationState, string>()
+function setContextNotice(s: ConversationState, text: string) {
+  const old = contextNotice.get(s)
+  if (old) s.notices = s.notices.filter((x) => x !== old)
+  contextNotice.set(s, text)
+  s.notices.push(text)
+}
+/** 中文、越南语按「万」，英语按 K：两种都给，各语言的文案挑自己用的 */
+function sizes(before: number, after: number) {
+  const wan = (n: number) => (n / 10_000).toFixed(1)
+  const k = (n: number) => `${Math.round(n / 1000)}K`
+  return { before: wan(before), after: wan(after), beforeK: k(before), afterK: k(after) }
+}
+
 /** 压缩已经做完、进度条还停在 100% 的：下一步开始时收掉（正常情况 1.2 秒后自己消失） */
 function clearDoneCompacting(conversationId: string) {
   if (state.compacting[conversationId]?.phase === 'done') delete state.compacting[conversationId]
@@ -430,6 +448,14 @@ export function onHostEvent(e: HostEvent) {
       const c = state.conversations.find((x) => x.id === e.conversationId)
       if (c) c.summaryUpto = e.uptoMessageId
       if (e.conversationId === state.currentId) toast(i18n.global.t('ui.context.compacted'))
+      setContextNotice(convState(e.conversationId), i18n.global.t('ui.context.compactedNote', sizes(e.tokensBefore, e.tokensAfter)))
+      break
+    }
+    case 'context.trimmed': {
+      const text = e.kind === 'earlier_runs'
+        ? i18n.global.t('ui.context.trimmedEarlier', { n: e.count })
+        : i18n.global.t('ui.context.trimmedTools', { n: e.count, ...sizes(e.tokensBefore, e.tokensAfter) })
+      setContextNotice(convState(e.conversationId), text)
       break
     }
     case 'memory.learned': {

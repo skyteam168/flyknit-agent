@@ -74,6 +74,31 @@ public sealed partial class AgentLoop
             return list.Count;
         }
 
+        /// <summary>
+        /// 长任务模式下模型只回了一段话想收尾，但计划里还有没完成的步骤：补一句「继续」（员工看得到）接着做，返回 true。
+        /// 不补的情况：没开长任务（<see cref="AgentOptions.KeepGoingNudges"/> 为 0）、次数用完、这一轮还没做过操作（纯问答）、
+        /// 没有计划或计划都做完了、已经要停了；以及上一次补过之后它还是只回文字——它坚持要停，多半真要员工拿主意，照常结束。
+        /// </summary>
+        bool KeepGoing()
+        {
+            var again = keptGoingLastTurn;
+            keptGoingLastTurn = false;
+            if (_options.KeepGoingNudges <= 0 || keepGoingNudges >= _options.KeepGoingNudges || again
+                || toolCalls == 0 || !TaskPlan.HasOpenSteps(ctx.Plan) || ct.IsCancellationRequested)
+            {
+                return false;
+            }
+            keepGoingNudges++;
+            keptGoingLastTurn = true;
+            var open = ctx.Plan.Count(p => p.Status != "completed");
+            var nudge = ChatMessage.User(LongTaskMode.KeepGoingText(open));
+            nudge.TurnContext = LongTaskMode.KeepGoingGuidance;
+            Append(nudge);
+            observer.OnInterjection(nudge);
+            using var g = trace.Begin("keep_going", "长任务接着做", $"计划还有 {open} 步没完成，第 {keepGoingNudges}/{_options.KeepGoingNudges} 次补「继续」");
+            return true;
+        }
+
         ChatMessage? ToolMessageOf(ToolCall call) =>
             newMessages.LastOrDefault(m => m.Role == ChatRole.Tool && m.ToolCallId == call.Id);
 

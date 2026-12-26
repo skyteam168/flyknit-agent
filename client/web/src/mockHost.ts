@@ -3767,6 +3767,8 @@ const mockMigrationHistory: Record<string, unknown>[] = []
         confirmWaiters.get(p.requestId)?.(JSON.stringify({ allowed: p.allowed ?? [], rejected: p.rejected ?? [] }))
         confirmWaiters.delete(p.requestId)
         return
+      case 'context.summary':
+        return '## 已完成\n- 读了 3 份报价单，整理出交期对比\n\n## 还剩\n- 写成表格发给采购'
       case 'context.usage': {
         // 会话信息面板：一份接近真实的拆分（翻译对话不带上下文）
         const c = conversations.get(p.conversationId)

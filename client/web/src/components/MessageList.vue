@@ -7,6 +7,7 @@ import { readAloud, readAloudSupported, toggleReading } from '../features/readal
 import { afterThumbsDown, outcomes } from '../features/outcomes/store'
 import OutcomeReasons from '../features/outcomes/OutcomeReasons.vue'
 import { renderMarkdown, stripToolMarkup } from '../markdown'
+import { bridge } from '../bridge'
 import { useRichBlocks } from '../render/useRichBlocks'
 import { changesForAnswer, current, currentState, editAndResend, forkConversation, mcpToolLabel, openChanges, openAttachment, openConversation, openTrace, regenerate, setFeedback, state } from '../store'
 import type { OutputFile, UiMessage } from '../types'
@@ -288,6 +289,19 @@ function compactedAfter(m: UiMessage, i: number) {
   const ni = next ? list.indexOf(next) : list.length
   return mi < at && at < ni
 }
+
+/** 分隔线上「查看摘要」：AI 现在凭的是哪份摘要（只读）。null = 收起；换对话、摘要换了都收起 */
+const summaryShown = ref<string | null>(null)
+async function toggleSummary() {
+  if (summaryShown.value !== null) {
+    summaryShown.value = null
+    return
+  }
+  const id = current.value?.id
+  if (!id) return
+  summaryShown.value = (await bridge.contextSummary(id)) ?? ''
+}
+watch(() => [current.value?.id, summaryUpto.value], () => (summaryShown.value = null))
 
 // ---------- 编辑用户消息 ----------
 const editingId = ref<string | null>(null)
@@ -687,10 +701,16 @@ const isImage = (mime: string) => mime.startsWith('image/')
           <!-- 效果排行（features/outcomes）：点 👎 后问一句哪里不好；IT 没打开时不出现 -->
           <OutcomeReasons v-if="outcomes.askingFor === m.id" :message-id="m.id" />
         </div>
-        <div v-if="compactedAfter(m, start + j)" class="compacted" role="separator">
-          <Archive :size="13" />
-          <span>{{ t('ui.context.divider') }}</span>
-        </div>
+        <template v-if="compactedAfter(m, start + j)">
+          <div class="compacted" role="separator">
+            <Archive :size="13" />
+            <span>{{ t('ui.context.divider') }}</span>
+            <button type="button" class="compacted-toggle" :aria-expanded="summaryShown !== null" @click="toggleSummary">
+              {{ t(summaryShown !== null ? 'ui.context.hideSummary' : 'ui.context.showSummary') }}
+            </button>
+          </div>
+          <div v-if="summaryShown !== null" class="compacted-summary prose" v-html="summaryShown ? renderMarkdown(summaryShown) : t('ui.context.summaryEmpty')" />
+        </template>
       </template>
 
       <!-- 流式输出中的回答 -->
@@ -1190,6 +1210,28 @@ const isImage = (mime: string) => mime.startsWith('image/')
   flex: 1;
   height: 1px;
   background: var(--line);
+}
+.compacted-toggle {
+  border: 0;
+  background: none;
+  padding: 0 2px;
+  color: var(--indigo);
+  font: inherit;
+  cursor: pointer;
+}
+.compacted-toggle:hover {
+  text-decoration: underline;
+}
+.compacted-summary {
+  margin: -8px 0 18px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--cloth-sunk);
+  font-size: var(--t-sm);
+  color: var(--ink-soft);
+  max-height: 320px;
+  overflow: auto;
 }
 .user.editing {
   align-items: stretch;

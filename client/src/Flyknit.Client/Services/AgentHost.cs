@@ -2462,6 +2462,10 @@ public sealed partial class AgentHost : IDisposable
             // 由 ContextManager.Compacted 事件统一处理（保存摘要并通知界面）
         }
 
+        /// <summary>比压缩轻的整理（裁掉较早的工具输出等）：界面在这一轮下面提示一句，员工知道上下文有人在管。</summary>
+        public void OnContextTrimmed(Flyknit.Core.Context.ContextTrim trim) =>
+            _events.Post(new { type = "context.trimmed", conversationId = _id, kind = trim.Kind, count = trim.Count, tokensBefore = trim.TokensBefore, tokensAfter = trim.TokensAfter });
+
         /// <summary>本轮产出的文件，按出现顺序去重。</summary>
         public List<string> Outputs { get; } = new();
 

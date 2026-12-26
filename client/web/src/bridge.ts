@@ -716,6 +716,8 @@ class Bridge {
     this.call<void>('tool.confirmBatch', { requestId, allowed, rejected, session })
   /** 会话信息面板：最近一次回答时的上下文用量（没回答过返回 null） */
   contextUsage = (conversationId: string) => this.call<ContextUsage | null>('context.usage', { conversationId })
+  /** 较早对话压缩成的摘要（对话里压缩分隔线点开看）；老宿主没有这个请求，按没有摘要处理 */
+  contextSummary = (conversationId: string) => this.call<string | null>('context.summary', { conversationId }).catch(() => null)
   /** 手动整理对话：较早的内容压成摘要 */
   /** focus：/compact 后面附的「重点保留什么」，可选 */
   compactContext = (conversationId: string, focus?: string) =>

@@ -3242,6 +3242,10 @@ const zh = {
     context: {
       compacted: '对话较长，已把较早的内容压缩为摘要',
       divider: '以上内容已压缩为摘要，AI 会基于摘要继续',
+      trimmedTools: '已整理上下文：较早的 {n} 段工具输出只留开头（约 {before} 万 → {after} 万 tokens），对话内容不变',
+      trimmedEarlier: '已整理上下文：去掉了较早几轮附带的参考资料和思考过程（{n} 条），对话内容不变',
+      compactedNote: '已把较早的对话压缩成摘要（约 {before} 万 → {after} 万 tokens），AI 按摘要接着做',
+      showSummary: '查看摘要', hideSummary: '收起摘要', summaryEmpty: '没有找到摘要（可能已经被新的摘要替换）',
       compactScanning: '正在挑出要压缩的内容…',
       compacting: '正在压缩对话，好让我们接着聊…',
       compactDone: '已把 {n} 条较早的消息提炼成摘要',
@@ -6912,6 +6916,10 @@ const vi: Messages = {
     context: {
       compacted: 'Hội thoại dài, phần đầu đã được nén thành bản tóm tắt',
       divider: 'Phần trên đã được nén thành tóm tắt, AI tiếp tục dựa trên tóm tắt',
+      trimmedTools: 'Đã sắp xếp ngữ cảnh: {n} kết quả công cụ cũ chỉ giữ phần đầu (khoảng {before} → {after} vạn token), nội dung hội thoại không đổi',
+      trimmedEarlier: 'Đã sắp xếp ngữ cảnh: bỏ tài liệu tham khảo và suy nghĩ kèm theo của các lượt trước ({n} mục), nội dung hội thoại không đổi',
+      compactedNote: 'Đã nén phần hội thoại cũ thành tóm tắt (khoảng {before} → {after} vạn token), AI tiếp tục theo tóm tắt',
+      showSummary: 'Xem tóm tắt', hideSummary: 'Thu gọn tóm tắt', summaryEmpty: 'Không tìm thấy tóm tắt (có thể đã được thay bằng bản mới)',
       compactScanning: 'Đang chọn phần cần nén…',
       compacting: 'Đang nén hội thoại để chúng ta tiếp tục…',
       compactDone: 'Đã cô đọng {n} tin nhắn cũ thành bản tóm tắt',
@@ -10580,6 +10588,10 @@ const en: Messages = {
     context: {
       compacted: 'Long conversation: earlier messages were compacted into a summary',
       divider: 'Messages above were compacted into a summary the AI continues from',
+      trimmedTools: 'Context tidied: {n} older tool outputs now keep only their beginning (about {beforeK} → {afterK} tokens); the conversation itself is unchanged',
+      trimmedEarlier: 'Context tidied: removed reference material and reasoning attached to earlier turns ({n} items); the conversation itself is unchanged',
+      compactedNote: 'Earlier messages were compacted into a summary (about {beforeK} → {afterK} tokens); the AI continues from it',
+      showSummary: 'Show summary', hideSummary: 'Hide summary', summaryEmpty: 'No summary found (it may have been replaced by a newer one)',
       compactScanning: 'Picking what to compact…',
       compacting: 'Compacting our conversation so we can keep chatting…',
       compactDone: 'Condensed {n} earlier messages into a summary',

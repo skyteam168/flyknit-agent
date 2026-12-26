@@ -56,6 +56,8 @@ public sealed partial class AgentLoop
         private readonly LoopGuard guard = new();
         private int markupRetries;       // 正文里的调用标记认不出来时提醒重答的次数（每步最多 MaxMarkupRetriesPerStep，整轮最多 MaxMarkupRetries）
         private bool deliveryChecked;    // 交付前核对只提醒一次
+        private int keepGoingNudges;     // 长任务模式下计划没做完就想收尾、补「继续」的次数
+        private bool keptGoingLastTurn;  // 上一次只回文字时补过「继续」：这次还只回文字就算它坚持要停
         private int streamRetries;       // 回答读到一半断了重新要的次数（每步最多一次，整轮最多 MaxStreamRetries 次）
         private int producedBeforeRound; // 上一轮结束时有几个产出文件：这一轮有没有新产出
         private int steps;
@@ -171,7 +173,9 @@ public sealed partial class AgentLoop
                 // 较早几轮附带的资料和思考用不上了：整批去掉再发（每几句话收一次，提示词缓存不会每轮都断）
                 if (contextManager?.TrimEarlierRuns(history) is > 0 and var trimmed)
                 {
-                    using var g = trace.Begin("compact", "context", $"去掉较早几轮的资料和思考：{trimmed} 条");
+                    var trim = new Context.ContextTrim(Context.ContextTrim.EarlierRuns, trimmed);
+                    using var g = trace.Begin("compact", "context", trim.Describe());
+                    observer.OnContextTrimmed(trim);
                 }
                 for (var step = 0; step < _options.MaxSteps; step++)
                 {
@@ -222,9 +226,15 @@ public sealed partial class AgentLoop
                 {
                     return null;
                 }
+                // 长任务模式：计划还没做完就想停下问「要不要继续」——员工开长任务就是让它做完，补一句接着做
+                if (KeepGoing())
+                {
+                    return null;
+                }
                 return AgentStopReason.Completed;
             }
 
+            keptGoingLastTurn = false;
             await RunToolCallsAsync(turn);
             if (endRequested)
             {
@@ -339,6 +349,11 @@ public sealed partial class AgentLoop
                         compaction = info;
                         compactStep.Summary = $"压缩 {info.MessagesCompacted} 条，{info.TokensBefore} → {info.TokensAfter} tokens";
                         observer.OnContextCompacted(info);
+                    }
+                    else if (contextManager.LastTrim is { } trim)
+                    {
+                        compactStep.Summary = trim.Describe();
+                        observer.OnContextTrimmed(trim);
                     }
                     else
                     {
