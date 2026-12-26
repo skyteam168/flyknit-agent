@@ -367,18 +367,7 @@ public sealed class SubAgentRunner
             Save(record);
             _events?.Step(record, ++seq, waiting ? "waiting_confirmation" : "thinking", title, waiting ? "等待员工确认" : "", null);
         });
-        var template = _options();
-        var options = new AgentOptions
-        {
-            MaxSteps = Math.Min(template.MaxSteps, Limits.MaxSteps),
-            MaxRunTokens = cap,
-            PlanGuidance = false,
-            VerifyOutputs = template.VerifyOutputs,
-            ToolOutputDir = template.ToolOutputDir,
-            InlineToolImages = template.InlineToolImages,
-            ToolTimeout = template.ToolTimeout,
-            MaxToolOutputChars = template.MaxToolOutputChars,
-        };
+        var options = RunAssembly.ForSubAgent(_options(), Limits.MaxSteps, cap);
         var loop = new AgentLoop(new QuietGateway(_gateway), tools, confirm, new SubAgentAudit(_audit, record.Id, title), options, _approvals);
 
         AgentRunResult? run = null;

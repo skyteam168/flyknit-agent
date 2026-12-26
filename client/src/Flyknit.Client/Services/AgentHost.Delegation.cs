@@ -177,13 +177,8 @@ public sealed partial class AgentHost
             };
         }
 
-        public AgentOptions Options(long maxTokens) => new()
-        {
-            MaxSteps = Math.Min(_host._settings.ResolveAgentMaxSteps(), _host.Dispatcher.Limits.MaxSteps),
-            PlanGuidance = _host.Security.On(SecuritySettings.PlanGuidance),
-            VerifyOutputs = _host.Security.On(SecuritySettings.VerifyOutputs),
-            MaxRunTokens = maxTokens,
-        };
+        public AgentOptions Options(long maxTokens) =>
+            RunAssembly.ForExpert(_host.Security, _host._settings.ResolveAgentMaxSteps(), _host.Dispatcher.Limits.MaxSteps, maxTokens);
 
         public string SerializeTrace(Trace trace, string stopReason) => Bridge.TraceDto.Serialize(trace, stopReason);
 
