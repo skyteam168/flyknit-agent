@@ -2564,6 +2564,9 @@ const zh = {
       truncated: "文件太多，只列出前 500 个",
       hint: "点文件在右侧预览；悬停可以加到输入框、改 Markdown、在文件夹中显示。",
     },
+    panelShare: {
+      title: '分享', conversation: '分享这个对话…', file: '文件：{name}', reveal: '在文件夹中显示',
+    },
     overview: {
       title: '活动概览',
       env: '环境', connectors: '连接器', outputs: '输出内容', changes: '更改',
@@ -6264,6 +6267,9 @@ const vi: Messages = {
       truncated: "Quá nhiều tệp, chỉ liệt kê 500 tệp đầu",
       hint: "Bấm tệp để xem trước bên phải; rê chuột để thêm vào ô nhập, sửa Markdown, hiện trong thư mục.",
     },
+    panelShare: {
+      title: 'Chia sẻ', conversation: 'Chia sẻ hội thoại này…', file: 'Tệp: {name}', reveal: 'Hiện trong thư mục',
+    },
     overview: {
       title: 'Tổng quan hoạt động',
       env: 'Môi trường', connectors: 'Kết nối', outputs: 'Đầu ra', changes: 'Thay đổi',
@@ -9961,6 +9967,9 @@ const en: Messages = {
       tooMany: "Too many results; only the first ones are shown. Try a more specific name",
       truncated: "Too many files; only the first 500 are shown",
       hint: "Click a file to preview it on the right; hover to add it to the input box, edit Markdown or show it in its folder.",
+    },
+    panelShare: {
+      title: 'Share', conversation: 'Share this conversation…', file: 'File: {name}', reveal: 'Show in folder',
     },
     overview: {
       title: 'Activity overview',
