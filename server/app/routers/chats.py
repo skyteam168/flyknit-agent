@@ -73,7 +73,7 @@ async def list_users(session: AsyncSession = Depends(get_session)):
 async def login(data: AdminLoginIn, request: Request, session: AsyncSession = Depends(get_session)):
     # 只认连接上看到的地址：X-Forwarded-For 谁都能伪造，拿它计数等于没限
     ip = request.client.host if request.client else ""
-    if login_guard.blocked(data.username, ip):
+    if await login_guard.blocked(session, data.username, ip):
         log.warning("登录失败次数过多，暂时拒绝 user=%s ip=%s", data.username[:64], ip)
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "登录失败次数过多，请 10 分钟后再试")
     user = await session.scalar(select(AdminUser).where(AdminUser.username == data.username))
@@ -81,9 +81,9 @@ async def login(data: AdminLoginIn, request: Request, session: AsyncSession = De
     stored = user.password_hash if user else hash_password("placeholder")
     ok = verify_password(data.password, stored)
     if user is None or not ok:
-        login_guard.failed(data.username, ip)
+        await login_guard.failed(session, data.username, ip)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "用户名或密码不正确")
-    login_guard.succeeded(data.username)
+    await login_guard.succeeded(session, data.username)
     if user.disabled:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "该账号已被停用")
 

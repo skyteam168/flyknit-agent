@@ -1949,3 +1949,17 @@ class RunOutcome(Base):
     day: Mapped[str] = mapped_column(String(10), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class LoginFailure(Base):
+    """
+    管理端登录失败一次记一行（services/login_guard.py）：同一个用户名 / 来源地址 10 分钟内错太多次就先挡住。
+    以前记在进程内存里，开多个 worker 时每个进程各数各的，爆破上限变成 N 倍（审计 P1-04）。只存键和时间，不存密码。
+    """
+
+    __tablename__ = "login_failures"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    #: u:<小写用户名> 或 ip:<来源地址>
+    key: Mapped[str] = mapped_column(String(160), index=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
