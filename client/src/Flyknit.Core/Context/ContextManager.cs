@@ -207,13 +207,23 @@ public sealed class ContextManager
         }
     }
 
+    /// <summary>
+    /// 摘要前的说明。以前写的是「继续工作时以此为准」：摘要只有一千来字，逐项统计的任务做到一半被压缩，
+    /// 前面读到的条目没写进摘要，模型照着摘要直接交差，少了一大半还说做完了（评测里 12 条报警只交了 2 条）。
+    /// 所以讲明摘要可能有漏，确切的数回原文件或笔记里核对；逐项累积的结果随手记进笔记文件，压缩后靠笔记接着做。
+    /// </summary>
+    public const string SummaryPreamble =
+        "以下是本次对话较早部分的摘要（原文已压缩）。摘要由 AI 整理，可能有遗漏："
+        + "需要确切的数字、逐项清单时，回到原文件或你记的笔记里核对，不要凭摘要估计或补全；"
+        + "逐项统计、清点这类工作，把已经得到的结果随时写进一个笔记文件，之后再被压缩也能接着做。";
+
     public static string WithSummary(string systemPrompt, string? summary)
     {
         if (string.IsNullOrWhiteSpace(summary))
         {
             return systemPrompt;
         }
-        return systemPrompt.TrimEnd() + "\n\n<较早对话的摘要>\n以下是本次对话较早部分的摘要（原文已压缩），继续工作时以此为准：\n"
+        return systemPrompt.TrimEnd() + "\n\n<较早对话的摘要>\n" + SummaryPreamble + "\n"
                + summary.Trim() + "\n</较早对话的摘要>";
     }
 
@@ -785,7 +795,7 @@ public sealed class ContextManager
             ModelId = ModelId,
             Stream = true,
             Temperature = 0.2,
-            MaxTokens = 2048,
+            MaxTokens = 4096, // 「已确认的逐项结果」不限字数，2048 时长清单会被截断
             ExtraBody = new Dictionary<string, JsonNode?> { ["enable_thinking"] = false },
             Messages = new[] { ChatMessage.System(focus is null ? CompactPrompt : CompactPrompt + FocusInstruction(focus)), ChatMessage.User(text) },
         }, sink, ct);
@@ -877,7 +887,7 @@ public sealed class ContextManager
 
     public const string CompactPrompt = """
         你负责压缩一段 AI 办公助手与用户的对话记录，让助手在看不到原文的情况下也能无缝继续工作。
-        按下面的结构输出摘要（中文，Markdown，不超过 1200 字），没有内容的部分写“无”：
+        按下面的结构输出摘要（中文，Markdown），没有内容的部分写“无”。除「已确认的逐项结果」外，其余部分合计不超过 1200 字：
 
         ## 用户的目标与要求
         用户要完成什么，提出过的具体要求、格式、标准。
@@ -887,8 +897,11 @@ public sealed class ContextManager
         读到的关键数据和结论、双方确认过的决定、用户纠正过的地方、用户表达的偏好。
         ## 遇到的问题
         失败的操作、原因，以及是怎么解决的。
+        ## 已确认的逐项结果
+        任务要逐项统计、清点、汇总时（逐个文件找记录、逐行算数），把到目前为止已经确认的每一条结果原样逐条列出，
+        每条一行、带上出处（文件名、行或日期），一条都不要省略、合并或概括；这一部分不受字数限制。不是这类任务写“无”。
         ## 当前进展与下一步
-        做到哪一步了，还剩哪些步骤没完成。
+        做到哪一步了：哪些对象（文件、条目）已经处理完、哪些还没处理，还剩哪些步骤没完成。
 
         要求：保留准确的数字、路径、文件名、专有名词；不要编造原文中没有的内容；只输出摘要本身。
         """;

@@ -107,6 +107,39 @@ public class ToolMarkupTests : IDisposable
     // ---------- 名字映射 ----------
 
     [Fact]
+    public void DsmlWithDoubledBarsFromDeepSeekV4()
+    {
+        // 评测里 DeepSeek 原样吐出来的（只认一根竖线时整段认不出，这一步被当成「答完了」）
+        const string text = "最后一次性整理，先继续读文件。\n\n<｜｜DSML｜｜ calls>\n<｜｜DSML｜｜ invoke name=\"read_file\">\n"
+            + "<｜｜DSML｜｜ parameter name=\"path\" string=\"true\">runs/A/reports/day28.md</｜｜DSML｜｜ parameter>\n"
+            + "</｜｜DSML｜｜ invoke>\n</｜｜DSML｜｜ calls>";
+        Assert.True(ToolMarkup.Contains(text));
+        var (clean, calls) = ToolMarkup.Extract(text);
+        Assert.Equal("最后一次性整理，先继续读文件。", clean);
+        var call = Assert.Single(calls);
+        Assert.Equal("read_file", call.Name);
+        Assert.Equal("runs/A/reports/day28.md", (string?)call.Arguments["path"]);
+    }
+
+    [Fact]
+    public void DsmlWithMixedAndSpacedBars()
+    {
+        const string text = "<|｜ DSML | |function_calls><| ｜DSML｜|invoke name=\"list_dir\"><｜ |DSML| ｜parameter name=\"path\" string=\"true\">.</｜|DSML||parameter></||DSML||invoke></｜｜DSML｜｜function_calls>";
+        var (clean, calls) = ToolMarkup.Extract(text);
+        Assert.Equal("", clean);
+        Assert.Equal(".", (string?)Assert.Single(calls).Arguments["path"]);
+    }
+
+    [Fact]
+    public void DoubledBarsInDeepSeekV3SpecialTokens()
+    {
+        const string text = "好的<｜｜tool▁calls▁begin｜｜><｜｜tool▁call▁begin｜｜>function<｜｜tool▁sep｜｜>list_dir\n```json\n{\"path\":\"D:/\"}\n```<｜｜tool▁call▁end｜｜><｜｜tool▁calls▁end｜｜>";
+        var (clean, calls) = ToolMarkup.Extract(text);
+        Assert.Equal("好的", clean);
+        Assert.Equal("D:/", (string?)Assert.Single(calls).Arguments["path"]);
+    }
+
+    [Fact]
     public void CommonToolNamesMapToOurTools()
     {
         var registry = ToolRegistry.CreateDefault();

@@ -20,13 +20,14 @@ public sealed record LeakedToolCall(string Name, JsonObject Arguments);
 /// - DeepSeek-V3.2 DSML：&lt;｜DSML｜function_calls&gt;（也见过 &lt;｜DSML｜calls&gt;）里的 invoke / parameter；
 /// - DeepSeek-V3 / R1 的特殊记号：&lt;｜tool▁calls▁begin｜&gt; … &lt;｜tool▁sep｜&gt;名称 ```json {…} ```；
 /// - Qwen / Hermes：&lt;tool_call&gt;{"name": …, "arguments": …}&lt;/tool_call&gt;。
-/// 竖线既可能是全角“｜”也可能是半角“|”，记号前后可能夹空格。
+/// 竖线既可能是全角“｜”也可能是半角“|”，记号前后可能夹空格；DeepSeek-V4 还见过连写两根（&lt;｜｜DSML｜｜ invoke …&gt;），
+/// 只认一根时整段认不出，这一步会被当成「答完了」、员工看到一串标记。
 /// </summary>
 public static class ToolMarkup
 {
     private const RegexOptions Opts = RegexOptions.Singleline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
 
-    private const string Bar = @"\s*[｜|]\s*";
+    private const string Bar = @"(?:\s*[｜|])+\s*";
 
     /// <summary>任何一种格式的开头，用来判断有没有、以及从哪里开始截掉。</summary>
     private static readonly Regex Start = new(

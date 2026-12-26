@@ -34,3 +34,6 @@ client/dist-mac/
 
 # WebView2 离线安装包（publish-client.ps1 -WithWebView2Runtime），从微软官网下载，不进仓库
 client/redist/
+
+# 长任务评测的运行数据（server/long_eval/longeval.py）
+server/long_eval/.work/

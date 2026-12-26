@@ -139,6 +139,25 @@ public class LoopGuardTests : IDisposable
     }
 
     [Fact]
+    public async Task PauseSummaryDropsToolMarkupWrittenAsText()
+    {
+        // 评测里真实出现：暂停前让模型总结（不带工具），DeepSeek 还是在正文里写了一串 DSML 调用，员工看到的「总结」就是标记
+        const string leaked = "还差 day23 之后的班报没读完。\n<｜｜DSML｜｜ calls>\n<｜｜DSML｜｜ invoke name=\"read_file\">\n"
+            + "<｜｜DSML｜｜ parameter name=\"path\" string=\"true\">reports/day23.md</｜｜DSML｜｜ parameter>\n</｜｜DSML｜｜ invoke>\n</｜｜DSML｜｜ calls>";
+        var gateway = new Gateway((n, req) => req.Tools is null ? new ChatTurn { Content = leaked } : Turn("list_dir", ListDir()));
+        var history = new List<ChatMessage> { ChatMessage.System("sys"), ChatMessage.User("找文件") };
+
+        var result = await new AgentLoop(gateway, ToolRegistry.CreateDefault(), new Reject())
+            .RunAsync(history, Scenes.Agent, Context(), new Observer(), true, CancellationToken.None);
+
+        Assert.Equal(AgentStopReason.Stuck, result.StopReason);
+        var last = result.NewMessages[^1];
+        Assert.Equal(ChatRole.Assistant, last.Role);
+        Assert.Equal("还差 day23 之后的班报没读完。", last.Content);
+        Assert.DoesNotContain("DSML", last.Content);
+    }
+
+    [Fact]
     public async Task NudgedModelThatChangesCourseKeepsGoing()
     {
         var gateway = new Gateway((n, req) => n switch
