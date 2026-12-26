@@ -117,13 +117,9 @@ public sealed class ContextManager
     private readonly IChatGateway _gateway;
     private readonly ContextOptions _options;
     private readonly string _baseSystemPrompt;
-    private readonly SessionMemoryAgent? _sessionMemory;
 
     /// <summary>当前生效的摘要（之前的对话压缩结果）。</summary>
     public string? Summary { get; private set; }
-
-    /// <summary>Session Memory Agent（后台渐进式维护摘要）。</summary>
-    public SessionMemoryAgent? SessionMemory => _sessionMemory;
 
     /// <summary>模型上下文长度，收到服务端响应后更新。</summary>
     public int ContextLength { get; set; }
@@ -158,35 +154,14 @@ public sealed class ContextManager
     /// <summary>压缩过程中的进度（界面上的进度条）。</summary>
     public event Action<CompactionProgress>? Progress;
 
-    /// <param name="enableSessionMemory">
-    /// 是否启用后台 Session Memory（渐进式更新）。默认关：宿主每轮都新建 ContextManager、状态没有存下来，
-    /// 结果对话一过 1 万 token，员工每发一句就在后台把整段对话重新摘要一遍（还要再合并一次），
-    /// 而摘要只有同一轮刚好要压缩时才用得上，绝大多数被丢掉。压缩时照常同步生成摘要。
-    /// 要重新打开，得先把状态跟对话一起保存（sessionMemoryState）。
-    /// </param>
-    /// <param name="sessionMemoryState">已有的 Session Memory 状态（从上次会话恢复）。</param>
     public ContextManager(IChatGateway gateway, string baseSystemPrompt, string? existingSummary = null, int contextLength = 0, 
-        ContextOptions? options = null, bool enableSessionMemory = false, SessionMemoryState? sessionMemoryState = null)
+        ContextOptions? options = null)
     {
         _gateway = gateway;
         _options = options ?? new ContextOptions();
         _baseSystemPrompt = baseSystemPrompt;
         Summary = string.IsNullOrWhiteSpace(existingSummary) ? null : existingSummary;
         ContextLength = contextLength;
-
-        if (enableSessionMemory)
-        {
-            _sessionMemory = new SessionMemoryAgent(gateway);
-            if (sessionMemoryState is not null)
-            {
-                _sessionMemory.LoadState(sessionMemoryState);
-                // 如果有已初始化的 Session Memory，使用它的摘要
-                if (sessionMemoryState.Initialized && !string.IsNullOrWhiteSpace(sessionMemoryState.Summary))
-                {
-                    Summary ??= sessionMemoryState.Summary;
-                }
-            }
-        }
     }
 
     /// <summary>模型本身能用的输入预算（上下文长度减去给回答预留的）。</summary>
@@ -307,8 +282,6 @@ public sealed class ContextManager
 
         if (before <= Budget * _options.PruneRatio)
         {
-            // 后台 Session Memory：检查是否需要触发更新（不阻塞主流程）
-            _sessionMemory?.CheckAndTrigger(history, before);
             return null;
         }
 
@@ -324,7 +297,6 @@ public sealed class ContextManager
         }
         if (Measure(history) <= Budget * _options.CompactRatio)
         {
-            _sessionMemory?.CheckAndTrigger(history, before);
             return null;
         }
         // 刚压缩过、对话还没长多少：先不压（压不掉的系统提示词和工具定义会让它一直偏大，
@@ -610,36 +582,7 @@ public sealed class ContextManager
 
         Progress?.Invoke(new CompactionProgress("scanning", 5, old.Count));
 
-        // 优先使用后台 Session Memory（如果已经准备好且覆盖了足够的内容）
-        string? summary = null;
-        var sessionState = _sessionMemory?.State;
-        // 员工指定了重点：后台的会话摘要不是按这个重点写的，不用它，照重点重新摘
-        if (focus is null && sessionState?.Initialized == true && !string.IsNullOrWhiteSpace(sessionState.Summary))
-        {
-            // 检查 Session Memory 是否覆盖了要压缩的部分
-            var lastSummarizedIdx = old.FindIndex(m => m.Id == sessionState.LastSummarizedMessageId);
-            if (lastSummarizedIdx >= old.Count * 0.5) // 至少覆盖了一半
-            {
-                Progress?.Invoke(new CompactionProgress("summarizing", 50, old.Count));
-                summary = sessionState.Summary;
-                // 只需要补充 Session Memory 之后的部分
-                var remaining = old.Skip(lastSummarizedIdx + 1).ToList();
-                if (remaining.Count > 0)
-                {
-                    var additionalSummary = await SummarizeAsync(remaining, ct);
-                    if (!string.IsNullOrWhiteSpace(additionalSummary))
-                    {
-                        summary += "\n\n【后续进展】\n" + additionalSummary.Trim();
-                    }
-                }
-            }
-        }
-
-        // 没有可用的 Session Memory，同步生成摘要
-        if (string.IsNullOrWhiteSpace(summary))
-        {
-            summary = await SummarizeAsync(old, ct, focus);
-        }
+        var summary = await SummarizeAsync(old, ct, focus);
 
         if (string.IsNullOrWhiteSpace(summary))
         {
