@@ -41,6 +41,7 @@ BUILTIN_TOOLS: dict[str, str] = {
     "open_app": "打开软件",
     "update_plan": "制定计划",
     "memory_write": "记住信息",
+    "project_remember": "记到项目里",
     "memory_search": "查找记忆",
     "load_skill": "使用技能",
     "search_skills": "查找技能",

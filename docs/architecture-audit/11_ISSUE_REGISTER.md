@@ -56,7 +56,7 @@
 | C-03 | Context | `PromptCacheOptimizer` 是死代码 | P3 | Confirmed | 已删（C4） | 05 |
 | C-04 | Context | `SessionMemory` 永远不启用 | P3 | Confirmed | 已删（C4） | 05 |
 | C-06 | Context | token 估算校准只往大调 | P3 | Confirmed | 已修复：两个方向都校，往小每次走一半、最低 0.7 | 05 |
-| M-03 | Memory | 没有项目级记忆 | P3 | Confirmed | — | 06 |
+| M-03 | Memory | 没有项目级记忆 | P3 | Confirmed | 已修复（C6）：项目记忆存在项目清单里（不另建记忆库），安全中心 `project_memory` 默认关，闸门同长期记忆 | 06 |
 | M-04 | Memory | 每次写入都全量读取 + 和 md 文件同步 | P3 | Confirmed | 不改：实测 1 万条时单次写入约 3ms（Linux 容器），远低于 50ms 目标 | 06 |
 | G-04 | Gateway | 文本写法的调用只重试 1 次 | P3 | Confirmed | 已修复：原来是整轮只重试 1 次，改为每步最多 2 次、整轮最多 6 次 | 07 |
 | A-03 | Multi-Agent | 子代理不在服务端登记 | P3 | Confirmed | — | 08 |

@@ -130,6 +130,9 @@ public sealed class SecuritySettings
     /// <summary>子代理（spawn_agent，主助手按任务开分身去调研、干活）。默认关闭。</summary>
     public const string SubAgents = "subagents";
 
+    /// <summary>项目记忆（project_remember：AI 把只对某个项目有用的事记到项目里，见审计 M-03）。默认关闭。</summary>
+    public const string ProjectMemory = "project_memory";
+
     /// <summary>语音对话（服务端按它放行转写；客户端只用来决定唤醒词能不能开）。默认关闭。</summary>
     public const string VoiceChat = "voice_chat";
 

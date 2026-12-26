@@ -78,7 +78,7 @@ Save 的闸门，按顺序：
 | 7 | 可信度 | `Origin`（亲口说 / 确认过 / 推测）+ 确认次数 + 员工评价 | `:877-889` |
 | 8 | 来源追溯 | `source`、`conversation_id`、`evidence`（员工原话）、`origin` 都存了 | 表结构 `:942-955` |
 | 9 | 用户隔离 | 本机库，一台电脑一个人（Windows 用户目录 `%APPDATA%`）；跨电脑同步以域账号认人 | CLAUDE.md 不变量 10 |
-| 10 | 项目隔离 | **没有**。记忆是个人级的，不按项目或工作区区分；项目级知识靠工作区里的指令文件（`InstructionLoader`）和项目功能（`ProjectFeature`） | — |
+| 10 | 项目隔离 | 原来**没有**（记忆是个人级的，项目级知识靠工作区指令文件和 `ProjectFeature`）；C6 起加了项目记忆（`project_remember`，存在项目清单里，安全中心 `project_memory` 默认关，见 M-03） | — |
 | 11 | 语义检索 | 有，经网关的 embedding 场景；没配向量模型时退回只按字面 | `SemanticIndex.cs` |
 | 12 | 召回排序 | 混合分数 × 可信度，见 2.2 | `:690` |
 | 13 | 后台整理 | **只有复盘**；AutoDream 没有接入 | 第 1 节 |
