@@ -260,7 +260,7 @@ export function createMockHost(): HostTransport {
     [MOCK_MD]: { kind: 'markdown', text: '# 日报整理说明\n\n每天的日报按月份放在 D:\\日报\\YYYY-MM 下。\n\n文件名格式：日报-YYYYMMDD.xlsx\n\n汇总表见 2026-09\\汇总.xlsx。\n\n有问题找张三。' },
     [MOCK_NEW]: { kind: 'markdown', text: '# 10 月计划\n\n- 继续按月整理\n- 每周一出汇总' },
   }
-  const inbox = new Map<string, { id: string; text: string; mode: 'steer' | 'queue'; at: string }[]>()
+  const inbox = new Map<string, { id: string; text: string; mode: 'steer' | 'queue'; at: string; files?: string[] }[]>()
   const emitInbox = (conversationId: string) =>
     emit({ type: 'chat.pending', conversationId, items: [...(inbox.get(conversationId) ?? [])] })
 
@@ -3234,7 +3234,8 @@ const mockMigrationHistory: Record<string, unknown>[] = []
         if (!runningConvs.has(p.conversationId)) return false
         mockDocTrigger(p.conversationId, p.text ?? '')
         const list = inbox.get(p.conversationId) ?? []
-        const item = { id: p.messageId ?? uid(), text: p.text, mode: (p.mode === 'steer' ? 'steer' : 'queue') as 'steer' | 'queue', at: now() }
+        const files = Array.isArray(p.attachments) ? p.attachments.map((a: { fileName?: string }) => a.fileName ?? '') : []
+        const item = { id: p.messageId ?? uid(), text: p.text, mode: (p.mode === 'steer' ? 'steer' : 'queue') as 'steer' | 'queue', at: now(), files }
         if (p.mode === 'interrupt') {
           list.unshift(item)
           stopped.add(p.conversationId)

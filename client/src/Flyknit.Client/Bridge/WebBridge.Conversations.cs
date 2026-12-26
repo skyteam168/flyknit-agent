@@ -179,15 +179,16 @@ public sealed partial class WebBridge
                 var attachments = p.TryGetProperty("attachments", out var a) && a.ValueKind == JsonValueKind.Array
                     ? a.Deserialize<List<AttachmentDto>>(Json) ?? new()
                     : new();
-                // 界面以为已经结束、其实这一轮还没收尾：没带附件就当插话，不报「正在处理中」
-                if (attachments.Count == 0 && _host.Interject(Str("conversationId"), Str("text"), RunInbox.Steer, OptStr("messageId")))
+                var files = UploadsOf(attachments);
+                // 界面以为已经结束、其实这一轮还没收尾：当插话收下（带附件也行），不报「正在处理中」
+                if (_host.Interject(Str("conversationId"), Str("text"), RunInbox.Steer, OptStr("messageId"), files))
                 {
                     return new { pending = true };
                 }
                 _host.Send(
                     Str("conversationId"),
                     Str("text"),
-                    attachments.Where(x => File.Exists(x.LocalPath)).Select(x => x.ToModel(allowPasted: IsPastedText(x.LocalPath))).ToList(),
+                    files,
                     OptStr("messageId"),
                     _settings.ResolveUiLanguage(),
                     this,
@@ -494,7 +495,13 @@ public sealed partial class WebBridge
 
             // 运行中又发的话：steer 插话 / queue 排到本轮之后 / interrupt 打断并优先。返回 false 表示已经不在运行，界面照常发送
             case "chat.interject":
-                return _host.Interject(Str("conversationId"), Str("text"), Str("mode"), OptStr("messageId"));
+            {
+                // 插话也能带截图、文件（老界面不传 attachments）
+                var attachments = p.TryGetProperty("attachments", out var a) && a.ValueKind == JsonValueKind.Array
+                    ? a.Deserialize<List<AttachmentDto>>(Json) ?? new()
+                    : new();
+                return _host.Interject(Str("conversationId"), Str("text"), Str("mode"), OptStr("messageId"), UploadsOf(attachments));
+            }
 
             case "chat.pending":
                 return AgentHost.PendingDto(_host.Inbox.List(Str("conversationId")));
@@ -651,4 +658,8 @@ public sealed partial class WebBridge
                 return NotHandled;
         }
     }
+
+    /// <summary>界面发来的附件：只收本机真有的文件；粘贴的长文本照原样（发消息和插话共用）。</summary>
+    private List<Flyknit.Core.Chat.Attachment> UploadsOf(List<AttachmentDto> attachments) =>
+        attachments.Where(x => File.Exists(x.LocalPath)).Select(x => x.ToModel(allowPasted: IsPastedText(x.LocalPath))).ToList();
 }

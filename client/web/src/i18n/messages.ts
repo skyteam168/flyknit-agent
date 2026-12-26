@@ -3209,7 +3209,7 @@ const zh = {
       edit: '撤回到输入框修改',
       withdraw: '撤回',
       taken: 'AI 已经读到这句了，撤回不了',
-      noFiles: '带附件的消息要等这一轮结束再发',
+      files: '{n} 个文件',
     },
     paste: {
       fileName: '粘贴文本.txt', badge: '粘贴', expand: '放回输入框编辑', remove: '移除', view: '查看全文',
@@ -6884,7 +6884,7 @@ const vi: Messages = {
       edit: 'Rút lại để sửa',
       withdraw: 'Rút lại',
       taken: 'AI đã đọc câu này, không thể rút lại',
-      noFiles: 'Tin nhắn có tệp đính kèm phải chờ lượt này xong',
+      files: '{n} tệp',
     },
     paste: {
       fileName: 'Văn bản dán.txt', badge: 'Đã dán', expand: 'Đưa lại vào ô nhập để sửa', remove: 'Xóa', view: 'Xem toàn văn',
@@ -10557,7 +10557,7 @@ const en: Messages = {
       edit: 'Withdraw to edit',
       withdraw: 'Withdraw',
       taken: 'The AI has already read this, it can no longer be withdrawn',
-      noFiles: 'Messages with attachments have to wait until this turn ends',
+      files: '{n} files',
     },
     paste: {
       fileName: 'Pasted text.txt', badge: 'PASTED', expand: 'Edit in the input box', remove: 'Remove', view: 'View full text',

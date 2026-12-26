@@ -1405,6 +1405,8 @@ export interface PendingInput {
   text: string
   mode: 'steer' | 'queue'
   at: string
+  /** 随这句一起的截图、文件名（老宿主没有） */
+  files?: string[]
 }
 
 export type InterjectMode = 'steer' | 'queue' | 'interrupt'

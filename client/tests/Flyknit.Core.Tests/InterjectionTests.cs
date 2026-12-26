@@ -275,6 +275,33 @@ public class InterjectionTests : IDisposable
         Assert.Contains(new string('字', InterjectionGuidance.MaxTaskChars) + "…", note);
         Assert.DoesNotContain(new string('字', InterjectionGuidance.MaxTaskChars + 1), note);
     }
+
+    private static Attachment Shot(string name) => new() { FileName = name, LocalPath = "/tmp/" + name, Mime = "image/png", Size = 100 };
+
+    [Fact]
+    public async Task AnInterjectionWithAScreenshotReachesTheModelAtTheNextStep()
+    {
+        var inbox = new Queue<ChatMessage>();
+        var gateway = new Gateway((n, _) =>
+        {
+            if (n == 1)
+            {
+                inbox.Enqueue(ChatMessage.User("报错是这样的", new[] { Shot("error.png") }));
+                return ListDir();
+            }
+            return new ChatTurn { Content = "看到截图了" };
+        });
+        var loop = new AgentLoop(gateway, ToolRegistry.CreateDefault(), new Reject())
+        {
+            Interjections = () => { var list = inbox.ToList(); inbox.Clear(); return list; },
+        };
+
+        await loop.RunAsync(new List<ChatMessage> { ChatMessage.User("帮我看看") }, Scenes.Agent, Context(), new Observer(), true, CancellationToken.None);
+
+        var last = gateway.Seen[1][^1];
+        Assert.Equal(ChatRole.User, last.Role);
+        Assert.Equal("error.png", Assert.Single(last.Attachments).FileName);
+    }
 }
 
 /// <summary>待发列表：插话下一步取走，排队这一轮结束后一条条发；没读到的插话不丢，能改能撤回。</summary>
@@ -324,4 +351,23 @@ public class RunInboxTests
         Assert.Empty(inbox.List("other"));
         Assert.True(changes >= 5);
     }
+    // ---------- 插话带截图、文件（以前要等这一轮结束） ----------
+
+    private static Attachment Shot(string name) => new() { FileName = name, LocalPath = "/tmp/" + name, Mime = "image/png", Size = 100 };
+
+    [Fact]
+    public void TheInboxKeepsAttachmentsThroughEditsAndMergesThemWhenTheRunEnds()
+    {
+        var inbox = new RunInbox();
+        var a = inbox.Add("c1", "看这张截图", RunInbox.Steer, attachments: new[] { Shot("a.png") });
+        inbox.Add("c1", "", RunInbox.Steer, attachments: new[] { Shot("b.png") }); // 只发了附件
+        Assert.True(inbox.Update("c1", a.Id, "看这张截图，报错在右下角"));
+        Assert.Equal("a.png", Assert.Single(inbox.List("c1")[0].Attachments).FileName);
+
+        // 这一轮没来得及读：合成一条接着发，两张图都在，空白的那句不多出空行
+        var next = inbox.TakeNext("c1")!;
+        Assert.Equal("看这张截图，报错在右下角", next.Text);
+        Assert.Equal(new[] { "a.png", "b.png" }, next.Attachments.Select(x => x.FileName));
+    }
+
 }

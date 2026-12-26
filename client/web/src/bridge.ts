@@ -514,8 +514,8 @@ class Bridge {
     this.call<void>('outcomes.rate', { messageId, rating, reason, comment })
   stop = (conversationId: string) => this.call<void>('chat.stop', { conversationId })
   /** 运行中又发一句。返回 false：已经不在运行了，照常发送 */
-  interject = (conversationId: string, text: string, mode: InterjectMode, messageId: string) =>
-    this.call<boolean>('chat.interject', { conversationId, text, mode, messageId })
+  interject = (conversationId: string, text: string, mode: InterjectMode, messageId: string, attachments: AttachmentRef[] = []) =>
+    this.call<boolean>('chat.interject', { conversationId, text, mode, messageId, attachments })
   /** 把 AI 浏览器窗口叫到前面 */
   showBrowser = () => this.call<void>('browser.show')
   /** 员工自己在浏览器窗口里打开网址（侧面板「浏览器」）。AI 正在操作时 ok=false（只把窗口叫到前面） */

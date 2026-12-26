@@ -168,7 +168,8 @@ async function applySandbox(on: boolean) {
 const interrupted = computed(() => (!busy.value && current.value ? interruptedRun(current.value.id) : null))
 const offline = computed(() => state.app !== null && !state.app.connected)
 const canSend = computed(
-  () => !offline.value && (busy.value ? text.value.trim().length > 0 : text.value.trim().length > 0 || state.pending.length > 0),
+  // 运行中也能只发截图 / 文件（插话带附件，AI 下一步就看到）
+  () => !offline.value && (text.value.trim().length > 0 || state.pending.length > 0),
 )
 /** AI 还没读到的插话、排到本轮之后的话 */
 const inputs = computed(() => currentState.value?.inputs ?? [])
@@ -898,7 +899,10 @@ function openFromMore(which: 'skills' | 'mcp', close: () => void) {
             <component :is="item.mode === 'queue' ? ListPlus : CornerDownRight" :size="12" />
             {{ t(item.mode === 'queue' ? 'ui.interject.queued' : 'ui.interject.steered') }}
           </span>
-          <span class="input-text" :title="item.text">{{ item.text }}</span>
+          <span class="input-text" :title="[item.text, ...(item.files ?? [])].filter(Boolean).join('\n')">
+            {{ item.text }}
+            <span v-if="item.files?.length" class="input-files"><Paperclip :size="11" /> {{ item.files.length === 1 ? item.files[0] : t('ui.interject.files', { n: item.files.length }) }}</span>
+          </span>
           <button type="button" class="input-btn" :title="t('ui.interject.edit')" :aria-label="t('ui.interject.edit')" @click="editInput(item)"><Pencil :size="13" /></button>
           <button type="button" class="input-btn" :title="t('ui.interject.withdraw')" :aria-label="t('ui.interject.withdraw')" @click="withdrawPending(item)"><X :size="13" /></button>
         </div>
@@ -2061,6 +2065,14 @@ textarea.previewing::placeholder {
   white-space: nowrap;
   text-overflow: ellipsis;
   color: var(--ink);
+}
+.input-files {
+  display: inline-flex;
+  gap: 3px;
+  align-items: center;
+  margin-left: 6px;
+  color: var(--ink-soft);
+  font-size: calc(12px * var(--font-scale));
 }
 .input-btn {
   display: grid;
