@@ -3,6 +3,7 @@ import DOMPurify from 'dompurify'
 import { i18n } from './i18n'
 import { encodeBlockCode, hasBlockRenderer } from './render/blocks'
 import { highlightCode } from './highlight'
+import { filePathIn } from './filePaths'
 
 const md: MarkdownIt = new MarkdownIt({
   html: false,
@@ -46,6 +47,14 @@ export function parseRefLink(href: string): { kind: 'pr' | 'issue'; number: numb
   const m = REF_LINK.exec(href)
   if (!m || Number(m[2]) <= 0) return null
   return { kind: m[1] === 'pull' ? 'pr' : 'issue', number: Number(m[2]) }
+}
+
+// 行内代码里的文件路径（`C:\\报表\\6月.xlsx`、`src/app.ts`）：点一下在右侧面板打开（features/follow）
+md.renderer.rules.code_inline = (tokens, idx) => {
+  const content = tokens[idx].content
+  const path = filePathIn(content)
+  const attr = path ? ` class="file-ref" data-path="${md.utils.escapeHtml(path)}"` : ''
+  return `<code${attr}>${md.utils.escapeHtml(content)}</code>`
 }
 
 // 链接在系统浏览器中打开
@@ -93,7 +102,7 @@ const CACHE_MAX = 400
 
 export function renderMarkdown(text: string, opts?: { streaming?: boolean }): string {
   if (opts?.streaming) {
-    return DOMPurify.sanitize(md.render(text, { streaming: true, lines: text.split('\n') }), { ADD_ATTR: ['target', 'data-copy', 'data-lang', 'data-code', 'data-ref'] })
+    return DOMPurify.sanitize(md.render(text, { streaming: true, lines: text.split('\n') }), { ADD_ATTR: ['target', 'data-copy', 'data-lang', 'data-code', 'data-ref', 'data-path'] })
   }
   const hit = rendered.get(text)
   if (hit !== undefined) {
@@ -102,7 +111,7 @@ export function renderMarkdown(text: string, opts?: { streaming?: boolean }): st
     rendered.set(text, hit)
     return hit
   }
-  const html = DOMPurify.sanitize(md.render(text, {}), { ADD_ATTR: ['target', 'data-copy', 'data-lang', 'data-code', 'data-ref'] })
+  const html = DOMPurify.sanitize(md.render(text, {}), { ADD_ATTR: ['target', 'data-copy', 'data-lang', 'data-code', 'data-ref', 'data-path'] })
   rendered.set(text, html)
   if (rendered.size > CACHE_MAX) rendered.delete(rendered.keys().next().value as string)
   return html

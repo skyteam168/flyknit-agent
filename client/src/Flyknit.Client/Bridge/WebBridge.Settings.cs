@@ -734,6 +734,30 @@ public sealed partial class WebBridge
             case "window.toggleTopmost":
                 return _window.ToggleTopmost();
 
+            // 面板拆成独立窗口（task.md B5）：只认已有的对话；标签、预览的文件原样带过去
+            case "panelWindow.open":
+            {
+                var id = Str("conversationId");
+                if (_host.Store.Get(id) is null)
+                {
+                    return false;
+                }
+                var query = $"lang={_settings.ResolveUiLanguage()}&panel={Uri.EscapeDataString(id)}";
+                if (OptStr("tab") is { } tab)
+                {
+                    query += $"&tab={Uri.EscapeDataString(tab)}";
+                }
+                if (OptStr("file") is { } file)
+                {
+                    query += $"&file={Uri.EscapeDataString(file)}";
+                }
+                return _window.OpenPanelWindow(id, query);
+            }
+
+            case "panelWindow.close":
+                _window.ClosePanelWindow();
+                return null;
+
             default:
                 return NotHandled;
         }

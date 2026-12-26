@@ -68,6 +68,24 @@ public sealed class ContextOptions
 /// <param name="Phase">scanning（挑要压缩的部分）/ summarizing（让模型提炼）/ done</param>
 public sealed record CompactionProgress(string Phase, int Percent, int MessagesCompacted);
 
+/// <summary>
+/// 一次比压缩轻的整理（不调模型）：员工在对话里看得到「整理过上下文」，不会以为对话越来越长没人管。
+/// </summary>
+/// <param name="Kind">tool_outputs（较早的工具输出只留开头）/ earlier_runs（去掉较早几轮附带的资料和思考）</param>
+/// <param name="Count">整理了几条</param>
+/// <param name="TokensBefore">整理前的估算（tool_outputs 才有；earlier_runs 为 0）</param>
+/// <param name="TokensAfter">整理后的估算</param>
+public sealed record ContextTrim(string Kind, int Count, int TokensBefore = 0, int TokensAfter = 0)
+{
+    public const string ToolOutputs = "tool_outputs";
+    public const string EarlierRuns = "earlier_runs";
+
+    /// <summary>记进运行过程（中文，给「过程」和日志看）。</summary>
+    public string Describe() => Kind == EarlierRuns
+        ? $"去掉较早几轮的资料和思考：{Count} 条"
+        : $"较早的 {Count} 段工具输出只留开头：约 {TokensBefore:N0} → {TokensAfter:N0} tokens";
+}
+
 public sealed class CompactionInfo
 {
     public required string Summary { get; init; }
@@ -133,6 +151,9 @@ public sealed class ContextManager
     public int? ModelId { get; init; }
 
     public event Action<CompactionInfo>? Compacted;
+
+    /// <summary>上一次 <see cref="PrepareAsync"/> 裁剪了较早的工具输出（没压缩时）：给界面一句「整理过上下文」。没裁为 null。</summary>
+    public ContextTrim? LastTrim { get; private set; }
 
     /// <summary>压缩过程中的进度（界面上的进度条）。</summary>
     public event Action<CompactionProgress>? Progress;
@@ -273,6 +294,7 @@ public sealed class ContextManager
     /// <summary>每次调用模型前执行：必要时裁剪或压缩 history（原地替换元素，不修改消息对象本身）。</summary>
     public async Task<CompactionInfo?> PrepareAsync(List<ChatMessage> history, CancellationToken ct)
     {
+        LastTrim = null;
         var info = await PrepareCoreAsync(history, ct);
         // 记下这次要发出去的估算值（未校准），模型返回真实用量后据此校准
         _lastEstimate = TokenEstimator.Estimate(history) + ToolTokens;
@@ -294,7 +316,11 @@ public sealed class ContextManager
         if (before > Budget * _options.CompactRatio
             || PrunableTokens(history, _options.KeepRecentToolResults, _options.PrunedToolChars) * _calibration >= Budget * _options.PruneBatchRatio)
         {
-            PruneToolOutputs(history, _options.KeepRecentToolResults, _options.PrunedToolChars);
+            var pruned = PruneToolOutputs(history, _options.KeepRecentToolResults, _options.PrunedToolChars);
+            if (pruned > 0)
+            {
+                LastTrim = new ContextTrim(ContextTrim.ToolOutputs, pruned, before, Measure(history));
+            }
         }
         if (Measure(history) <= Budget * _options.CompactRatio)
         {
@@ -548,7 +574,7 @@ public sealed class ContextManager
     }
 
     /// <summary>交接摘要的重点（接在摘要提示词后面）。</summary>
-    public const string HandoffFocus = "这份摘要交给新开的任务接着做：写清楚任务目标、已经做完的、改过哪些文件和为什么、还没做完的事、员工提过的要求和注意事项；不要写过程中的寒暄和已经放弃的尝试。";
+    public const string HandoffFocus = "这份摘要交给新开的任务接着做：写清楚任务目标、已经做完的、改过哪些文件和为什么、还没做完的事、员工提过的要求和注意事项；不要写过程中的寒暄和已经放弃的尝试；不要写密码、密钥、令牌、验证码这类内容（提到时只写「员工提供过」）。";
 
     /// <summary>压缩重点最长这么多字：是一句要求，不是一篇文章（也免得把整段对话塞进摘要提示词）。</summary>
     public const int MaxFocusChars = 300;

@@ -180,6 +180,35 @@ public partial class MainWindow : Window, IWindowActions
         _ = Task.Delay(TimeSpan.FromSeconds(15)).ContinueWith(_ => Dispatcher.BeginInvoke(() => RevealWeb()));
     }
 
+    /// <summary>面板窗口（PanelWindow）也要能显示资料库文件、视频、通知图片：用主窗口同一套处理。</summary>
+    internal void ServeResources(CoreWebView2 core)
+    {
+        core.AddWebResourceRequestedFilter($"https://{LibraryService.Host}/*", CoreWebView2WebResourceContext.All);
+        core.WebResourceRequested += OnLibraryRequest;
+        core.AddWebResourceRequestedFilter($"https://{MediaService.Host}/*", CoreWebView2WebResourceContext.All);
+        core.WebResourceRequested += OnMediaRequest;
+        core.AddWebResourceRequestedFilter($"https://{Flyknit.Core.Notices.NoticeFeature.MediaHost}/*", CoreWebView2WebResourceContext.All);
+        core.WebResourceRequested += OnNoticeMediaRequest;
+    }
+
+    // ---------- 面板拆成独立窗口（task.md B5） ----------
+    private PanelWindow? _panelWindow;
+
+    public bool OpenPanelWindow(string conversationId, string query)
+    {
+        if (_panelWindow is { IsLoaded: true } open)
+        {
+            open.Show(conversationId, query);
+            return true;
+        }
+        _panelWindow = new PanelWindow(this, conversationId, query);
+        _panelWindow.Closed += (_, _) => _panelWindow = null;
+        _panelWindow.Show();
+        return true;
+    }
+
+    public void ClosePanelWindow() => _panelWindow?.Close();
+
     private async void OnLibraryRequest(object? sender, CoreWebView2WebResourceRequestedEventArgs e)
     {
         var uri = new Uri(e.Request.Uri);
@@ -419,7 +448,7 @@ public partial class MainWindow : Window, IWindowActions
         Web.Visibility = Visibility.Collapsed; // WebView2 总是盖在 WPF 内容之上，必须隐藏才能看到提示
     }
 
-    private static void OpenExternal(string uri)
+    internal static void OpenExternal(string uri)
     {
         if (uri.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || uri.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
         {

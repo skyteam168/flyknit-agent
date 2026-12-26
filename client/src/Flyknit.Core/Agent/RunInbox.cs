@@ -1,8 +1,17 @@
+using Flyknit.Core.Chat;
+
 namespace Flyknit.Core.Agent;
 
 /// <summary>运行中用户又发的一句话。</summary>
 /// <param name="Mode"><see cref="RunInbox.Steer"/>：插话，下一步就交给 AI；<see cref="RunInbox.Queue"/>：排队，这一轮结束后作为新的一条发出。</param>
-public sealed record PendingInput(string Id, string Text, string Mode, DateTimeOffset At);
+public sealed record PendingInput(string Id, string Text, string Mode, DateTimeOffset At)
+{
+    /// <summary>
+    /// 随这句一起发的截图、文件（和平时发消息一样）。以前带附件的话只能等这一轮结束再发，
+    /// 员工中途想给 AI 看张截图得干等。插话和排队都能带。
+    /// </summary>
+    public IReadOnlyList<Attachment> Attachments { get; init; } = Array.Empty<Attachment>();
+}
 
 /// <summary>
 /// 每个对话「还没交给 AI 的话」：插话和排队。AI 还没读到之前都能改、能撤回。
@@ -23,9 +32,12 @@ public sealed class RunInbox
     /// <summary>某个对话的待发列表变了（界面据此刷新）。</summary>
     public event Action<string>? Changed;
 
-    public PendingInput Add(string conversationId, string text, string mode, string? id = null, bool front = false)
+    public PendingInput Add(string conversationId, string text, string mode, string? id = null, bool front = false, IReadOnlyList<Attachment>? attachments = null)
     {
-        var item = new PendingInput(id ?? Guid.NewGuid().ToString("N"), text.Trim(), mode == Queue ? Queue : Steer, DateTimeOffset.Now);
+        var item = new PendingInput(id ?? Guid.NewGuid().ToString("N"), text.Trim(), mode == Queue ? Queue : Steer, DateTimeOffset.Now)
+        {
+            Attachments = attachments ?? Array.Empty<Attachment>(),
+        };
         lock (_lock)
         {
             var list = ListOf(conversationId);
@@ -96,7 +108,11 @@ public sealed class RunInbox
         var steer = Take(conversationId, p => p.Mode == Steer);
         if (steer.Count > 0)
         {
-            return steer.Count == 1 ? steer[0] : steer[0] with { Text = string.Join("\n\n", steer.Select(p => p.Text)) };
+            return steer.Count == 1 ? steer[0] : steer[0] with
+            {
+                Text = string.Join("\n\n", steer.Select(p => p.Text).Where(t => t.Length > 0)),
+                Attachments = steer.SelectMany(p => p.Attachments).ToList(),
+            };
         }
         PendingInput? next = null;
         lock (_lock)

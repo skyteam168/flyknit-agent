@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import OutlineRail, { type RailItem } from './OutlineRail.vue'
 import {
   Bold,
   Code2,
@@ -90,6 +91,19 @@ async function show(text: string, keepScroll: boolean) {
   const top = el.scrollTop
   el.innerHTML = renderDocument(text)
   if (keepScroll) el.scrollTop = top
+  collectOutline()
+}
+
+// 文章节点导航（task.md B2a）：文稿里的标题，改动后稍等一下再重新收集
+const outline = ref<RailItem[]>([])
+let outlineTimer: ReturnType<typeof setTimeout> | undefined
+function collectOutline() {
+  const el = editor.value
+  outline.value = el
+    ? [...el.querySelectorAll<HTMLElement>('h1, h2, h3, h4')]
+        .map((h) => ({ level: Number(h.tagName.slice(1)), text: (h.textContent ?? '').trim(), el: h }))
+        .filter((x) => x.text)
+    : []
 }
 
 /** 当前内容（Markdown） */
@@ -99,6 +113,8 @@ function currentText(): string {
 }
 
 function onInput() {
+  clearTimeout(outlineTimer)
+  outlineTimer = setTimeout(collectOutline, 600)
   dirty.value = true
   clearTimeout(saveTimer)
   saveTimer = setTimeout(() => void save(), 1500)
@@ -356,6 +372,7 @@ onBeforeUnmount(() => {
 
     <p v-if="error" class="empty">{{ error }}</p>
     <p v-else-if="loading" class="empty">{{ t('ui.doc.loading') }}</p>
+    <OutlineRail v-if="!error && !loading && mode === 'edit' && outline.length > 2" :items="outline" :container="editor" />
     <div
       v-show="!error && !loading && mode === 'edit'"
       ref="editor"

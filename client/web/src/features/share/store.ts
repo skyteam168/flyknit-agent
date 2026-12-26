@@ -13,6 +13,8 @@ import { openConversation, openPath, refreshList, registerFeature, state, toast 
 import { i18n } from '../../i18n'
 import type { HostEvent } from '../../types'
 import { registerPage } from '../../pages'
+import { registerPanelAction } from '../../panels'
+import PanelShareButton from './PanelShareButton.vue'
 
 export type ShareScope = 'invited' | 'department' | 'company'
 export type ShareRole = 'owner' | 'manager' | 'reader'
@@ -290,3 +292,6 @@ registerFeature({
 
 // 左侧导航的整页：用到时才加载（src/pages.ts）
 registerPage('shares', () => import('./SharesPage.vue'))
+
+// 面板顶栏的「分享」（task.md B7）
+registerPanelAction({ id: 'share', component: PanelShareButton, order: 5 })

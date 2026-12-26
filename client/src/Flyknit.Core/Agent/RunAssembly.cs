@@ -60,6 +60,7 @@ public static class RunAssembly
         MaxSteps = MaxSteps(run.BaseMaxSteps, run.LongTask),
         MaxRunTokens = TaskLedger.CapRunTokens(run.RunTokens ?? RunTokenLimit(run.Security, run.LongTask), run.TaskRemaining),
         AutoContinues = run.AutoContinues,
+        KeepGoingNudges = run.LongTask ? LongTaskMode.KeepGoingNudges : 0,
         PlanGuidance = run.Security.On(SecuritySettings.PlanGuidance),
         VerifyOutputs = run.Security.On(SecuritySettings.VerifyOutputs),
         ToolOutputDir = run.ToolOutputDir,

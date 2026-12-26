@@ -914,6 +914,12 @@ internal sealed class ConsoleObserver : IAgentObserver
         Write(_style.Dim($"  （对话太长，较早的 {info.MessagesCompacted} 条已压缩成摘要）") + "\n");
     }
 
+    public void OnContextTrimmed(Context.ContextTrim trim)
+    {
+        EndLine();
+        Write(_style.Dim($"  （整理上下文：{trim.Describe()}）") + "\n");
+    }
+
     public void OnNotice(string text)
     {
         EndLine();

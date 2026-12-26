@@ -1,4 +1,5 @@
 import { computed, reactive, watch } from 'vue'
+import { panelWindow } from './windowMode'
 import { bridge } from './bridge'
 import { forHost, isTextAttachment, utf8Base64 } from './pasted'
 import { applyLanguage, i18n } from './i18n'
@@ -620,7 +621,8 @@ export function applyTheme(theme: Theme) {
   document.documentElement.dataset.theme = dark ? 'dark' : 'light'
   // 让窗口和 WebView2 的底色跟着主题：收起、最小化、恢复的瞬间露出的底色和界面一致，不会闪白
   const color = getComputedStyle(document.documentElement).getPropertyValue('--loom').trim()
-  if (/^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(color)) void bridge.setWindowBackground(color).catch(() => {})
+  // 面板窗口不改主窗口的底色（setWindowBackground 作用在主窗口上）
+  if (!panelWindow && /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(color)) void bridge.setWindowBackground(color).catch(() => {})
 }
 media.addEventListener('change', () => state.app && applyTheme(state.app.theme))
 
@@ -1577,22 +1579,33 @@ export async function send(text: string, opts?: { noSplit?: boolean; checked?: b
 }
 
 /**
+ * 运行中插话带的附件（插话 id → 附件）：员工撤回、拿回输入框改时把附件也放回去。
+ * 宿主只回文件名，原来的附件对象（预览图、粘贴的长文本）留在界面这边。
+ */
+const interjectFiles = new Map<string, AttachmentRef[]>()
+
+/**
  * 运行中又发一句：steer 插话（AI 下一步就看到）/ queue 排到这一轮之后 / interrupt 停掉这一轮、优先处理这句。
- * 对话没在运行就照常发送。带附件的话不能插话（附件要等这一轮结束再发）。
+ * 对话没在运行就照常发送。可以带截图、文件（和平时发消息一样），也可以只发附件。
  */
 export async function interject(text: string, mode: InterjectMode): Promise<boolean> {
+  await waitPastes() // 粘贴的截图还在保存：等它存好，不然附件没有路径
   const body = text.trim()
   const id = state.currentId
-  if (!body || !id) return false
+  if ((!body && state.pending.length === 0) || !id) return false
   const s = convState(id)
   if (!s.busy) return send(body)
-  if (state.pending.length > 0) {
-    toast(i18n.global.t('ui.interject.noFiles'))
-    return false
-  }
-  if (!(await passBeforeSend(body, id))) return false
+  if (body && !(await passBeforeSend(body, id))) return false
+  const attachments = state.pending.slice()
+  const messageId = newMessageId()
   try {
-    if (await bridge.interject(id, body, mode, newMessageId())) return true
+    if (await bridge.interject(id, body, mode, messageId, attachments.map(forHost))) {
+      if (attachments.length > 0) {
+        interjectFiles.set(messageId, attachments)
+        state.pending = state.pending.filter((x) => !attachments.includes(x))
+      }
+      return true
+    }
     // 宿主说已经结束了、界面还没收到结束事件：等它一下再照常发
     for (let i = 0; i < 30 && s.busy; i++) await new Promise((r) => setTimeout(r, 100))
     return send(body, { checked: true })
@@ -1638,6 +1651,12 @@ export async function withdrawPending(item: PendingInput): Promise<string | null
     if (await bridge.removePending(conv, item.id)) {
       const s = convState(conv)
       s.inputs = s.inputs.filter((x) => x.id !== item.id)
+      // 带的截图、文件放回待发列表，和文字一起拿回去改
+      const files = interjectFiles.get(item.id)
+      if (files) {
+        interjectFiles.delete(item.id)
+        state.pending = [...state.pending, ...files.filter((f) => !state.pending.includes(f))]
+      }
       return item.text
     }
     toast(i18n.global.t('ui.interject.taken'))
@@ -2051,6 +2070,11 @@ export interface Feature {
   /** 订阅的事件类型前缀（如 'team.'），匹配上的事件只交给这个模块 */
   eventPrefix?: string
   onEvent?: (e: HostEvent) => void
+  /**
+   * 旁听所有宿主事件（不拦截，底座照常处理；在底座处理完之后调用）。
+   * 用来「跟着 AI 走」这类只看不改的功能，不要在这里改底座的对话状态。
+   */
+  observe?: (e: HostEvent) => void
   /** 一轮结束（正常结束、出错、停止） */
   onRunFinished?: (conversationId: string) => void
   /** 宿主推来的应用设置（安全中心开关等）变了 */

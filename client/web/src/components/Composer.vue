@@ -61,6 +61,7 @@ import DemoTrialBar from '../features/demo/DemoTrialBar.vue'
 import { codeIntent, ide, ideActive, planCardVisible, rememberCodeView, toggleIde } from '../features/code/store'
 import UsageWarning from './UsageWarning.vue'
 import LongChatHint from './LongChatHint.vue'
+import HandoffCard from './HandoffCard.vue'
 import { openVoice, voice } from '../features/voice/store'
 import ExpertAvatar from './ExpertAvatar.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
@@ -167,7 +168,8 @@ async function applySandbox(on: boolean) {
 const interrupted = computed(() => (!busy.value && current.value ? interruptedRun(current.value.id) : null))
 const offline = computed(() => state.app !== null && !state.app.connected)
 const canSend = computed(
-  () => !offline.value && (busy.value ? text.value.trim().length > 0 : text.value.trim().length > 0 || state.pending.length > 0),
+  // 运行中也能只发截图 / 文件（插话带附件，AI 下一步就看到）
+  () => !offline.value && (text.value.trim().length > 0 || state.pending.length > 0),
 )
 /** AI 还没读到的插话、排到本轮之后的话 */
 const inputs = computed(() => currentState.value?.inputs ?? [])
@@ -789,6 +791,24 @@ watch(
   { immediate: true },
 )
 
+// 面板里选中一段点「问 AI」（features/askai）：作为引用放进输入框。已经写了一半的话不覆盖，接在后面
+function onQuote(e: Event) {
+  const value = (e as CustomEvent<string>).detail
+  if (!value) return
+  const before = text.value.trimEnd()
+  const start = before ? before.length + 2 : 0
+  const next = before ? `${before}\n\n${value}` : value
+  previewText.value = ''
+  text.value = next
+  void nextTick(() => {
+    resize()
+    box.value?.focus()
+    const hole = nextPlaceholder(next, start)
+    if (hole) box.value?.setSelectionRange(hole[0], hole[1])
+    else box.value?.setSelectionRange(next.length, next.length)
+  })
+}
+
 // 写在这里而不是 resize 旁边：placeholder 用到后面才声明的 previewText，提前读会出错（提示文字整个不见）
 watch(() => placeholder.value, () => nextTick(resize))
 
@@ -796,6 +816,7 @@ const focus = () => box.value?.focus()
 let offSpeech: (() => void) | null = null
 onMounted(() => {
   window.addEventListener('flyknit:focus-input', focus)
+  window.addEventListener('flyknit:insert-quote', onQuote)
   offSpeech = onSpeechText(insert)
   focus()
   if (box.value && typeof ResizeObserver !== 'undefined') {
@@ -814,6 +835,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   widthWatcher?.disconnect()
   window.removeEventListener('flyknit:focus-input', focus)
+  window.removeEventListener('flyknit:insert-quote', onQuote)
   offSpeech?.()
   // 组件卸载时还在录，就别留着麦克风开着
   if (state.speech.phase !== 'idle') cancelSpeech()
@@ -868,6 +890,7 @@ function openFromMore(which: 'skills' | 'mcp', close: () => void) {
     <ConfirmBar v-if="!props.home" />
     <AskBar v-if="!props.home" />
     <UsageWarning />
+    <HandoffCard v-if="!props.home" :hidden="ideActive" />
     <LongChatHint v-if="!props.home" />
     <div class="card" :class="{ busy }">
       <!-- 上次没做完：已经做过的步骤都存着，可以接着做 -->
@@ -896,7 +919,10 @@ function openFromMore(which: 'skills' | 'mcp', close: () => void) {
             <component :is="item.mode === 'queue' ? ListPlus : CornerDownRight" :size="12" />
             {{ t(item.mode === 'queue' ? 'ui.interject.queued' : 'ui.interject.steered') }}
           </span>
-          <span class="input-text" :title="item.text">{{ item.text }}</span>
+          <span class="input-text" :title="[item.text, ...(item.files ?? [])].filter(Boolean).join('\n')">
+            {{ item.text }}
+            <span v-if="item.files?.length" class="input-files"><Paperclip :size="11" /> {{ item.files.length === 1 ? item.files[0] : t('ui.interject.files', { n: item.files.length }) }}</span>
+          </span>
           <button type="button" class="input-btn" :title="t('ui.interject.edit')" :aria-label="t('ui.interject.edit')" @click="editInput(item)"><Pencil :size="13" /></button>
           <button type="button" class="input-btn" :title="t('ui.interject.withdraw')" :aria-label="t('ui.interject.withdraw')" @click="withdrawPending(item)"><X :size="13" /></button>
         </div>
@@ -2059,6 +2085,14 @@ textarea.previewing::placeholder {
   white-space: nowrap;
   text-overflow: ellipsis;
   color: var(--ink);
+}
+.input-files {
+  display: inline-flex;
+  gap: 3px;
+  align-items: center;
+  margin-left: 6px;
+  color: var(--ink-soft);
+  font-size: calc(12px * var(--font-scale));
 }
 .input-btn {
   display: grid;

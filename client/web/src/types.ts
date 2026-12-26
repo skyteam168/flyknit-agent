@@ -1255,6 +1255,8 @@ export type HostEvent =
   | { type: 'tool.askResolved'; conversationId: string; callId: string }
   | { type: 'context.usage'; conversationId: string; usage: ContextUsage }
   | { type: 'context.compacted'; conversationId: string; uptoMessageId: string; tokensBefore: number; tokensAfter: number }
+  /** 比压缩轻的整理：tool_outputs 较早的工具输出只留开头；earlier_runs 去掉较早几轮的资料和思考（这时没有 token 数） */
+  | { type: 'context.trimmed'; conversationId: string; kind: 'tool_outputs' | 'earlier_runs'; count: number; tokensBefore: number; tokensAfter: number }
   | { type: 'memory.learned'; conversationId: string; items: { kind: MemoryKind; text: string }[]; skill: string | null }
   | { type: 'app.openConversation'; conversationId: string }
   /** fullscreen：只有 Mac 版报（进出系统全屏，红绿灯藏起来 / 回来） */
@@ -1403,6 +1405,8 @@ export interface PendingInput {
   text: string
   mode: 'steer' | 'queue'
   at: string
+  /** 随这句一起的截图、文件名（老宿主没有） */
+  files?: string[]
 }
 
 export type InterjectMode = 'steer' | 'queue' | 'interrupt'

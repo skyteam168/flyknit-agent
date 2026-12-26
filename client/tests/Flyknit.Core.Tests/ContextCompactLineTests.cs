@@ -381,4 +381,32 @@ public class ContextCompactLineTests
         Assert.Equal(new[] { "a.xlsx" }, files);
         Assert.Empty(ContextManager.Section(old, ContextManager.WrittenHeader));
     }
+    // ---------- 比压缩轻的整理：要让员工看得到 ----------
+
+    [Fact]
+    public async Task TrimmingOldToolOutputsIsReportedWithoutCallingTheModel()
+    {
+        // 20 万压缩线：读过 10 个大文件，旧工具输出攒够一批就裁，不到压缩线不压
+        var history = new List<ChatMessage> { ChatMessage.System("系统提示"), ChatMessage.User("整理这些文件") };
+        for (var i = 0; i < 10; i++)
+        {
+            var call = new ToolCall("c" + i, "read_file", "{}");
+            history.Add(ChatMessage.Assistant("", new[] { call }));
+            history.Add(ChatMessage.ToolResult(call, new string('料', 9000)));
+        }
+        var gateway = new Gateway();
+        var manager = Manager(1_048_576, 200_000, gateway);
+
+        Assert.Null(await manager.PrepareAsync(history, CancellationToken.None));
+        Assert.Empty(gateway.Requests);
+        var trim = Assert.IsType<ContextTrim>(manager.LastTrim);
+        Assert.Equal(ContextTrim.ToolOutputs, trim.Kind);
+        Assert.Equal(6, trim.Count); // 最近 4 条不裁
+        Assert.True(trim.TokensAfter < trim.TokensBefore);
+        Assert.Contains("只留开头", trim.Describe());
+
+        // 下一次没什么可裁的：不再报
+        Assert.Null(await manager.PrepareAsync(history, CancellationToken.None));
+        Assert.Null(manager.LastTrim);
+    }
 }

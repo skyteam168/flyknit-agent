@@ -466,8 +466,15 @@ class Bridge {
   /** 用系统默认应用打开 */
   launchFile = (path: string) => this.call<{ ok: boolean; message: string }>('files.launch', { path })
   /** 在资源管理器中定位 */
+  /** 面板拆成独立窗口（task.md B5）：tab / file 带过去，打开后显示同一个标签 / 文件 */
+  openPanelWindow = (conversationId: string, tab: string | null, file: string | null) =>
+    this.call<boolean>('panelWindow.open', { conversationId, tab, file })
+  closePanelWindow = () => this.call<void>('panelWindow.close')
   revealFile = (path: string) => this.call<{ ok: boolean; message: string }>('files.reveal', { path })
   /** 读取预览内容 */
+  /** 预览里点「下载」：员工在保存框里选位置，复制一份过去 */
+  saveFileCopy = (path: string) =>
+    this.call<{ ok: boolean; cancelled: boolean; path: string; message: string }>('files.saveCopy', { path }, undefined, 10 * 60_000)
   previewFile = (path: string) => this.call<PreviewDoc>('files.preview', { path }, undefined, 40_000)
   /** 告诉宿主当前打开的是哪个任务（决定要不要弹系统通知） */
   setActiveConversation = (id: string | null) => this.call<void>('ui.activeConversation', { id })
@@ -514,8 +521,8 @@ class Bridge {
     this.call<void>('outcomes.rate', { messageId, rating, reason, comment })
   stop = (conversationId: string) => this.call<void>('chat.stop', { conversationId })
   /** 运行中又发一句。返回 false：已经不在运行了，照常发送 */
-  interject = (conversationId: string, text: string, mode: InterjectMode, messageId: string) =>
-    this.call<boolean>('chat.interject', { conversationId, text, mode, messageId })
+  interject = (conversationId: string, text: string, mode: InterjectMode, messageId: string, attachments: AttachmentRef[] = []) =>
+    this.call<boolean>('chat.interject', { conversationId, text, mode, messageId, attachments })
   /** 把 AI 浏览器窗口叫到前面 */
   showBrowser = () => this.call<void>('browser.show')
   /** 员工自己在浏览器窗口里打开网址（侧面板「浏览器」）。AI 正在操作时 ok=false（只把窗口叫到前面） */
@@ -716,6 +723,8 @@ class Bridge {
     this.call<void>('tool.confirmBatch', { requestId, allowed, rejected, session })
   /** 会话信息面板：最近一次回答时的上下文用量（没回答过返回 null） */
   contextUsage = (conversationId: string) => this.call<ContextUsage | null>('context.usage', { conversationId })
+  /** 较早对话压缩成的摘要（对话里压缩分隔线点开看）；老宿主没有这个请求，按没有摘要处理 */
+  contextSummary = (conversationId: string) => this.call<string | null>('context.summary', { conversationId }).catch(() => null)
   /** 手动整理对话：较早的内容压成摘要 */
   /** focus：/compact 后面附的「重点保留什么」，可选 */
   compactContext = (conversationId: string, focus?: string) =>

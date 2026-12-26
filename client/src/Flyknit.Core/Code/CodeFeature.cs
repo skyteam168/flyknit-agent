@@ -46,6 +46,13 @@ public sealed class CodeFeature : IBridgeModule
     /// </summary>
     public Func<string, CancellationToken, Task<string?>>? Summarize { get; init; }
 
+    /// <summary>
+    /// 这个对话在不在（宿主给）。两个任务都没有工作区时靠它确认真有这两个对话；没给时没有工作区的任务不能交接（老行为）。
+    /// </summary>
+    public Func<string, bool>? Exists { get; init; }
+
+    private bool Known(string id) => Exists?.Invoke(id) == true;
+
     /// <summary>启动 VS Code（测试里换成假的）。返回 false 表示没启动起来。</summary>
     public Func<ProcessStartInfo, bool> Launch { get; init; } = psi =>
     {
@@ -90,7 +97,12 @@ public sealed class CodeFeature : IBridgeModule
         {
             return new { ok = false, message = "要带上摘要的任务不对" };
         }
-        if (_workspaceOf(to) is not { Length: > 0 } a || _workspaceOf(from) is not { Length: > 0 } b || !SameProject(a, b))
+        // 两个都有工作区：要是同一个项目；都没有工作区（普通办事对话太长了，员工点「带上摘要新建」）也行；
+        // 一个有一个没有不行——摘要里说的文件在新任务里找不到
+        var a = _workspaceOf(to);
+        var b = _workspaceOf(from);
+        var bothNone = string.IsNullOrEmpty(a) && string.IsNullOrEmpty(b) && Known(to) && Known(from);
+        if (!bothNone && (a is not { Length: > 0 } || b is not { Length: > 0 } || !SameProject(a, b)))
         {
             return new { ok = false, message = "只能带上同一个项目里的任务" };
         }

@@ -46,6 +46,7 @@ public sealed class WatchdogObserver(IAgentObserver inner, ProgressSignals signa
     }
 
     public void OnContextCompacted(Context.CompactionInfo info) => inner.OnContextCompacted(info);
+    public void OnContextTrimmed(Context.ContextTrim trim) => inner.OnContextTrimmed(trim);
     public void OnInterjection(ChatMessage message) => inner.OnInterjection(message);
 
     public void OnOutputsProduced(IReadOnlyList<OutputFile> files)

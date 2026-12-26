@@ -96,6 +96,11 @@ public interface IAgentObserver : IStreamSink
     {
     }
 
+    /// <summary>上下文做了一次比压缩轻的整理（裁掉较早的工具输出、去掉较早几轮的资料）。界面据此提示一句。</summary>
+    void OnContextTrimmed(Context.ContextTrim trim)
+    {
+    }
+
     /// <summary>运行中用户补充的话（插话）已经交给模型：界面把它放进对话里。</summary>
     void OnInterjection(ChatMessage message)
     {
@@ -133,6 +138,12 @@ public sealed class AgentOptions
     /// 而不是「收尾」（见 <see cref="RunBudget.AutoContinues"/>）。
     /// </summary>
     public bool AutoContinues { get; init; }
+
+    /// <summary>
+    /// 长任务模式：计划还没做完、模型却只回一段话就想收尾时（常见的是「前几步做完了，要继续吗？」），最多补几次「继续」。
+    /// 0 = 不补（普通任务：模型停下就是停下）。见 <see cref="LongTaskMode.KeepGoingNudges"/>。
+    /// </summary>
+    public int KeepGoingNudges { get; init; }
 
     public const long DefaultMaxRunTokens = 2_000_000;
 

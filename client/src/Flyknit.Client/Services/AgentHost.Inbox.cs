@@ -23,21 +23,23 @@ public sealed partial class AgentHost
     /// 对话正在运行时又发了一句。mode：steer 插话 / queue 排到本轮之后 / interrupt 停掉这一轮、优先处理这句。
     /// 没在运行返回 false，调用方照常发送。
     /// </summary>
-    public bool Interject(string conversationId, string text, string mode, string? messageId)
+    /// <param name="attachments">随这句一起的截图、文件（可以只有附件没有字）</param>
+    public bool Interject(string conversationId, string text, string mode, string? messageId, IReadOnlyList<Attachment>? attachments = null)
     {
-        if (!IsRunning(conversationId) || text.Trim().Length == 0)
+        attachments ??= Array.Empty<Attachment>();
+        if (!IsRunning(conversationId) || (text.Trim().Length == 0 && attachments.Count == 0))
         {
             return false;
         }
         var id = messageId is not null && SafeId.IsMatch(messageId) ? messageId : null;
         if (mode == "interrupt")
         {
-            Inbox.Add(conversationId, text, RunInbox.Queue, id, front: true);
+            Inbox.Add(conversationId, text, RunInbox.Queue, id, front: true, attachments);
             Stop(conversationId); // 这一轮结束时（finally 里）接着发队首这句
         }
         else
         {
-            Inbox.Add(conversationId, text, mode == RunInbox.Queue ? RunInbox.Queue : RunInbox.Steer, id);
+            Inbox.Add(conversationId, text, mode == RunInbox.Queue ? RunInbox.Queue : RunInbox.Steer, id, attachments: attachments);
         }
         // 刚好在加进来之前这一轮结束了：马上接着发，别让它一直挂着
         if (!IsRunning(conversationId))
@@ -64,7 +66,8 @@ public sealed partial class AgentHost
 
     /// <summary>给 AgentLoop：每一步取走这个对话的插话，变成用户消息。</summary>
     private Func<IReadOnlyList<ChatMessage>> InterjectionsFor(string conversationId) => () =>
-        Inbox.TakeSteer(conversationId).Select(p => NewUserMessage(p.Id, p.Text, Array.Empty<Attachment>())).ToList();
+        Inbox.TakeSteer(conversationId).Select(p => NewUserMessage(p.Id, p.Text, IngestUploads(p.Attachments, conversationId))).ToList();
+    // 附件在 AI 真正读到时才收进资料库（和平时发消息一样）：读到之前撤回的不留痕
 
     /// <summary>一轮结束：没读到的插话、排队的话，按顺序接着发下一条（远程任务不在这里续，见 RunChannelMessageAsync）。</summary>
     private void ContinuePending(string conversationId)
@@ -78,7 +81,7 @@ public sealed partial class AgentHost
         {
             return;
         }
-        var message = NewUserMessage(next.Id, next.Text, Array.Empty<Attachment>());
+        var message = NewUserMessage(next.Id, next.Text, IngestUploads(next.Attachments, conversationId));
         try
         {
             StartRun(conversationId, rc.UiLanguage, rc.Confirm, rc.Events, _ => message);
@@ -88,11 +91,11 @@ public sealed partial class AgentHost
         {
             // 正好又有一轮开始了之类：放回队首，等那一轮结束再发
             Log.Warn($"接着发排队的话失败：{ex.Message}");
-            Inbox.Add(conversationId, next.Text, RunInbox.Queue, next.Id, front: true);
+            Inbox.Add(conversationId, next.Text, RunInbox.Queue, next.Id, front: true, next.Attachments);
         }
     }
 
     /// <summary>界面上的待发列表：AI 还没读到的插话和排队的话。</summary>
     public static object PendingDto(IReadOnlyList<PendingInput> items) =>
-        items.Select(p => new { id = p.Id, text = p.Text, mode = p.Mode, at = p.At }).ToList();
+        items.Select(p => new { id = p.Id, text = p.Text, mode = p.Mode, at = p.At, files = p.Attachments.Select(a => a.FileName).ToList() }).ToList();
 }

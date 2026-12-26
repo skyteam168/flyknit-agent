@@ -1075,6 +1075,68 @@ public sealed class MacMainWindow : IWindowActions
 
     public void RefreshHotkey() => Dispatcher.BeginInvoke(RegisterHotKey);
 
+    // ---------- 面板拆成独立窗口（task.md B5） ----------
+    // 和 Windows 版一样：还是同一套界面（URL 带 panel=对话 ID，只显示面板），同一个宿主和桥接；
+    // 消息通道用同一个口令，页面发来的地址照样换回虚拟主机地址。只开一个，再拆另一个对话时换成那个对话。
+    private PhotinoWindow? _panelWindow;
+    private string _panelConversation = "";
+
+    public bool OpenPanelWindow(string conversationId, string query)
+    {
+        Dispatcher.BeginInvoke(() => ShowPanelWindow(conversationId, query));
+        return true;
+    }
+
+    private void ShowPanelWindow(string conversationId, string query)
+    {
+        _panelConversation = conversationId;
+        var index = Path.Combine(AppScheme.Root, "index.html");
+        var version = File.Exists(index) ? File.GetLastWriteTimeUtc(index).Ticks : 0;
+        var url = new Uri($"{AppScheme.Origin}/index.html?v={version}&{query}&fk={_token}");
+        if (_panelWindow is { } open)
+        {
+            open.Load(url);
+            return;
+        }
+        var window = new PhotinoWindow(_window)
+            .SetTitle("FlyknitBuddy")
+            .SetUseOsDefaultSize(false)
+            .SetSize(720, 760)
+            .SetMinSize(380, 320)
+            .SetResizable(true)
+            .SetContextMenuEnabled(false)
+#if DEBUG
+            .SetDevToolsEnabled(true)
+#else
+            .SetDevToolsEnabled(false)
+#endif
+            .SetJavascriptClipboardAccessEnabled(true)
+            .RegisterCustomSchemeHandler(AppScheme.Scheme, (object sender, string scheme, string u, out string contentType) =>
+                AppScheme.Open(u, out contentType)!);
+        var web = new CoreWebView2(json => window.SendWebMessage(_files?.ToPage(json) ?? json));
+        window.RegisterWebMessageReceivedHandler((_, message) =>
+        {
+            if (Flyknit.Core.Platform.HostChannel.Open(message, _token) is { } inner)
+            {
+                web.Receive(_files?.FromPage(inner) ?? inner, MacDrops.Resolve(inner));
+            }
+        });
+        window.RegisterWindowClosingHandler((_, _) =>
+        {
+            Bridge.DetachView(web);
+            _panelWindow = null;
+            Bridge.Post(new { type = "panelWindow.closed", conversationId = _panelConversation });
+            return false; // 不拦：直接关
+        });
+        Bridge.AttachView(web);
+        _panelWindow = window;
+        window.Load(url);
+        // 子窗口的 WaitForClose 只是把窗口建出来，不会再开一个消息循环
+        window.WaitForClose();
+    }
+
+    public void ClosePanelWindow() => Dispatcher.BeginInvoke(() => _panelWindow?.Close());
+
     private void Activate()
     {
         // Photino 没有「激活窗口」：置顶一下再取消，把窗口带到最前

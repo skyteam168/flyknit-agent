@@ -2,6 +2,8 @@
 import './macHost'
 import { createApp } from 'vue'
 import App from './App.vue'
+import PanelApp from './PanelApp.vue'
+import { panelWindow } from './windowMode'
 import { i18n } from './i18n'
 import './styles/base.css'
 import { fail, toggleMaximize } from './store'
@@ -27,9 +29,10 @@ window.addEventListener('pointerdown', () => { root.dataset.input = 'pointer' },
 // 老 WebView2 运行时上页面拖动区域不起作用：改由宿主拖动窗口。
 // Mac 版（WKWebView）根本不认 app-region，标题栏又是透明的、被页面盖住，也一样由宿主拖（Mac/MacTitleBar.cs）
 if (isMacHost()) (window as unknown as { __flyknitDragFallback?: boolean }).__flyknitDragFallback = true
-installDragFallback(() => bridge.startDrag().catch(() => undefined), () => toggleMaximize())
+if (!panelWindow) installDragFallback(() => bridge.startDrag().catch(() => undefined), () => toggleMaximize())
 
-const app = createApp(App).use(i18n)
+// 拆出去的面板窗口（task.md B5）：只挂面板，不起主界面（不报当前对话、不改窗口底色、不弹引导）
+const app = createApp(panelWindow ? PanelApp : App).use(i18n)
 
 /**
  * 只有渲染、组件初始化这类失败才算「界面坏了」，需要把原因直接写到页面上。

@@ -17,6 +17,7 @@
 import { computed, reactive, watch } from 'vue'
 import { bridge } from '../../bridge'
 import { loadLspStatus } from './lsp'
+import { handoffs, startHandoff } from '../../handoff'
 import { closePreview, conversationViewHooks, convState, current, draftMode, loadChanges, moveToWorkspace, openConversation, registerFeature, send, setPlanMode, state, suppressAutoPreview, toast } from '../../store'
 import type { ChangeTurn, CodeFile, HostEvent, UiMessage } from '../../types'
 
@@ -691,42 +692,9 @@ export async function newTaskInIde(workspace?: string | null, opts: { handoffFro
   }
 }
 
-// ---------- 带上摘要新建任务 ----------
+// ---------- 带上摘要新建任务（共用的在 src/handoff.ts） ----------
 
-export interface Handoff {
-  from: string
-  fromTitle: string
-  status: 'working' | 'ready'
-  summary: string
-}
-
-/** 新任务 id → 带过来的交接摘要（第一轮做完就收起：摘要已经跟着第一句话存进历史） */
-export const handoffs = reactive<Record<string, Handoff>>({})
-
-async function startHandoff(to: string, from: string) {
-  const fromTitle = state.conversations.find((x) => x.id === from)?.title ?? ''
-  handoffs[to] = { from, fromTitle, status: 'working', summary: '' }
-  try {
-    const r = await bridge.codeHandoff(to, from)
-    const h = handoffs[to]
-    if (!h || h.from !== from) return // 员工点了「不带了」
-    if (r.ok && r.summary) {
-      h.status = 'ready'
-      h.summary = r.summary
-    } else {
-      delete handoffs[to]
-      if (r.message) toast(r.message)
-    }
-  } catch (e) {
-    delete handoffs[to]
-    toast(String((e as Error)?.message ?? e))
-  }
-}
-
-export function dropHandoff(to: string) {
-  delete handoffs[to]
-  void bridge.codeHandoffClear(to).catch(() => {})
-}
+export { dropHandoff, handoffs, type Handoff } from '../../handoff'
 
 /**
  * 编码模式里还没说话的新任务：右边对话区不留一大片空白，显示欢迎页（标志、「新对话」、带过来的交接摘要、可以怎么开始）。
@@ -1108,10 +1076,6 @@ window.addEventListener(
 registerFeature({
   id: 'code',
   eventPrefix: 'code.',
-  onRunFinished(conversationId: string) {
-    // 交接摘要已经跟着第一句话交给 AI 了
-    if (handoffs[conversationId]?.status === 'ready') delete handoffs[conversationId]
-  },
   onEvent(e: HostEvent) {
     if (e.type === 'code.treeChanged') bumpTree(e.conversationId)
     if (e.type !== 'code.changed') return
