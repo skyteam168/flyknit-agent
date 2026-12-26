@@ -60,15 +60,20 @@ STREAM_BROKEN = (
 ).encode("utf-8")
 
 
-async def finish_stream(upstream, scanner, text, save_usage, save_chat) -> None:
-    """流式转发结束后的收尾：关上游、记用量、存档。调用方要在屏蔽取消的范围里调它。"""
+async def finish_stream(upstream, scanner, text, save_usage, save_chat, counter=None) -> None:
+    """流式转发结束后的收尾：关上游、记用量、存档。调用方要在屏蔽取消的范围里调它。
+    counter（回答字符数）给了的话，上游没报用量时（中途断开、员工点停止、上游不发 usage）按它估算。"""
     try:
         await upstream.aclose()
     except Exception:  # noqa: BLE001  关不掉也要接着记用量
         log.debug("关闭上游连接失败", exc_info=True)
     scanner.finish()
     text.finish()
-    await save_usage(scanner.prompt, scanner.completion, getattr(scanner, "cached", 0))
+    if counter is not None:
+        counter.finish()
+        await save_usage(scanner.prompt, scanner.completion, getattr(scanner, "cached", 0), answer_chars=counter.chars)
+    else:
+        await save_usage(scanner.prompt, scanner.completion, getattr(scanner, "cached", 0))
     await save_chat(text.text, scanner.prompt, scanner.completion)
 
 
@@ -110,8 +115,9 @@ async def chat_completions(
             session, device.id):
         # 开关关着时主助手也不该有这个工具（员工端没来得及拉新配置、或者老版本）
         subtask_store.strip_tool(body, subtask_store.DELEGATE_TOOL)
-    # 上游不报用量时按字符估算，提示部分要在转发前数
-    subtask_prompt_chars = subtask_store.prompt_chars(body) if subtask_id else 0
+    # 上游不报用量时按字符估算（每日额度和子任务预算都用），提示部分要在转发前数
+    request_chars = subtask_store.prompt_chars(body)
+    subtask_prompt_chars = request_chars if subtask_id else 0
 
     scene = str(body.get("scene") or body.get("model") or "chat")
     if scene == "guard":
@@ -272,14 +278,25 @@ async def chat_completions(
         except Exception:  # noqa: BLE001  存档失败不能让用户的对话失败
             log.warning("归档聊天记录失败 device=%s", device_id, exc_info=True)
 
-    async def save_usage(prompt: int, completion: int, cached: int = 0) -> None:
-        """用量记在服务端自己解析出来的数字上，和客户端上报无关。"""
+    async def save_usage(prompt: int, completion: int, cached: int = 0, answer_chars: int | None = None) -> None:
+        """用量记在服务端自己解析出来的数字上，和客户端上报无关。
+
+        上游没报用量（中途断开、员工点停止、上游不发 usage）时不能当 0：上游照样按 token 收了钱，
+        每日额度却不涨（审计 G-02）。这时按字符估算（和子任务预算同一套 estimate），只记进额度和统计。
+        """
         # OpenTelemetry：一次成功的模型调用（只有用量和耗时，没有内容）。流式在流结束时才到这里，耗时含生成时间
         telemetry.model_call(device=telemetry_device, scene=scene, purpose=purpose, model=target.display_name,
                              start_ns=started_ns, status=200, prompt=prompt, completion=completion, cached=cached,
                              conversation_id=conversation_id, subtask=bool(subtask_id))
         if prompt <= 0 and completion <= 0:
-            return
+            if answer_chars is None:
+                return
+            prompt, completion, _ = subtask_store.estimate(0, 0, request_chars, answer_chars)
+            cached = 0
+            log.info("上游没报用量，按字符估算 device=%s scene=%s prompt≈%s completion≈%s",
+                     device_id, usage_scene, prompt, completion)
+            if prompt <= 0 and completion <= 0:
+                return
         try:
             async with get_sessionmaker()() as s2:
                 await usage_store.record(s2, device_id, usage_scene, prompt, completion,
@@ -311,7 +328,8 @@ async def chat_completions(
         async def relay():
             scanner = usage_store.StreamUsageScanner()
             text = chat_archive.StreamTextScanner()
-            counter = subtask_store.StreamCharCounter() if subtask_id else None
+            # 回答字符数：上游不报用量时估算每日额度和子任务预算
+            counter = subtask_store.StreamCharCounter()
             # 有替换过才逐个事件还原；没替换过原样转发，一个字节都不动
             restorer = dlp.StreamRestorer(vault) if not vault.empty else None
 
@@ -342,10 +360,8 @@ async def chat_completions(
                 # 用户点「停止」时连接断开，这个生成器会被取消；不屏蔽取消的话，下面的
                 # await 一碰就再抛 CancelledError，用量和存档都不会记。存的是已经生成的那部分
                 with anyio.CancelScope(shield=True):
-                    await finish_stream(upstream, scanner, text, save_usage, save_chat)
-                    if counter is not None:
-                        counter.finish()
-                        await save_subtask(scanner.prompt, scanner.completion, counter.chars, scanner.cached)
+                    await finish_stream(upstream, scanner, text, save_usage, save_chat, counter)
+                    await save_subtask(scanner.prompt, scanner.completion, counter.chars, scanner.cached)
 
         return StreamingResponse(
             relay(),
@@ -358,6 +374,8 @@ async def chat_completions(
         content = await upstream.aread()
     except httpx.HTTPError as exc:
         log.warning("读取上游响应失败 scene=%s device=%s: %s", scene, device.id, exc)
+        # 上游已经开始回了（200）才断的：提示那部分照样收了钱，按字符估算记进额度
+        await save_usage(0, 0, 0, answer_chars=0)
         return _error(502, "模型服务读取超时或连接中断，请重试")
     finally:
         await upstream.aclose()
@@ -369,11 +387,11 @@ async def chat_completions(
             pass
     prompt, completion = usage_store.extract_usage(content)
     cached = usage_store.extract_cached(content)
-    await save_usage(prompt, completion, cached)
     try:
         payload = json.loads(content)
     except (ValueError, TypeError):
         payload = None
+    await save_usage(prompt, completion, cached, answer_chars=subtask_store.completion_chars(payload))
     await save_subtask(prompt, completion, subtask_store.completion_chars(payload), cached)
     if isinstance(payload, dict):
         await save_chat(chat_archive.assistant_reply(payload), prompt, completion)
