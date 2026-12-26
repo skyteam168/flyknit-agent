@@ -1644,20 +1644,22 @@ public sealed partial class AgentHost : IDisposable
 
     /// <param name="taskRemaining">这一轮所属任务还剩多少 token 预算（null = 任务不限）</param>
     /// <param name="runTokens">运行扩展给的这一轮 token 上限（如团队任务）；null = 按单次任务上限</param>
-    private AgentOptions AgentOptionsFor(Conversation? conv = null, long? taskRemaining = null, long? runTokens = null) => new()
-    {
-        InlineToolImages = InlineToolImagesFor(conv),
-        MaxSteps = LongModeOn(conv) ? Math.Max(_settings.ResolveAgentMaxSteps(), LongModeSteps) : _settings.ResolveAgentMaxSteps(),
-        MaxRunTokens = Flyknit.Core.Tasks.TaskLedger.CapRunTokens(runTokens ?? RunTokenLimit(LongModeOn(conv)), taskRemaining),
-        // 长任务模式用到 token 上限后会自动接着做（QueueAutoContinue）：快到上限时别叫模型收尾。钉钉 / 手机发来的不续
-        // （续跑次数用完、任务预算用完时不会再续：照常提醒收尾）
-        AutoContinues = conv is not null && LongModeOn(conv) && !_remoteRuns.ContainsKey(conv.Id)
-            && _autoContinues.GetValueOrDefault(conv.Id) < MaxAutoContinues && Ledger.CanContinue(conv.Id),
-        PlanGuidance = Security.On(Flyknit.Core.Security.SecuritySettings.PlanGuidance),
-        VerifyOutputs = Security.On(Flyknit.Core.Security.SecuritySettings.VerifyOutputs),
-        // 太长的工具结果落盘：按对话分文件夹，放在临时目录里（7 天后清掉）
-        ToolOutputDir = Path.Combine(ToolOutputRoot, conv?.Id ?? "misc"),
-    };
+    private AgentOptions AgentOptionsFor(Conversation? conv = null, long? taskRemaining = null, long? runTokens = null) =>
+        RunAssembly.ForMainRun(new RunAssembly.MainRun
+        {
+            Security = Security,
+            BaseMaxSteps = _settings.ResolveAgentMaxSteps(),
+            LongTask = LongModeOn(conv),
+            RunTokens = runTokens,
+            TaskRemaining = taskRemaining,
+            InlineToolImages = InlineToolImagesFor(conv),
+            // 长任务模式用到 token 上限后会自动接着做（QueueAutoContinue）：快到上限时别叫模型收尾。钉钉 / 手机发来的不续
+            // （续跑次数用完、任务预算用完时不会再续：照常提醒收尾）
+            AutoContinues = conv is not null && LongModeOn(conv) && !_remoteRuns.ContainsKey(conv.Id)
+                && _autoContinues.GetValueOrDefault(conv.Id) < MaxAutoContinues && Ledger.CanContinue(conv.Id),
+            // 太长的工具结果落盘：按对话分文件夹，放在临时目录里（7 天后清掉）
+            ToolOutputDir = Path.Combine(ToolOutputRoot, conv?.Id ?? "misc"),
+        });
 
     /// <summary>IT 在后台写的工具规则（拦截 / 必须确认 / 提醒 / 结果打码），随配置刷新。</summary>
     public Flyknit.Core.Security.ToolRules ToolRules { get; private set; } = Flyknit.Core.Security.ToolRules.None;
@@ -1672,16 +1674,7 @@ public sealed partial class AgentHost : IDisposable
     /// 单次任务的 token 上限：IT 在安全中心设（单位万 tokens，0 = 不限），没下发时按 200 万。
     /// 每次调用模型都把整段上下文算一遍，大任务很快就累计到几百万，所以长任务模式按 5 倍算。
     /// </summary>
-    private long RunTokenLimit(bool longMode)
-    {
-        var wan = Security.Number(Flyknit.Core.Security.SecuritySettings.RunTokenBudget, (int)(AgentOptions.DefaultMaxRunTokens / 10_000));
-        if (wan <= 0)
-        {
-            return 0;
-        }
-        var limit = wan * 10_000L;
-        return longMode ? limit * LongModeTokenFactor : limit;
-    }
+    private long RunTokenLimit(bool longMode) => RunAssembly.RunTokenLimit(Security, longMode);
 
     /// <summary>记一轮任务的效果（只有数字），记忆面板里的“任务效果”据此统计，用来对比规划提醒、产出检查开关前后。
     /// IT 打开效果排行时，同样的数字连同用到的技能 / 专家 / 团队编号报给服务端（docs/run-outcomes.md）。</summary>

@@ -1,3 +1,5 @@
+using System.Text;
+using System.Text.Json;
 using Flyknit.Core.Agent;
 using Flyknit.Core.Gateway;
 using Flyknit.Core.Security;
@@ -52,11 +54,21 @@ public sealed record CliConnection(HeadlessEnvironment? Environment, RecordingGa
     public FlyknitServerClient? Server { get; init; }
 }
 
-/// <summary>审计先攒着，一轮结束（或程序退出前）一次报给服务端。报不上去写到 stderr，不影响任务结果。</summary>
+/// <summary>
+/// 审计先攒着，一轮结束（或程序退出前）报给服务端。报不上去的写进本机暂存文件（给了 spoolFile 时），
+/// 下次报的时候先补报，不影响任务结果（审计 S-01：以前报不上去只在 stderr 提示一句，记录就没了）。
+/// 命令行可能几个同时跑：读写暂存文件时独占打开，别的进程正占着就这次先不碰，下次再说。
+/// </summary>
 public sealed class BufferedAudit : IAuditSink
 {
+    private const int BatchSize = 200;
+    private static readonly JsonSerializerOptions Json = new();
     private readonly List<AuditEntry> _pending = new();
     private readonly object _gate = new();
+    private readonly string? _spoolFile;
+
+    /// <param name="spoolFile">报不上去的记录暂存在这里；空 = 不暂存（一次性容器里的执行节点）。</param>
+    public BufferedAudit(string? spoolFile = null) => _spoolFile = spoolFile;
 
     public void Record(AuditEntry entry)
     {
@@ -78,20 +90,105 @@ public sealed class BufferedAudit : IAuditSink
 
     public async Task FlushAsync(FlyknitServerClient server, Action<string>? warn)
     {
-        var items = Take();
-        if (items.Count == 0)
+        // 以前暂存下来的更早，先报
+        var items = TakeSpooled(warn).Concat(Take()).ToList();
+        for (var sent = 0; sent < items.Count; sent += BatchSize)
         {
-            return;
+            var batch = items.Skip(sent).Take(BatchSize).ToList();
+            try
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                await server.ReportAuditAsync(batch, cts.Token);
+            }
+            catch (Exception ex) when (ex is GatewayException or HttpRequestException or OperationCanceledException)
+            {
+                var rest = items.Skip(sent).ToList();
+                if (AuditOutbox.Permanent(ex))
+                {
+                    // 服务端明确拒收这批：重试也不会成功，丢掉这批，后面的照样暂存
+                    warn?.Invoke($"审计记录被服务端拒绝（{batch.Count} 条）：{ex.Message}");
+                    rest = items.Skip(sent + batch.Count).ToList();
+                }
+                var spooled = Spool(rest, warn);
+                warn?.Invoke(spooled
+                    ? $"审计记录上报失败（{rest.Count} 条），已暂存在本机，下次运行时补报：{ex.Message}"
+                    : $"审计记录上报失败（{rest.Count} 条）：{ex.Message}");
+                return;
+            }
+        }
+    }
+
+    private List<AuditEntry> TakeSpooled(Action<string>? warn)
+    {
+        var list = new List<AuditEntry>();
+        if (_spoolFile is null || !File.Exists(_spoolFile))
+        {
+            return list;
         }
         try
         {
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-            await server.ReportAuditAsync(items, cts.Token);
+            using var fs = new FileStream(_spoolFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            using (var reader = new StreamReader(fs, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, bufferSize: 4096, leaveOpen: true))
+            {
+                string? line;
+                while ((line = reader.ReadLine()) is not null)
+                {
+                    try
+                    {
+                        if (line.Trim().Length > 0 && JsonSerializer.Deserialize<AuditEntry>(line, Json) is { } entry)
+                        {
+                            list.Add(entry);
+                        }
+                    }
+                    catch (JsonException)
+                    {
+                        // 写到一半断电留下的半行：跳过
+                    }
+                }
+            }
+            fs.SetLength(0); // 取出来了：报不上去会重新写回来
         }
-        catch (Exception ex) when (ex is GatewayException or HttpRequestException or OperationCanceledException)
+        catch (IOException)
         {
-            warn?.Invoke($"审计记录上报失败（{items.Count} 条）：{ex.Message}");
+            // 另一个命令行正在用：这次先不补报
+            return new List<AuditEntry>();
         }
+        catch (UnauthorizedAccessException ex)
+        {
+            warn?.Invoke($"读取本机审计暂存失败：{ex.Message}");
+            return new List<AuditEntry>();
+        }
+        return list;
+    }
+
+    private bool Spool(IReadOnlyList<AuditEntry> items, Action<string>? warn)
+    {
+        if (_spoolFile is null || items.Count == 0)
+        {
+            return false;
+        }
+        var text = string.Concat(items.Select(e => JsonSerializer.Serialize(e, Json) + "\n"));
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(_spoolFile)!);
+                using var fs = new FileStream(_spoolFile, FileMode.Append, FileAccess.Write, FileShare.None);
+                var bytes = new UTF8Encoding(false).GetBytes(text);
+                fs.Write(bytes, 0, bytes.Length);
+                return true;
+            }
+            catch (IOException) when (attempt < 4)
+            {
+                Thread.Sleep(100); // 另一个命令行正占着，稍等再试
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                warn?.Invoke($"写本机审计暂存失败：{ex.Message}");
+                return false;
+            }
+        }
+        return false;
     }
 }
 
@@ -148,7 +245,7 @@ public static class CliHost
         }
 
         var gateway = new RecordingGateway(server);
-        var audit = new BufferedAudit();
+        var audit = new BufferedAudit(profile.AuditSpoolFile);
         var agentScene = config.Scenes.FirstOrDefault(s => s.Scene == Scenes.Agent);
         var env = new HeadlessEnvironment
         {

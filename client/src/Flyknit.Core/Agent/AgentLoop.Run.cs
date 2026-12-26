@@ -55,6 +55,9 @@ public sealed partial class AgentLoop
         private Context.CompactionInfo? compaction;
         private readonly LoopGuard guard = new();
         private bool markupRetried;      // 正文里的调用标记认不出来时，只提醒重答一次
+        private bool deliveryChecked;    // 交付前核对只提醒一次
+        private int streamRetries;       // 回答读到一半断了重新要的次数（每步最多一次，整轮最多 MaxStreamRetries 次）
+        private int producedBeforeRound; // 上一轮结束时有几个产出文件：这一轮有没有新产出
         private int steps;
         private int toolCalls;
         private int actions;               // 除了更新计划以外的操作次数
@@ -231,6 +234,35 @@ public sealed partial class AgentLoop
             return await CheckStopAsync() ?? AddStepNotes(step);
         }
 
+        /// <summary>
+        /// 交付前核对：长任务（这一轮工具调用够多、或压缩过上下文）里第一次出现新的产出文件时——多半是最终结果——
+        /// 在这一步的工具结果后面提醒一次：先回原文件抽查几条、改正后再交差。只提醒一次，不拦截。
+        /// 为什么：长任务评测里模型以「完成」结束、结果却不对的情况很多——一次读几份文件时会记进原文里没有的条目，
+        /// 回答里还说「交叉核对过」。系统不知道正确答案，能做的是让它在交差前真的回原文件看一遍。
+        /// 放在工具结果里而不是另加一条消息：和其他【系统提醒】一样，不改对话记录的格式、界面上不多出一条「用户消息」。
+        /// </summary>
+        private void AddDeliveryCheck()
+        {
+            var fresh = _produced.Skip(producedBeforeRound).ToList();
+            producedBeforeRound = _produced.Count;
+            if (deliveryChecked || fresh.Count == 0 || !_options.VerifyOutputs || _options.DeliveryCheckAfterCalls <= 0
+                || (toolCalls < _options.DeliveryCheckAfterCalls && compaction is null)
+                || newMessages.LastOrDefault(m => m.Role == ChatRole.Tool) is not { } lastTool)
+            {
+                return;
+            }
+            // 员工的要求里点了结果文件名（「写到 report.csv」）：等那个文件出来再提醒，
+            // 中途新建的笔记文件不算——评测里提醒常被半路建的笔记用掉，真正交结果时反而没有
+            var named = DeliverableNames(ctx.UserRequest);
+            if (named.Count > 0 && !fresh.Any(p => named.Contains(Path.GetFileName(p))))
+            {
+                return;
+            }
+            deliveryChecked = true;
+            lastTool.Content += DeliveryCheckText(TaskPlan.HasOpenSteps(ctx.Plan));
+            using var step = trace.Begin("verify", "交付前核对", $"{toolCalls} 次操作后出现新的产出文件，提醒交差前回原文件抽查");
+        }
+
         /// <summary>调模型之前：暂停闸门、停止、接上插话、刷新工具清单、全局预算。</summary>
         private async Task<AgentStopReason?> BeforeModelAsync(int step)
         {
@@ -314,20 +346,31 @@ public sealed partial class AgentLoop
                     }
                 }
                 breakdown = Context.PromptBreakdown.Of(history, toolTokens);
-                turn = await _gateway.CompleteAsync(
-                    new ChatRequest
-                    {
-                        Scene = scene,
-                        Messages = history,
-                        Tools = tools,
-                        Stream = true,
-                        ModelId = modelId,
-                        ConversationId = ctx.ConversationId,
-                        ExtraBody = extraBody,
-                        InlineToolImages = _options.InlineToolImages,
-                    },
-                    observer,
-                    ct);
+                var request = new ChatRequest
+                {
+                    Scene = scene,
+                    Messages = history,
+                    Tools = tools,
+                    Stream = true,
+                    ModelId = modelId,
+                    ConversationId = ctx.ConversationId,
+                    ExtraBody = extraBody,
+                    InlineToolImages = _options.InlineToolImages,
+                };
+                try
+                {
+                    turn = await _gateway.CompleteAsync(request, observer, ct);
+                }
+                catch (GatewayException ex) when (ex.MidStream && streamRetries < MaxStreamRetries && !ct.IsCancellationRequested)
+                {
+                    // 回答读到一半断了（审计 G-03）：这一步还没执行任何工具，重新要一次是安全的，
+                    // 不然长任务会因为一次网络抖动整轮停下。不往界面流式输出（半段已经显示了），新回答出来后整条替换；
+                    // 再断就照常按失败结束
+                    streamRetries++;
+                    modelStep.Summary = $"回答中途断了（{ex.Message}），重新生成";
+                    observer.OnNotice(StreamRetryNotice);
+                    turn = await _gateway.CompleteAsync(request, null, ct);
+                }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -528,6 +571,7 @@ public sealed partial class AgentLoop
         /// <summary>这一轮工具做完后的提醒：还没列计划、计划一直不勾、连着失败。只提醒，不拦截，附在最后一个工具结果后面。</summary>
         private void AddRoundNudges()
         {
+            AddDeliveryCheck();
             // 规划提醒：只提醒，不拦截，每种情况至多一次，不影响失败计数
             if (_options.PlanGuidance && newMessages.LastOrDefault(m => m.Role == ChatRole.Tool) is { } lastTool)
             {

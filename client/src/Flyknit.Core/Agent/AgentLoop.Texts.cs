@@ -17,10 +17,48 @@ public sealed partial class AgentLoop
 
     public const string LeakRetryNotice = "模型返回的格式不对，正在重新生成回答…";
 
+    /// <summary>回答读到一半断了、自动重新要一次时给员工的提示（审计 G-03）。</summary>
+    public const string StreamRetryNotice = "和模型服务的连接中途断了，正在重新生成这一步的回答…";
+
+    /// <summary>一轮任务里回答中途断了最多自动重来几次（每步最多一次）。</summary>
+    internal const int MaxStreamRetries = 3;
+
     /// <summary>读到疑似提示词注入的内容时给员工的提示。</summary>
     public const string InjectionNotice = "读到的内容里有像是在给 AI 下指令的文字（可能是提示词注入），这一轮接下来除了查看，每一步都会先请你确认。";
 
     internal const string TaintReason = "这一轮读到的内容里有疑似提示词注入，为安全起见这一步需要你确认";
+
+    /// <summary>员工要求里点名的文件（带常见扩展名的文件名），交付前核对用来认出「最终结果」是哪个文件。</summary>
+    internal static HashSet<string> DeliverableNames(string? request)
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(request))
+        {
+            return names;
+        }
+        foreach (System.Text.RegularExpressions.Match m in DeliverableName.Matches(request))
+        {
+            names.Add(m.Value);
+        }
+        return names;
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex DeliverableName = new(
+        @"[\w\-\u4e00-\u9fff]+\.(?:csv|xlsx|xls|docx|doc|pptx|md|txt|json|pdf|html|htm)\b",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// 交付前核对的提醒。要它真的回原文件看（而不是凭记忆说「核对过」），并且点明长任务最常见的错：
+    /// 一次读几份文件后凭印象记，记进了原文里没有的条目。
+    /// </summary>
+    internal static string DeliveryCheckText(bool planOpen) =>
+        "\n\n【系统提醒】交付前核对（只提醒这一次）：如果这已经是最终结果、准备交差了——这个任务步骤多，结果很可能有错——最常见的是一次读了几份文件后凭印象记，" +
+        "笔记或结果里多了原文里没有的条目，或者数字记串了。交差前先：\n" +
+        "1. 从结果里挑几条（优先挑数字大的、你没把握的），用工具回到原文件找到对应的那一处，逐字对照；\n" +
+        "2. 发现错了就改正结果文件，并顺着同样的错再查一查别的地方；\n" +
+        (planOpen ? "3. 计划里还有没完成的步骤，做完或说明为什么不做；\n" : "") +
+        "核对完再给最终回答，回答里逐条列出你核对的条目：哪个原文件、原文那一行怎么写的、结果里是多少、改了什么。" +
+        "没有调工具回原文件看过的，不要写「已核对」。";
 
     public const string ChatModeFallback = "（AI 想执行操作，但对话模式下不能调用工具。需要它操作电脑的话，请切换到“办事”模式再问一次。）";
 

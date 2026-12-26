@@ -167,6 +167,12 @@ public sealed class GatewayException : Exception
     /// <summary>网络层面的失败（连不上、超时、连接中断），不是服务端明确返回的错误。</summary>
     public bool IsNetworkError { get; init; }
 
+    /// <summary>
+    /// 回答已经开始返回、读到一半断了（连接中断、读超时、流被截断）。网关这一层不重试（界面上已经显示了半段），
+    /// 由办事循环决定要不要重新要一次（审计 G-03）。
+    /// </summary>
+    public bool MidStream { get; init; }
+
     public GatewayException(string message, int? statusCode = null, Exception? inner = null)
         : base(message, inner)
     {

@@ -317,4 +317,68 @@ public class ContextCompactLineTests
         Assert.Single(ContextManager.SplitKept(echoed).Words);
         Assert.DoesNotContain("乱写的", echoed);
     }
+    private static ChatMessage Call(string tool, string json) =>
+        ChatMessage.Assistant("", new[] { new ToolCall("c" + Guid.NewGuid().ToString("N")[..6], tool, json) });
+
+    [Fact]
+    public void FilesTheModelWroteAreKeptInTheirOwnSectionAndNotCrowdedOutByReads()
+    {
+        // 先建了笔记，然后读了二十份原文：笔记不能被挤出去
+        var compacted = new List<ChatMessage>
+        {
+            Call("write_file", "{\"path\":\"D:/work/notes.md\",\"content\":\"# 笔记\"}"),
+        };
+        for (var i = 1; i <= 20; i++)
+        {
+            compacted.Add(Call("read_file", $"{{\"path\":\"D:/work/reports/day{i:00}.md\"}}"));
+        }
+
+        var summary = ContextManager.WithKeptFacts("摘要", null, compacted, 10_000);
+
+        Assert.Equal(new[] { "D:/work/notes.md" }, ContextManager.Section(summary, ContextManager.WrittenHeader));
+        var (body, _, files) = ContextManager.SplitKept(summary);
+        Assert.Equal("摘要", body);
+        Assert.Equal(ContextManager.KeptFiles, files.Count);
+        Assert.Equal("D:/work/reports/day20.md", files[0]);              // 最近读的在前
+        Assert.DoesNotContain("D:/work/notes.md", files);                // 写过的不在「最近用到的」里重复
+        Assert.Contains("先读这些", ContextManager.WrittenHeader);
+    }
+
+    [Fact]
+    public void WrittenFilesCarryOverEveryCompactionMostRecentFirst()
+    {
+        var first = ContextManager.WithKeptFacts("一", null, new[]
+        {
+            Call("write_file", "{\"path\":\"notes.md\",\"content\":\"a\"}"),
+            Call("read_file", "{\"path\":\"r1.md\"}"),
+        }, 10_000);
+        // 第二段里没再写笔记，只写了结果、改了一份表
+        var second = ContextManager.WithKeptFacts("二", first, new[]
+        {
+            Call("read_file", "{\"path\":\"r2.md\"}"),
+            Call("edit_file", "{\"path\":\"report.csv\",\"old_text\":\"x\",\"new_text\":\"y\"}"),
+            Call("multi_edit", "{\"path\":\"表.md\",\"edits\":[]}"),
+            Call("memory_write", "{\"path\":\"不是文件写入.md\"}"),
+        }, 10_000);
+
+        Assert.Equal(new[] { "表.md", "report.csv", "notes.md" }, ContextManager.Section(second, ContextManager.WrittenHeader));
+        Assert.Equal("二", ContextManager.SplitKept(second).Body);
+        Assert.Equal(new[] { "不是文件写入.md", "r2.md", "r1.md" }, ContextManager.SplitKept(second).Files);
+
+        // 模型照抄了标题也不会重复
+        var echoed = ContextManager.WithKeptFacts("摘要\n\n" + ContextManager.WrittenHeader + "\n- 乱写的.md", second, Array.Empty<ChatMessage>(), 10_000);
+        Assert.DoesNotContain("乱写的", echoed);
+        Assert.Equal(3, ContextManager.Section(echoed, ContextManager.WrittenHeader).Count);
+    }
+
+    [Fact]
+    public void OldSummariesWithoutTheWrittenSectionStillSplit()
+    {
+        var old = "旧摘要\n\n" + ContextManager.UserWordsHeader + "\n- 用公司模板\n\n" + ContextManager.FilesHeader + "\n- a.xlsx";
+        var (body, words, files) = ContextManager.SplitKept(old);
+        Assert.Equal("旧摘要", body);
+        Assert.Equal(new[] { "用公司模板" }, words);
+        Assert.Equal(new[] { "a.xlsx" }, files);
+        Assert.Empty(ContextManager.Section(old, ContextManager.WrittenHeader));
+    }
 }

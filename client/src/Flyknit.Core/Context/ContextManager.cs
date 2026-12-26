@@ -625,6 +625,22 @@ public sealed class ContextManager
     /// <summary>最多保留几个最近用到的文件路径。</summary>
     public const int KeptFiles = 10;
 
+    /// <summary>
+    /// 摘要后面附上的「模型自己写过的文件」标题。笔记、半成品结果都在这些文件里，压缩后应当先读它们接着做。
+    /// 为什么单列：以前和读过的文件混在「最近用到的文件」里，长任务读了几十份原文，笔记要么被挤出前 10 个、
+    /// 要么混在里面不起眼——评测里压缩几十次的运行，笔记只回头读了 1~4 次，原文却从头重读了几百次，还有另起一份新笔记的。
+    /// </summary>
+    public const string WrittenHeader = "【你写过的文件（笔记、结果都在里面）：接着做之前先读这些，确认已经做到哪里，不要从头重读原文件】";
+
+    /// <summary>最多保留几个写过的文件路径。</summary>
+    public const int KeptWrittenFiles = 8;
+
+    /// <summary>会写文件的工具：参数里的路径算「写过的文件」。</summary>
+    private static readonly HashSet<string> WriteTools = new(StringComparer.Ordinal)
+    {
+        "write_file", "edit_file", "multi_edit", "create_document", "edit_document",
+    };
+
     /// <summary>每句原话最多保留这么多字（粘贴一大段的另有附件，这里只要员工的要求）。</summary>
     public const int MaxUserWordChars = 2000;
 
@@ -641,7 +657,8 @@ public sealed class ContextManager
     internal static string WithKeptFacts(string modelSummary, string? previous, IReadOnlyList<ChatMessage> compacted, int maxUserWordTokens)
     {
         var (_, oldWords, oldFiles) = SplitKept(previous);
-        var (body, _, _) = SplitKept(modelSummary); // 模型照抄了这两段标题时去掉，以下面的为准
+        var oldWritten = Section(previous, WrittenHeader);
+        var (body, _, _) = SplitKept(modelSummary); // 模型照抄了这几段标题时去掉，以下面的为准
 
         var words = compacted
             .Where(m => m.Role == ChatRole.User && m.Content != ContinueMarker && m.Content.Trim().Length > 0)
@@ -663,14 +680,27 @@ public sealed class ContextManager
             used += t;
         }
 
-        var files = compacted
+        var calls = compacted
             .Where(m => m.Role == ChatRole.Assistant)
             .SelectMany(m => m.ToolCalls)
+            .ToList();
+        // 写过的文件（最近写的在前）：每次压缩都接过来，不会因为后面读了很多别的文件被挤掉
+        var written = calls
+            .Where(c => WriteTools.Contains(c.Name))
+            .Select(c => PathOf(c.ArgumentsJson))
+            .OfType<string>()
+            .Reverse()
+            .Concat(oldWritten)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(KeptWrittenFiles)
+            .ToList();
+        var files = calls
             .Select(c => PathOf(c.ArgumentsJson))
             .OfType<string>()
             .Reverse()
             .Concat(oldFiles)
             .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(f => !written.Contains(f, StringComparer.OrdinalIgnoreCase))
             .Take(KeptFiles)
             .ToList();
 
@@ -681,6 +711,14 @@ public sealed class ContextManager
             foreach (var w in keptWords)
             {
                 sb.Append("\n- ").Append(w.Replace("\n", "\n  "));
+            }
+        }
+        if (written.Count > 0)
+        {
+            sb.Append("\n\n").Append(WrittenHeader);
+            foreach (var f in written)
+            {
+                sb.Append("\n- ").Append(f);
             }
         }
         if (files.Count > 0)
@@ -694,27 +732,30 @@ public sealed class ContextManager
         return sb.ToString();
     }
 
-    /// <summary>把摘要拆回「模型写的部分 / 员工原话 / 文件」。</summary>
+    /// <summary>摘要后面原样附上的几段（顺序不限）。</summary>
+    private static readonly string[] KeptHeaders = { UserWordsHeader, WrittenHeader, FilesHeader };
+
+    /// <summary>把摘要拆回「模型写的部分 / 员工原话 / 最近用到的文件」（写过的文件用 <see cref="Section"/> 取）。</summary>
     internal static (string Body, List<string> Words, List<string> Files) SplitKept(string? summary)
     {
         var text = summary ?? "";
-        var words = new List<string>();
-        var files = new List<string>();
-        var wi = text.IndexOf(UserWordsHeader, StringComparison.Ordinal);
-        var fi = text.IndexOf(FilesHeader, StringComparison.Ordinal);
-        var cut = new[] { wi, fi }.Where(i => i >= 0).DefaultIfEmpty(text.Length).Min();
-        var body = text[..cut].TrimEnd();
-        if (wi >= 0)
+        var cut = KeptHeaders.Select(h => text.IndexOf(h, StringComparison.Ordinal)).Where(i => i >= 0).DefaultIfEmpty(text.Length).Min();
+        return (text[..cut].TrimEnd(), Section(text, UserWordsHeader), Section(text, FilesHeader));
+    }
+
+    /// <summary>摘要里某一段的条目：从这段标题到下一段标题（或结尾）。</summary>
+    internal static List<string> Section(string? summary, string header)
+    {
+        var text = summary ?? "";
+        var at = text.IndexOf(header, StringComparison.Ordinal);
+        if (at < 0)
         {
-            var end = fi > wi ? fi : text.Length;
-            words = Items(text[(wi + UserWordsHeader.Length)..end]);
+            return new List<string>();
         }
-        if (fi >= 0)
-        {
-            var end = wi > fi ? wi : text.Length;
-            files = Items(text[(fi + FilesHeader.Length)..end]);
-        }
-        return (body, words, files);
+        var from = at + header.Length;
+        var end = KeptHeaders.Where(h => h != header).Select(h => text.IndexOf(h, from, StringComparison.Ordinal))
+            .Where(i => i >= 0).DefaultIfEmpty(text.Length).Min();
+        return Items(text[from..end]);
 
         // 「- 」开头的是一条，续行（两个空格缩进）接在上一条后面
         static List<string> Items(string block)

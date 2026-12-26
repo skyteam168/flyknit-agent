@@ -284,16 +284,15 @@ public sealed class HeadlessSession
         ctx.Plan.AddRange(plan);
         ctx.PlanChanged += updated => plan = updated.ToList();
 
-        var options = new AgentOptions
+        var options = RunAssembly.ForMainRun(new RunAssembly.MainRun
         {
-            MaxSteps = LongTask ? Math.Max(AgentOptions.DefaultMaxSteps, LongTaskMode.Steps) : AgentOptions.DefaultMaxSteps,
-            MaxRunTokens = LongTask ? LongTaskMode.TokenLimit(RunTokenLimit(_env.Security)) : RunTokenLimit(_env.Security),
+            Security = _env.Security,
+            BaseMaxSteps = AgentOptions.DefaultMaxSteps,
+            LongTask = LongTask,
             // 还能自动接着做：快到 token 上限时别叫模型收尾（和桌面端长任务模式一样）
             AutoContinues = LongTask && AutoContinuesLeft,
-            PlanGuidance = _env.Security.On(SecuritySettings.PlanGuidance),
-            VerifyOutputs = _env.Security.On(SecuritySettings.VerifyOutputs),
             ToolOutputDir = _env.ToolOutputDir is { } dir ? Path.Combine(dir, Id) : null,
-        };
+        });
         var loop = new AgentLoop(_env.Gateway, tools, confirm, new ActorAudit(_env.Audit, _env.Actor), options, _env.Approvals ?? new ApprovalStore());
         var extraBody = DeepThinking
             ? new Dictionary<string, System.Text.Json.Nodes.JsonNode?> { ["enable_thinking"] = true }
@@ -358,13 +357,6 @@ public sealed class HeadlessSession
             length,
             ContextManager.CompactThresholdFor(options, length),
             options.ReserveOutputTokens);
-    }
-
-    /// <summary>单次任务的 token 上限：和员工端一样读安全中心（单位万 tokens，0 = 不限）。</summary>
-    private static long RunTokenLimit(SecuritySettings security)
-    {
-        var wan = security.Number(SecuritySettings.RunTokenBudget, (int)(AgentOptions.DefaultMaxRunTokens / 10_000));
-        return wan <= 0 ? 0 : wan * 10_000L;
     }
 
     /// <summary>审计记录标上来源（cli / ide），后台能分清哪些操作不是在聊天窗口里做的。</summary>

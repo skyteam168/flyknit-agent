@@ -517,3 +517,70 @@ async def test_subtasks_follow_audit_retention(client, device_headers):
         removed = await housekeeping.purge(s, {"audit_days": 180})
     assert removed["subtasks"] == 1
     assert await rows() == []
+
+
+# ---------- 每日额度：上游没报用量时按字符估算（审计 G-02） ----------
+
+async def _used(client) -> int:
+    from app.models import Device
+    from app.services import usage_store
+
+    async with db.get_sessionmaker()() as s:
+        device = (await s.scalars(sa.select(Device))).first()
+        return await usage_store.used_today(s, device.id)
+
+
+class _BreaksMidway(httpx.AsyncByteStream):
+    """先回一段回答，再像上游断网一样抛错。"""
+
+    async def __aiter__(self):
+        yield b'data: {"choices":[{"delta":{"content":"abcdefgh"}}]}\n\n'
+        raise httpx.ReadError("connection reset")
+
+    async def aclose(self) -> None:
+        pass
+
+
+@respx.mock
+async def test_daily_quota_counts_an_answer_without_usage(client, device_headers):
+    await setup_models(client)
+    respx.post(UPSTREAM).mock(return_value=reply(usage=False))
+    assert (await chat(client, device_headers)).status_code == 200
+    # 提示 90 字 / 3 = 30，回答 100 字 / 2 = 50：不能当 0
+    assert await _used(client) == 80
+
+
+@respx.mock
+async def test_daily_quota_counts_a_stream_without_usage(client, device_headers):
+    await setup_models(client)
+    body = b'data: {"choices":[{"delta":{"content":"abcd"}}]}\n\ndata: [DONE]\n\n'
+    respx.post(UPSTREAM).mock(return_value=httpx.Response(200, content=body, headers={"content-type": "text/event-stream"}))
+    assert (await chat(client, device_headers, stream=True)).status_code == 200
+    assert await _used(client) == 30 + 2
+
+
+@respx.mock
+async def test_daily_quota_counts_a_stream_that_breaks_midway(client, device_headers):
+    await setup_models(client)
+    respx.post(UPSTREAM).mock(return_value=httpx.Response(200, stream=_BreaksMidway(), headers={"content-type": "text/event-stream"}))
+    r = await chat(client, device_headers, stream=True)
+    assert r.status_code == 200 and "模型服务中途断开".encode() in r.content
+    assert await _used(client) == 30 + 4  # 已经转出去的 8 个字 / 2
+
+
+@respx.mock
+async def test_reported_usage_is_used_as_is(client, device_headers):
+    """上游报了用量就照它记，不估算、不重复记。"""
+    await setup_models(client)
+    respx.post(UPSTREAM).mock(return_value=reply())
+    assert (await chat(client, device_headers)).status_code == 200
+    assert await _used(client) == 1500
+
+
+@respx.mock
+async def test_upstream_errors_are_not_counted(client, device_headers):
+    """上游明确报错（请求被拒）不收钱，不记额度。"""
+    await setup_models(client)
+    respx.post(UPSTREAM).mock(return_value=httpx.Response(400, json={"error": {"message": "bad request"}}))
+    assert (await chat(client, device_headers)).status_code == 400
+    assert await _used(client) == 0

@@ -34,6 +34,9 @@ public sealed class LocalProfile
     /// <summary>员工确认过的「以后自动执行」规则，和员工端同一个文件。</summary>
     public string ApprovalRulesFile => Path.Combine(Root, "approval-rules.json");
 
+    /// <summary>命令行报不上去的审计暂存在这里，下次运行时补报（没有数据目录时为空）。</summary>
+    public string? AuditSpoolFile => Root.Length == 0 ? null : Path.Combine(Root, "data", "audit-outbox-cli.jsonl");
+
     /// <summary>
     /// 数据目录：默认 %APPDATA%\Flyknit（和员工端一致）。环境变量 FLYKNIT_HOME 可以换一个目录——
     /// 只用于测试和排查，换过去的目录里也得有员工端登录后写下的设置文件，并不能凭空登录。
