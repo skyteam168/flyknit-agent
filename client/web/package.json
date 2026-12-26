@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "vue-tsc --noEmit && node scripts/check-i18n.mjs && node --max-old-space-size=4096 node_modules/vite/bin/vite.js build",
     "preview": "vite preview",
-    "smoke": "node scripts/smoke-pages.mjs"
+    "smoke": "node scripts/smoke-pages.mjs",
+    "test:navigator": "node scripts/test-navigator.mjs"
   },
   "dependencies": {
     "@fontsource/be-vietnam-pro": "^5.1.0",

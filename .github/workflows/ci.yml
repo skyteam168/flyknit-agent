@@ -151,6 +151,7 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run smoke
+      - run: npm run test:navigator
 
   client:
     needs: changes
