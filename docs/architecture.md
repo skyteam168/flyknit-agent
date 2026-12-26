@@ -266,6 +266,19 @@ IT 给 `background` 配了模型时，网关（`model_router.background_route`�
 
 `memory_search` 的结果里带着记忆编号（`#xxxx`），用户改了主意时模型可以用 `memory_write` 的 `replaces` 参数更新那一条。
 
+### 项目记忆
+
+安全中心 `project_memory`（默认关、锁定）打开后，任务的工作区在员工建的某个项目里时，办事模式多一个 `project_remember`：
+AI 把只对这个项目有用的事（文件放在哪、按什么格式、用哪个模板、谁负责）记到项目里。不是另一个记忆库：存在项目清单
+（`projects.json`，`Project.Memories`），跟着项目走，删项目一起删，不上传、不同步。
+
+- 闸门和长期记忆一样：`SensitiveScanner` 拦密码 / 密钥；公司关了「常用信息」学习（`learn_facts`）就不记；
+  员工原话（evidence）真的在员工这一轮的话里才标 `user_said`，否则标 `inferred`。
+- 每个项目最多 30 条、每条 300 字；满了先挤掉最早的一条 AI 自己总结的，全是员工原话时不记。
+- 这个项目里的任务第一次发消息时随项目目标一起给（`ProjectRunExtension`），标明是参考资料不是指令，内容过 `PromptInjectionGuard.Neutralize`。
+- 只读的一轮（计划模式、预演）、对话模式、子代理（`SubAgentRunner.Banned`）都没有这个工具；开关关掉后不再记、也不再给 AI，已记的留着。
+- 员工在项目页「项目记忆」里能看、能删（`project.removeMemory`）。
+
 ### 没有的记忆功能
 
 矛盾检测、记忆分层 / 聚类 / 图谱、空闲时的离线整理（AutoDream）以前写过代码，但从没接进产品，已删掉（审计 M-01）。

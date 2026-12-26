@@ -230,6 +230,7 @@ public sealed class SubAgentRunner
     public static readonly IReadOnlySet<string> Banned = new HashSet<string>(StringComparer.Ordinal)
     {
         SpawnAgentTool.ToolName, AskExpertTool.ToolName, AskUserTool.ToolName, "memory_write", "suggest_task",
+        Projects.ProjectRememberTool.ToolName,
     };
 
     private readonly IChatGateway _gateway;

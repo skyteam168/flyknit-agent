@@ -110,7 +110,7 @@ flyknitbuddy/
 - 内置 / 常用工具名（勿随意改名）：  
   文件：`read_file` `list_dir` `search_files` `write_file` `delete_path`  
   Shell：`run_shell`（及 `shell_output` / `shell_stop`）  
-  Agent：`update_plan` `memory_write` `memory_search` `load_skill` `search_skills` `suggest_task`  
+  Agent：`update_plan` `memory_write` `memory_search` `load_skill` `search_skills` `suggest_task`；项目记忆（安全中心 `project_memory`，默认关；见 `docs/architecture.md`「项目记忆」）：`project_remember`  
   交互 / 派遣：`ask_user` `ask_expert` `submit_result` `spawn_agent`（子代理，安全中心 `subagents`，默认关）  
   浏览器：`browser_open` / `read` / `click` / `type` / `select` / `scroll` / `back`  
   Windows（Client 注册）：`open_app`  
