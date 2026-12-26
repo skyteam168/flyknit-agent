@@ -34,13 +34,13 @@
 | **R-03** | Runtime | 5 个 AgentLoop 装配点各自拼装预算、压缩线、计划延续 | **P1** | Confirmed | 已修复（已合并）：`Agent/RunAssembly.cs` 统一算主对话 / 专家 / 子代理的步数、token 上限和长任务倍数；4 个装配点改调它（对照测试锁定迁移前的公式）。专家现在也会把很长的工具输出存成文件 | 04 |
 | **P1-07** | Eval | 回归题集只有单句短任务，测不到长任务能力（R-01 因此长期没被发现） | **P1** | Confirmed | 已实现 A / B / C 三题（`server/long_eval`），不进 CI | 10 |
 | P1-01 | Server | 网关 `chat_completions` 单函数 320 行，约 10 个功能分支 | P2 | Confirmed | 已修复：准入和记账拆到 `services/gateway_pipeline.py`，行为不变 | 下文 |
-| P1-02 / R-04 | Client | `AgentHost.RunAsync` 508 行，4 项能力没走运行扩展 | P2 | Confirmed | 部分：后台命令、浏览器已迁成运行扩展；开发者工具 / 沙箱 / 计划模式要换场景或换工具表，超出「只能加」的约定，未迁 | 04 |
+| P1-02 / R-04 | Client | `AgentHost.RunAsync` 508 行，4 项能力没走运行扩展 | P2 | Confirmed | 部分：后台命令、浏览器、开发者工具、计划模式说明已迁成运行扩展；code 场景、只读一轮的封顶留在宿主；沙箱要替换工具，收成 `AgentHost.Sandbox.cs` 里的方法、不迁（task.md C2） | 04 |
 | P1-04 | Server | 进程内状态（配置推送、登录限流、通道、手机中枢等）决定了只能单实例 | P2 | Confirmed | 部分：文档写明单进程 + 多 worker 启动报错；登录限流进数据库要加表，未做 | 下文 |
 | P1-08 / C-05 | Context | 默认配置下摘要压缩几乎不触发 | P2 | **Not a Defect**（设计结果）；遗留风险是「这条路径没被日常使用验证过」 | 用题集覆盖 | 05 |
 | G-02 / B-02 | Gateway | 上游没给 usage 或中途断流时，每日额度不计 | P2 | Confirmed | 已修复（已合并）：没有 usage 时按字符估算（和子任务预算同一套）记进每日额度和统计，断流、停止、上游不发 usage 都算；没有加 `estimated` 标记（要改表结构，未做，只写日志） | 07 |
 | G-03 | Gateway | 读到一半断流不重试，长任务被一次抖动打断 | P2 | Confirmed | 已修复（已合并）：网关把「回答开始后才断」标成 MidStream，AgentLoop 这一步重新要一次（还没执行工具，安全），每步一次、整轮最多 3 次 | 07 |
 | C-02 | Context | 技能正文、记忆检索结果、`ask_user` 回答会被当普通旧输出裁掉 | P2 | Confirmed | 已修复：这三个工具的结果不参与旧输出裁剪（整段压缩照常） | 05 |
-| M-01 | Memory | AutoDream 等 5 个组件（约 1,900 行）没有接入产品 | P2 | Confirmed | 未修复 | 06 |
+| M-01 | Memory | AutoDream 等 5 个组件（约 1,900 行）没有接入产品 | P2 | Confirmed | 已删（C4） | 06 |
 | M-02 | Memory | 推测类经验 / 教训只凭模型自评的把握度入库 | P2 | Confirmed | 已修复：AI 推测的经验 / 教训要被复盘出 ≥ 2 次（或员工点过赞）才自动放进提示词；主动检索照样能查到 | 06 |
 | M-05 | Memory | 记忆对任务的实际效果没有量化 | P2 | Unknown | — | 06 |
 | A-01 | Multi-Agent | 子代理继承 R-01，40 步的上限下更容易误停 | P2 | Probable | 随 R-01 | 08 |
@@ -53,8 +53,8 @@
 | R-06 / B-01 | Runtime | `Budget` 停止原因同时代表两种原因 | P3 | Confirmed | 已修复：原因文字按 `BudgetByTokens` 区分（命令行、执行池、专家、子代理）；本机统计和服务端效果排行也分开记 token 用完 / 没进展（C3，上报加 `budget_by_tokens`，老员工端记成分不清） | 04 |
 | R-07 | Runtime | 压缩线很低时，模型压缩后会回头重读原文，100 步上限 / 任务 token 预算先用完（R-01 修好后的新瓶颈：A 5 万 5 次里 3 次、C 2 万 5 次里 3 次）；命令行没有长任务模式（桌面端长任务 300 步） | P2 | Confirmed（long_eval） | 已修复（已合并）：`flyknit -p --long`，对照组 10 次里步数 / 预算停止从 5 次降到 0 次，见 12 | 04 |
 | B-03 | Runtime | 收尾调用发生在预算停止之后，最多多一次调用 | P3 | Confirmed（设计如此） | 不改，代码注释写清楚 | 04 |
-| C-03 | Context | `PromptCacheOptimizer` 是死代码 | P3 | Confirmed | — | 05 |
-| C-04 | Context | `SessionMemory` 永远不启用 | P3 | Confirmed | — | 05 |
+| C-03 | Context | `PromptCacheOptimizer` 是死代码 | P3 | Confirmed | 已删（C4） | 05 |
+| C-04 | Context | `SessionMemory` 永远不启用 | P3 | Confirmed | 已删（C4） | 05 |
 | C-06 | Context | token 估算校准只往大调 | P3 | Confirmed | 已修复：两个方向都校，往小每次走一半、最低 0.7 | 05 |
 | M-03 | Memory | 没有项目级记忆 | P3 | Confirmed | — | 06 |
 | M-04 | Memory | 每次写入都全量读取 + 和 md 文件同步 | P3 | Confirmed | 不改：实测 1 万条时单次写入约 3ms（Linux 容器），远低于 50ms 目标 | 06 |

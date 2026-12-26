@@ -141,7 +141,7 @@ public class ContextUsageTests
     public async Task CompactingNowKeepsTheLatestExchangeAndSummarizesTheRest()
     {
         var gateway = new SummaryGateway();
-        var context = new ContextManager(gateway, "系统提示", enableSessionMemory: false);
+        var context = new ContextManager(gateway, "系统提示");
         CompactionInfo? compacted = null;
         context.Compacted += i => compacted = i;
         var history = new List<ChatMessage>
@@ -178,7 +178,7 @@ public class ContextUsageTests
 
         // 输入框里「/compact 保留报价和交期」：重点接在摘要提示词后面
         var gateway = new SummaryGateway();
-        var context = new ContextManager(gateway, "系统提示", enableSessionMemory: false);
+        var context = new ContextManager(gateway, "系统提示");
         Assert.NotNull(await context.CompactNowAsync(History(context), CancellationToken.None, "  保留报价和交期  "));
         var system = gateway.Last!.Messages[0].Content!;
         Assert.EndsWith("保留报价和交期", system);
@@ -186,7 +186,7 @@ public class ContextUsageTests
 
         // 不带重点：提示词照旧
         var plain = new SummaryGateway();
-        var context2 = new ContextManager(plain, "系统提示", enableSessionMemory: false);
+        var context2 = new ContextManager(plain, "系统提示");
         await context2.CompactNowAsync(History(context2), CancellationToken.None, "   ");
         Assert.DoesNotContain("特别交代", plain.Last!.Messages[0].Content!);
     }
@@ -203,7 +203,7 @@ public class ContextUsageTests
     public async Task CompactingNowDoesNothingWhenThereIsOnlyOneExchange()
     {
         var gateway = new SummaryGateway();
-        var context = new ContextManager(gateway, "系统提示", enableSessionMemory: false);
+        var context = new ContextManager(gateway, "系统提示");
         var history = new List<ChatMessage> { ChatMessage.System("系统提示"), ChatMessage.User("问题"), ChatMessage.Assistant("回答") };
 
         Assert.Null(await context.CompactNowAsync(history, CancellationToken.None));

@@ -575,6 +575,8 @@ public sealed partial class AgentHost : IDisposable
                 new Flyknit.Core.Browser.BrowserRunExtension(conv => BrowserFor(conv) is not null),
                 // 后台命令（shell_output / shell_stop + 用法说明）：IT 打开「后台命令」+ 办事对话 + 有 run_shell（Core/Terminal）
                 new Flyknit.Core.Terminal.TerminalRunExtension(() => Security.On(SecuritySettings.BackgroundCommands, fallback: false), () => Tools.Get("run_shell")),
+                // 开发者工具（grep、multi_edit、git_*、PR 工具 + 开发说明）：IT 打开「开发者工具」+ 办事对话；这一轮的 code 场景由宿主定（Core/Tools）
+                new Flyknit.Core.Tools.DeveloperToolsRunExtension(() => Security, PullRequestTools),
                 // 电脑操作（desktop_* 工具，UI Automation）：IT 打开「电脑操作」+ 办事对话；能操作哪些程序看命令策略 desktop_apps
                 new Flyknit.Core.Desktop.DesktopRunExtension(() => DesktopEnabled, DesktopFor, DesktopOptionsNow, () => DesktopGuideEnabled,
                     () => DesktopVisionEnabled, (capture, conversationId, token) => Flyknit.Core.Desktop.DesktopVision.AskAsync(Server, capture, conversationId, token)),
@@ -606,6 +608,8 @@ public sealed partial class AgentHost : IDisposable
                     () => (_models ?? new List<ClientModel>()).Where(m => m.SupportsTools)
                         .Select(m => new Flyknit.Core.Agent.SubAgents.SubAgentModel(m.Id, m.Name, m.Model)).ToList(),
                     message => Log.Warn(message)),
+                // 计划模式 / 预演的说明：只读一轮（RunScope.ReadOnlyRun）才出场，放在最后，说明排在提示词末尾（Core/Agent）
+                new Flyknit.Core.Agent.PlanModeRunExtension(conv => RehearsalOn(conv.Id)),
             },
             (extensionId, ex) => Log.Warn($"运行扩展 {extensionId} 准备失败，这一轮不出场", ex));
         Sounds = new SoundService(NotificationSoundChoice, cue => cue switch
@@ -998,14 +1002,12 @@ public sealed partial class AgentHost : IDisposable
     /// </summary>
     private IReadOnlyList<ITool> DeveloperToolsFor(Conversation conv, Flyknit.Core.Experts.Expert? expert)
     {
-        var tools = Flyknit.Core.Tools.DeveloperToolSet.For(Security, conv.Mode == ConversationMode.Agent,
-            t => expert is null || Flyknit.Core.Experts.ExpertRuntime.Allows(expert, t));
-        // 开发者工具开着时一并给 PR 工具（建 PR、查状态、盯 PR），同样按专家限制筛
-        return tools.Count == 0
-            ? tools
-            : tools.Concat(Flyknit.Core.Git.PullRequestToolSet.Create(PullRequests)
-                .Where(t => expert is null || Flyknit.Core.Experts.ExpertRuntime.Allows(expert, t))).ToList();
+        // 开发者工具开着时一并给 PR 工具（建 PR、查状态、盯 PR），同样按专家限制筛；
+        // 和运行扩展 DeveloperToolsRunExtension 用同一个判断（这里只用来定场景）
+        return Flyknit.Core.Tools.DeveloperToolsRunExtension.ToolsFor(Security, conv.Mode, expert, PullRequestTools());
     }
+
+    private IReadOnlyList<ITool> PullRequestTools() => Flyknit.Core.Git.PullRequestToolSet.Create(PullRequests);
 
     private IReadOnlyDictionary<string, JsonNode?>? ChatExtraBody(Conversation conv)
     {
@@ -1137,7 +1139,8 @@ public sealed partial class AgentHost : IDisposable
             }
             var permission = expert is null ? conv.Permission : Flyknit.Core.Experts.ExpertRuntime.CapPermission(expert, conv.Permission);
             // 计划模式：这一轮只读调研、出方案（见 PlanMode）
-            // 预演（定时任务）和计划模式一样只读，只是提示词不同
+            // 预演（定时任务）和计划模式一样只读，只是提示词不同（说明由 PlanModeRunExtension 加）。
+            // 只读一轮的权限封顶、只留只读工具留在这里：权限要在写提示词「当前权限」之前封顶，也不能因为少注册一个扩展就失效
             var rehearsal = conv.Mode == ConversationMode.Agent && RehearsalOn(id);
             var planMode = conv.Mode == ConversationMode.Agent && (PlanModeOn(id) || rehearsal);
             if (planMode)
@@ -1169,8 +1172,9 @@ public sealed partial class AgentHost : IDisposable
             {
                 Log.Info($"对话 {id}：AI 浏览器{(browser is null ? "未开启（安全中心「浏览器操作」关着，或界面未就绪）" : "已开启")}");
             }
-            // 开发者工具：IT 打开了「开发者工具」时办事模式才有（grep、multi_edit、git_*），这一轮走 code 场景
-            var developerTools = DeveloperToolsFor(conv, expert);
+            // 开发者工具：IT 打开了「开发者工具」时办事模式才有，这一轮走 code 场景。
+            // 工具和说明由 DeveloperToolsRunExtension 加；场景要在扩展准备之前定（子代理扩展准备时就读场景）
+            var developerTools = DeveloperToolsFor(conv, expert).Count > 0;
             var (prompt, turnContext) = promptBuilder.BuildSplit(new PromptContext
             {
                 Tone = persona.Tone,
@@ -1187,24 +1191,17 @@ public sealed partial class AgentHost : IDisposable
                 SemanticScores = semantic,
                 McpServers = mcpServers,
                 Expert = expert,
-                DeveloperTools = developerTools.Count > 0,
-                PlanMode = planMode,
-                Rehearsal = rehearsal,
             });
-            // 沙箱任务：这个对话的开发工作在本机 Docker 的一次性容器里做（不弹确认，只能推任务分支建 PR）
-            var sandbox = conv.Mode == ConversationMode.Agent && conv.Sandbox && SandboxSwitchOn
-                ? await EnsureSandboxAsync(conv, events, cts.Token)
-                : null;
-            if (sandbox is not null)
-            {
-                prompt += Flyknit.Core.Sandbox.SandboxSettings.Guide(sandbox);
-            }
+            // 沙箱任务：这个对话的开发工作在本机 Docker 的一次性容器里做（不弹确认，只能推任务分支建 PR）。
+            // 起容器、加说明、换工具都在 AgentHost.Sandbox.cs（审计 P1-02：沙箱要替换工具，运行扩展只能加 / 收紧，留在宿主）
+            var sandbox = await SandboxForRunAsync(conv, events, cts.Token);
+            prompt += SandboxGuide(sandbox);
             var scene = conv.Mode switch
             {
                 ConversationMode.Translate => Scenes.Translate,
                 ConversationMode.Chat => Scenes.Chat,
                 // 后台没单独给 code 配模型时服务端回退到 agent，所以这里不用判断
-                _ when developerTools.Count > 0 || sandbox is not null => Scenes.Code,
+                _ when developerTools || sandbox is not null => Scenes.Code,
                 _ => Scenes.Agent,
             };
 
@@ -1383,7 +1380,6 @@ public sealed partial class AgentHost : IDisposable
             {
                 extra.Add(askUser);
             }
-            extra.AddRange(developerTools);
             // 运行扩展加的工具；专家对话里按专家的限制再筛一遍（专家只做减法）
             extra.AddRange(extensions.Tools.Where(t => expert is null || Flyknit.Core.Experts.ExpertRuntime.Allows(expert, t)));
             if (extra.Count > 0)
@@ -1396,10 +1392,7 @@ public sealed partial class AgentHost : IDisposable
                 }
                 tools = perRun;
             }
-            if (sandbox is not null)
-            {
-                tools = SandboxRegistry(tools, sandbox);
-            }
+            tools = SandboxTools(tools, sandbox);
             if (planMode)
             {
                 tools = Flyknit.Core.Agent.PlanMode.Filter(tools);
