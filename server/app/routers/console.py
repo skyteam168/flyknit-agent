@@ -19,7 +19,7 @@ from ..db import get_session
 from ..deps import require_admin
 from ..models import Device, ModelConfig, RouteRule, UsageConversationDaily, UsageDaily, UsageModelDaily, UsagePurposeDaily
 from ..services import asr, model_router, settings_store, usage_store
-from .speech import build_target
+from ..services.speech_targets import build_target
 
 log = logging.getLogger("flyknit.console")
 router = APIRouter(prefix="/api/v1/admin", tags=["console"], dependencies=[Depends(require_admin)])

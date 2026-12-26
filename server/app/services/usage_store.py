@@ -42,7 +42,7 @@ def counted(prompt: int, completion: int, cached: int, discount: bool) -> int:
 
 # 统计里展示的场景（title 场景只是生成标题，并入对话）
 SCENES = ("agent", "code", "chat", "translate", "vision", "title", "asr", "embedding", "background", "image", "image_edit", "tts", "asr_realtime", "asr_file", "guard",
-          # 不是选模型用的场景：按发起方单独统计的用量（定时任务、钉钉/企业微信、IT 指令），见 gateway.USAGE_SOURCES
+          # 不是选模型用的场景：按发起方单独统计的用量（定时任务、钉钉/企业微信、IT 指令），见 gateway_pipeline.USAGE_SOURCES
           "schedule", "channel", "instruction", "mobile", "runner")
 
 # 模型调用的用途（客户端 Gateway/Purposes.cs 同步）。认不出的记成 other，不带的记成 turn

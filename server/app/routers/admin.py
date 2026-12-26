@@ -285,7 +285,7 @@ async def _is_tts_model(session: AsyncSession, m: ModelConfig) -> bool:
 
 async def _test_tts(request: Request, target: Target) -> dict:
     """真的合成一句话：和员工端朗读走同一段代码（音色、协议、额外参数都一样），能念才算通。"""
-    from .speech import tts_target_from
+    from ..services.speech_targets import tts_target_from
 
     t = tts_target_from(target)
     langs = [lang for lang in ("zh", "en", "vi") if t.voice_for(lang)]
