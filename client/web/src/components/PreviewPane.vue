@@ -13,6 +13,7 @@ import SlideView from './SlideView.vue'
 import { highlightCode } from '../highlight'
 import Popover from './Popover.vue'
 import FilesTab from './FilesTab.vue'
+import OutlineRail from './OutlineRail.vue'
 import { closePreviewTab, previewTabs, switchPreviewTab } from '../previewTabs'
 
 // 右侧分屏：按宿主给的 kind 渲染，不在这里二次判断扩展名
@@ -213,7 +214,10 @@ function onKeyResize(e: KeyboardEvent) {
       </button>
     </nav>
 
-    <div ref="body" class="body">
+    <div class="body-wrap">
+    <!-- 文章节点导航：标题够多（3 个以上）才显示细线 -->
+    <OutlineRail v-if="outline.length > 2 && !preview.loading" :items="outline" :container="body" />
+    <div ref="body" class="body" :class="{ railed: outline.length > 2 && !preview.loading }">
       <BrandLoader v-if="preview.loading" class="loader" :text="t('ui.preview.loading').replace(/[.…]+$/, '')" />
 
       <template v-else-if="doc">
@@ -290,6 +294,7 @@ function onKeyResize(e: KeyboardEvent) {
       </template>
 
       <p v-else class="hint">{{ preview.error || t('ui.preview.unsupported') }}</p>
+    </div>
     </div>
     </div>
     </div>
@@ -500,10 +505,20 @@ header {
   background: var(--cloth-soft, var(--paper, var(--cloth)));
   color: var(--ink);
 }
+.body-wrap {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
 .body {
   flex: 1;
   overflow: auto;
   padding: 14px;
+}
+.body.railed {
+  padding-left: 36px;
 }
 .hint,
 .notice {
