@@ -159,11 +159,13 @@ public sealed class LoopGuard
             var seen = _sizes.TryGetValue(key, out var was);
             var size = write.Kind == WriteKind.Replace ? write.Chars : was.Size + write.Chars;
             _sizes[key] = (Math.Max(0, size), Math.Max(was.Longest, size));
-            // 第一次见到这个文件只是建起来，不算「变长」；之后超过到过的最长长度才算在补新内容。
-            // 整份重写要多出 GrowthChars 个字（防来回改）；追加 / 插入本身就是在加新内容，一条「m35 无报警」这么短也算
+            // 整份重写：第一次只是建起来，不算「变长」；之后要比到过的最长长度多出 GrowthChars 个字（防来回改、缩了再长回去）。
+            // 追加 / 插入：这一下让文件多了 AppendChars 个字以上就算在补新内容，一条「m35 无报警」这么短也算；
+            // 不和历史最长比——模型发现笔记不可靠、整份重写成更短的整理版后接着追加，是在推进（评测里两次因此被误停）。
+            // 「缩短 → 追加 → 再缩短」的打转里，每次整份重写照样计数
             var grew = write.Kind == WriteKind.Replace
                 ? seen && size >= was.Longest + GrowthChars
-                : write.Chars >= AppendChars && size > was.Longest;
+                : write.Chars >= AppendChars;
             if (grew)
             {
                 return LoopVerdict.Ok;

@@ -126,6 +126,123 @@ public sealed class HeadlessTests : IDisposable
         return (code, JsonNode.Parse(output.ToString())!.AsObject());
     }
 
+    // ---------- 长任务模式（--long） ----------
+
+    /// <summary>每次读一个不同的文件（真实的进展），读完 total 个才回答「完成」。</summary>
+    private sealed class Reader : IChatGateway
+    {
+        private readonly string _dir;
+        private readonly int _total;
+        public List<ChatRequest> Requests { get; } = new();
+        public Reader(string dir, int total) => (_dir, _total) = (dir, total);
+
+        public Task<ChatTurn> CompleteAsync(ChatRequest request, IStreamSink? sink, CancellationToken ct)
+        {
+            Requests.Add(request);
+            var done = request.Messages.Count(m => m.Role == ChatRole.Tool);
+            return Task.FromResult(request.Tools is null || done >= _total
+                ? new ChatTurn { Content = "完成" }
+                : Call("read_file", new { path = Path.Combine(_dir, $"f{done}.txt") }));
+        }
+    }
+
+    private void Files(int n)
+    {
+        for (var i = 0; i < n; i++)
+        {
+            File.WriteAllText(Path.Combine(_dir, $"f{i}.txt"), $"第 {i} 份");
+        }
+    }
+
+    [Fact]
+    public async Task LongTaskModeRunsPastTheStepLimitAndContinuesAutomatically()
+    {
+        // 要读 320 个文件：普通模式 100 步就停；长任务模式一轮 300 步，到上限后自动「继续」，在同一个会话里读完
+        Files(320);
+        var (plainCode, plain) = await Print(new Reader(_dir, 320), new[] { "-p", "把文件都读一遍" });
+        Assert.NotEqual(ExitCodes.Ok, plainCode);
+        Assert.Equal("max_steps", plain["stop_reason"]!.GetValue<string>());
+        Assert.Equal(0, plain["auto_continues"]!.GetValue<int>());
+
+        var reader = new Reader(_dir, 320);
+        var (code, output) = await Print(reader, new[] { "-p", "把文件都读一遍", "--long" });
+        Assert.Equal(ExitCodes.Ok, code);
+        Assert.Equal("completed", output["stop_reason"]!.GetValue<string>());
+        Assert.Equal(1, output["auto_continues"]!.GetValue<int>());
+        Assert.Equal("完成", output["answer"]!.GetValue<string>());
+        // 步数是两轮合计；第二轮的请求里带着「继续」和第一轮读过的内容
+        Assert.True(output["steps"]!.GetValue<int>() > 300);
+        var last = reader.Requests[^1].Messages;
+        Assert.Contains(last, m => m.Role == ChatRole.User && m.Content == LongTaskMode.ContinueText(1));
+        Assert.True(last.Count(m => m.Role == ChatRole.Tool) >= 320);
+    }
+
+    [Fact]
+    public async Task LongTaskModeStopsAfterTheLastAutoContinue()
+    {
+        // 永远做不完：最多自动接着做 5 次，然后照常停在步数上限
+        Files(5);
+        var endless = new Endless(_dir);
+        var (code, output) = await Print(endless, new[] { "-p", "一直读", "--long" });
+        Assert.NotEqual(ExitCodes.Ok, code);
+        Assert.Equal("max_steps", output["stop_reason"]!.GetValue<string>());
+        Assert.Equal(LongTaskMode.MaxAutoContinues, output["auto_continues"]!.GetValue<int>());
+    }
+
+    /// <summary>永远在读新的东西（偏移量一直变），不会自己停。</summary>
+    private sealed class Endless : IChatGateway
+    {
+        private readonly string _dir;
+        private int _n;
+        public Endless(string dir) => _dir = dir;
+
+        public Task<ChatTurn> CompleteAsync(ChatRequest request, IStreamSink? sink, CancellationToken ct) =>
+            Task.FromResult(request.Tools is null
+                ? new ChatTurn { Content = "还没读完" }
+                : Call("search_files", new { path = _dir, pattern = $"*{_n++}*" }));
+    }
+
+    [Fact]
+    public async Task LongTaskModeIsRefusedWhenItTurnedItOff()
+    {
+        var security = new SecuritySettings(new Dictionary<string, SecurityItem>
+        {
+            [SecuritySettings.CliAccess] = new() { Value = true },
+            [SecuritySettings.LongTasks] = new() { Value = false },
+        });
+        var (options, _) = CliOptions.Parse(new[] { "-p", "读文件", "--long", "-w", _dir });
+        var gateway = new Scripted();
+        var recording = new RecordingGateway(gateway);
+        var output = new StringWriter();
+        var code = await PrintCommand.RunAsync(options!, Env(recording, security: security), recording, output, PermissionMode.Workspace, CancellationToken.None);
+        Assert.Equal(ExitCodes.Usage, code);
+        Assert.Contains("长任务", output.ToString());
+        Assert.Empty(gateway.Requests);
+    }
+
+    [Fact]
+    public void CopyingOptionsForPipedOutputKeepsEveryFlag()
+    {
+        // flyknit 的入口在输出被管道接走、或从标准输入读题时会复制一份参数；以前逐个字段抄，--long、--think 被丢掉
+        var (options, _) = CliOptions.Parse(new[] { "-p", "做事", "--long", "--think", "--allow-writes", "--timeout", "60" });
+        var piped = options! with { AsciiJson = true, Prompt = "从标准输入读到的" };
+        Assert.True(piped.LongTask);
+        Assert.True(piped.Think);
+        Assert.True(piped.AllowWrites);
+        Assert.Equal(60, piped.TimeoutSeconds);
+        Assert.True(piped.AsciiJson);
+    }
+
+    [Fact]
+    public void LongFlagOnlyGoesWithPrint()
+    {
+        var (_, error) = CliOptions.Parse(new[] { "--long" });
+        Assert.NotNull(error);
+        var (options, ok) = CliOptions.Parse(new[] { "-p", "做事", "--long" });
+        Assert.Null(ok);
+        Assert.True(options!.LongTask);
+    }
+
     [Fact]
     public async Task PrintShowsProgressOnTheTerminalWithoutChangingTheOutput()
     {

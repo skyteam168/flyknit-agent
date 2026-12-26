@@ -151,7 +151,7 @@ def run(args) -> None:
         env = {**os.environ, "FLYKNIT_HOME": str(HOME), "NO_COLOR": "1"}
         before = usage(state)
         t0 = time.time()
-        res = run_acp(flyknit_bin(args), ws, env, src) if args.task == "B" else run_print(flyknit_bin(args), ws, env, src)
+        res = run_acp(flyknit_bin(args), ws, env, src) if args.task == "B" else run_print(flyknit_bin(args), ws, env, src, args.long)
         res["seconds"] = round(time.time() - t0)
         after = usage(state)
         res["usage"] = {k: after[k] - before[k] for k in before}
@@ -163,16 +163,18 @@ def run(args) -> None:
               "compactions", res["usage"]["compactions"], flush=True)
 
 
-def run_print(exe: str, ws: Path, env: dict, src: Path) -> dict:
+def run_print(exe: str, ws: Path, env: dict, src: Path, long_task: bool = False) -> dict:
     prompt = (src / "prompt.txt").read_text(encoding="utf-8")
-    p = subprocess.run([exe, "-p", prompt, "-w", str(ws), "--permission", "workspace", "--format", "json",
-                        "--timeout", "3600"], capture_output=True, text=True, env=env, cwd=ws)
+    cmd = [exe, "-p", prompt, "-w", str(ws), "--permission", "workspace", "--format", "json", "--timeout", "3600"]
+    if long_task:
+        cmd.append("--long")  # 长任务模式：300 步、token ×5、到上限自动接着做
+    p = subprocess.run(cmd, capture_output=True, text=True, env=env, cwd=ws)
     try:
         out = json.loads(p.stdout)
     except json.JSONDecodeError:
         out = {"ok": False, "error": (p.stdout + p.stderr)[-2000:]}
     return {"answers": [out.get("answer") or ""], "ok": out.get("ok"), "stop": out.get("stop_reason"),
-            "steps": out.get("steps"), "error": out.get("error"),
+            "steps": out.get("steps"), "auto_continues": out.get("auto_continues"), "error": out.get("error"),
             "tools": [t.get("name") for t in out.get("tool_calls") or []],
             "tool_summaries": [t.get("summary") for t in out.get("tool_calls") or []]}
 
@@ -348,6 +350,7 @@ def main() -> None:
     r.add_argument("--repeat", type=int, default=5)
     r.add_argument("--label", default="dev", help="区分版本，例如 main / fix")
     r.add_argument("--flyknit", help="flyknit 命令行程序路径（或用 FLYKNIT_BIN）")
+    r.add_argument("--long", action="store_true", help="命令行加 --long（长任务模式，B 题走 ACP 不支持）")
     p = sub.add_parser("report")
     p.add_argument("--label")
     a = ap.parse_args()

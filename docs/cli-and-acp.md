@@ -97,6 +97,7 @@ flyknit -p "跑一下测试并修复" -w D:\repo --allow-writes --timeout 1800
 | `--format json\|text\|stream-json` | json（默认，一个对象）、text（只输出回答）、stream-json（每行一个事件，最后一行 `type=result`） |
 | `--allow-writes` | 见上表 |
 | `--timeout <秒>` | 超时停下，退出码 124 |
+| `--long` | 长任务模式，和桌面端对话里的长任务开关同一套数字（`LongTaskMode`）：每轮最多 300 步、token 上限 ×5；停在步数 / token 上限时在同一个会话里自动说「继续」，最多 5 次。连续没有进展、原地打转不续。安全中心 `long_tasks` 关着时报错退出。输出里 `steps`、`usage` 是几轮合计，`auto_continues` 是续了几次 |
 | `--think` | 让模型每一步先深度思考。默认关，**不跟员工端的「深度思考」开关走**：命令行 / IDE 的任务常常几十步，每步都先想一大段会慢很多、也费 token |
 
 输出（json）：

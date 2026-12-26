@@ -29,6 +29,7 @@ echo 总结一下这个目录 | flyknit -p - --format text
 | `--format json\|text\|stream-json` | 默认 json；text 只输出回答；stream-json 每行一个事件 |
 | `--allow-writes` | 放行那些在 FlyknitBuddy 里能设成「以后自动执行」的普通操作 |
 | `--timeout <秒>` | 超时停下 |
+| `--long` | 长任务模式：要读很多文件、做很多步的任务用它，步数和用量上限放大，做到上限会自动接着做（最多 5 次）；公司关掉了长任务时不能用 |
 | `--think` | 让 AI 每一步先深度思考，更慢、更费额度；默认关，不跟 FlyknitBuddy 里的「深度思考」开关走 |
 
 **需要确认的操作默认一律拒绝**，记在输出的 `declined` 里；在命令行里直接运行时，结束后还会列出被拒绝的操作并提示怎么办。

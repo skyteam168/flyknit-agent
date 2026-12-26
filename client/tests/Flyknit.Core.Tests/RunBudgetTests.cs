@@ -150,6 +150,40 @@ public class RunBudgetTests : IDisposable
     }
 
     [Fact]
+    public void AppendingAfterRewritingTheNotesShorterIsProgress()
+    {
+        // 评测里真实出现：记了二十多条后，模型发现之前的记录不可靠，把笔记整份重写成更短的整理版，再接着逐份追加。
+        // 以前追加要超过「到过的最长长度」才算，整理之后的 8 次追加就被判成空转
+        var guard = new LoopGuard();
+        var write = (object args) => guard.Observe(Call("write_file", JsonSerializer.Serialize(args)), "已写入");
+        Assert.Equal(LoopVerdict.Ok, write(new { path = "notes.md", content = new string('a', 700) }));
+        for (var i = 0; i < 14; i++)
+        {
+            Assert.Equal(LoopVerdict.Ok, write(new { path = "notes.md", content = $"day{i:00}: " + new string('b', 180), append = true }));
+        }
+        Assert.Equal(LoopVerdict.Ok, write(new { path = "notes.md", content = "# 重读结果\n" + new string('c', 600) }));
+        for (var i = 0; i < 20; i++)
+        {
+            Assert.Equal(LoopVerdict.Ok, write(new { path = "notes.md", content = $"day{i:00}: " + new string('d', 80), append = true }));
+        }
+    }
+
+    [Fact]
+    public void ShrinkingAndAppendingBackAndForthIsStillCaught()
+    {
+        // 「整份重写成短的 → 追加 → 再整份重写成短的」来回打转：每次整份重写都计数，照样停下
+        var guard = new LoopGuard();
+        var verdicts = new List<LoopVerdict>();
+        for (var i = 0; i < 9; i++)
+        {
+            verdicts.Add(guard.Observe(Call("write_file", JsonSerializer.Serialize(new { path = "r.md", content = "# 汇总\n合计 10" })), "已写入"));
+            verdicts.Add(guard.Observe(Call("write_file", JsonSerializer.Serialize(new { path = "r.md", content = $"补一行 {i}\n", append = true })), "已追加"));
+        }
+        Assert.Contains(LoopVerdict.Nudge, verdicts);
+        Assert.Contains(LoopVerdict.Stop, verdicts);
+    }
+
+    [Fact]
     public void SmallEditsAndEmptyAppendsAreStillCounted()
     {
         // 来回改一两个字、追加空内容：文件没有明显变长，照样计数、最后停下

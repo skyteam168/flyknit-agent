@@ -10,7 +10,7 @@ using Flyknit.Core.Tools;
 namespace Flyknit.Core.Headless;
 
 /// <summary>flyknit 命令行解析后的参数。</summary>
-public sealed class CliOptions
+public sealed record CliOptions
 {
     /// <summary>chat（交互对话，默认）、print（-p）、acp、help、version。</summary>
     public string Command { get; init; } = "help";
@@ -39,6 +39,9 @@ public sealed class CliOptions
     /// <summary>超时秒数，0 表示不限。</summary>
     public int TimeoutSeconds { get; init; }
 
+    /// <summary>长任务模式（--long）：步数、token 上限放大，停在上限时自动接着做（见 <see cref="Agent.LongTaskMode"/>）。</summary>
+    public bool LongTask { get; init; }
+
     /// <summary>
     /// JSON 里的非 ASCII 字符写成 \uXXXX。输出被管道 / 重定向时由程序打开：
     /// 中文 Windows 上 PowerShell 5 按 GBK 解码程序输出，UTF-8 的中文会变乱码；转义后的 JSON 只有 ASCII，按什么编码读都一样。
@@ -65,6 +68,7 @@ public sealed class CliOptions
               --format <格式>              json（默认）、text（只输出回答）、stream-json（每行一个事件）
               --allow-writes               放行员工端能设成「以后自动执行」的普通写入；删除、覆盖等高危操作任何时候都不放行
               --timeout <秒>               超时就停下，退出码 124
+              --long                       长任务模式：每轮最多 300 步、token 上限 ×5，到上限自动接着做（最多 5 次）
 
         对话里需要确认的操作在终端里问你；-p 没人可问，默认一律拒绝。
 
@@ -111,6 +115,7 @@ public sealed class CliOptions
         var allowWrites = false;
         var think = false;
         var timeout = 0;
+        var longTask = false;
         string? resume = null;
         var positional = new List<string>();
         var printOnly = new List<string>();
@@ -178,6 +183,10 @@ public sealed class CliOptions
                     case "--think":
                         think = true;
                         break;
+                    case "--long":
+                        printOnly.Add(a);
+                        longTask = true;
+                        break;
                     case "--timeout":
                         printOnly.Add(a);
                         if (!int.TryParse(Next(), out timeout) || timeout < 0)
@@ -239,6 +248,7 @@ public sealed class CliOptions
             AllowWrites = allowWrites,
             Think = think,
             TimeoutSeconds = timeout,
+            LongTask = longTask,
         }, null);
     }
 }
@@ -281,6 +291,13 @@ public static class PrintCommand
             return ExitCodes.Usage;
         }
         var session = new HeadlessSession(env, workspace, permission);
+        if (options.LongTask && !session.LongTaskAllowed)
+        {
+            await WriteErrorAsync(stdout, options.Format, ExitCodes.Usage, "IT 在安全中心关掉了长任务模式，不能用 --long", options.AsciiJson);
+            return ExitCodes.Usage;
+        }
+        session.LongTask = options.LongTask;
+        session.AutoContinuesLeft = options.LongTask;
         var confirm = new NonInteractiveConfirm(options.AllowWrites);
         var observer = new PrintObserver(options.Format == "stream-json" ? stdout : null, JsonFor(options.AsciiJson, indent: false));
         var console = progress is not null && options.Format != "stream-json"
@@ -300,9 +317,18 @@ public static class PrintCommand
             timeout.CancelAfter(TimeSpan.FromSeconds(options.TimeoutSeconds));
         }
         AgentRunResult result;
+        var continues = 0;
         try
         {
             result = await session.PromptAsync(options.Prompt, confirm, watcher, timeout.Token);
+            // 长任务模式：停在步数 / token 上限时自动接着做（同一个会话，上下文接着用），和桌面端长任务模式一样
+            while (options.LongTask && LongTaskMode.Resumable(result) && continues < LongTaskMode.MaxAutoContinues)
+            {
+                continues++;
+                session.AutoContinuesLeft = continues < LongTaskMode.MaxAutoContinues;
+                var next = await session.PromptAsync(LongTaskMode.ContinueText(continues), confirm, watcher, timeout.Token);
+                result = Merge(result, next);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -342,6 +368,7 @@ public static class PrintCommand
             ["permission"] = permission == PermissionMode.ReadOnly ? "readonly" : "workspace",
             ["model"] = result.ModelName,
             ["steps"] = result.Steps,
+            ["auto_continues"] = continues,
             ["usage"] = result.Usage is { } u ? new JsonObject { ["prompt_tokens"] = u.PromptTokens, ["completion_tokens"] = u.CompletionTokens } : null,
             ["tool_calls"] = new JsonArray(observer.Calls.Select(c => (JsonNode)new JsonObject
             {
@@ -401,6 +428,30 @@ public static class PrintCommand
         AgentStopReason.Failed => "failed",
         AgentStopReason.Budget => "budget",
         _ => reason.ToString().ToLowerInvariant(),
+    };
+
+    /// <summary>长任务自动接着做的几轮合成一次结果：停止原因、回答看最后一轮，步数、用量、消息累加。</summary>
+    internal static AgentRunResult Merge(AgentRunResult first, AgentRunResult next) => new()
+    {
+        StopReason = next.StopReason,
+        Trace = next.Trace,
+        NewMessages = first.NewMessages.Concat(next.NewMessages).ToList(),
+        ModelName = next.ModelName ?? first.ModelName,
+        Usage = first.Usage is null ? next.Usage : next.Usage is null ? first.Usage : first.Usage + next.Usage,
+        Compaction = next.Compaction ?? first.Compaction,
+        Steps = first.Steps + next.Steps,
+        ToolCalls = first.ToolCalls + next.ToolCalls,
+        OutputProblems = first.OutputProblems + next.OutputProblems,
+        OutputProblemsAtEnd = next.OutputProblemsAtEnd,
+        PlanNudged = first.PlanNudged || next.PlanNudged,
+        ReplanNudged = first.ReplanNudged || next.ReplanNudged,
+        Replans = first.Replans + next.Replans,
+        MaxNoProgressStreak = Math.Max(first.MaxNoProgressStreak, next.MaxNoProgressStreak),
+        GuardNudges = first.GuardNudges + next.GuardNudges,
+        BudgetTokens = first.BudgetTokens + next.BudgetTokens,
+        BudgetByTokens = next.BudgetByTokens,
+        BudgetLimit = next.BudgetLimit,
+        EstimatedCalls = first.EstimatedCalls + next.EstimatedCalls,
     };
 
     private static string ErrorText(AgentRunResult result, RecordingGateway? gateway, int exit, int timeoutSeconds) => exit switch
