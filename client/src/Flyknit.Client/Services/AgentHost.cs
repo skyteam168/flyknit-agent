@@ -177,6 +177,11 @@ public sealed partial class AgentHost : IDisposable
     /// <summary>左侧「项目」：项目清单（文件夹 + 目标 + 说明），见 Core/Projects。</summary>
     public Flyknit.Core.Projects.ProjectFeature Projects { get; }
 
+    /// <summary>工作区快照（审计 S-04，安全中心 workspace_snapshots 默认关）：开发者工具的任务每轮开始前拍一张，侧面板「快照」里一键回去。</summary>
+    public Flyknit.Core.Snapshots.WorkspaceSnapshotFeature Snapshots { get; }
+
+    private readonly Flyknit.Core.Snapshots.WorkspaceSnapshots _snapshots;
+
     /// <summary>编码模式的语言服务（Core/Lsp）：补全、跳转、引用、报错；AI 的 code_diagnostics 等工具也用它。</summary>
     public Flyknit.Core.Lsp.LspFeature Lsp { get; }
 
@@ -511,6 +516,8 @@ public sealed partial class AgentHost : IDisposable
             SuggestMessage = SuggestCommitMessageAsync,
         };
         Projects = new Flyknit.Core.Projects.ProjectFeature(new Flyknit.Core.Projects.ProjectStore(Path.Combine(AppPaths.Root, "projects.json")), message => Log.Info(message));
+        _snapshots = new Flyknit.Core.Snapshots.WorkspaceSnapshots(Path.Combine(AppPaths.Root, "snapshots"), message => Log.Info(message));
+        Snapshots = new Flyknit.Core.Snapshots.WorkspaceSnapshotFeature(_snapshots, Security);
         Code = new Flyknit.Core.Code.CodeFeature(WorkspaceOf, message => Log.Info(message)) { Summarize = HandoffSummaryAsync, Exists = id => Store.Get(id) is not null };
         Runtimes = new Flyknit.Core.Runtimes.RuntimeManager(Flyknit.Core.Runtimes.RuntimeManager.DefaultRoot(), async (url, dest, ct) =>
         {
@@ -569,6 +576,8 @@ public sealed partial class AgentHost : IDisposable
                 new Flyknit.Core.Code.EditorContextRunExtension(Code.Editors, Code.Handoffs),
                 // 项目：任务在某个项目的文件夹里时，第一次发消息带上项目目标和说明（Core/Projects）
                 new Flyknit.Core.Projects.ProjectRunExtension(Projects.Store),
+                // 工作区快照：开发者工具的任务每轮开始前拍一张（Core/Snapshots，默认关）
+                new Flyknit.Core.Snapshots.WorkspaceSnapshotRunExtension(_snapshots, Security),
                 // 语言服务工具（code_diagnostics / go_to_definition / find_references / document_symbols）：开发者工具 + 信任的项目 + 装了语言服务
                 new Flyknit.Core.Lsp.LspRunExtension(Lsp.Hub, () => Security.On(SecuritySettings.DeveloperTools, fallback: false)),
                 // AI 浏览器（browser_* 工具 + 用法说明）：办事对话 + IT 打开「浏览器操作」+ 界面就绪（Core/Browser）
@@ -674,7 +683,7 @@ public sealed partial class AgentHost : IDisposable
         };
         Shares = new Flyknit.Core.Sharing.ShareFeature(Server, Store);
         var meetingStore = new Flyknit.Core.Meetings.MeetingStore(AppPaths.Meetings);
-        BridgeModules = new Flyknit.Core.Hosting.BridgeModuleRegistry().Register(Teams).Register(Notices).Register(Outcomes).Register(Demonstrations).Register(HomeScenes).Register(Insights).Register(Assets).Register(Code).Register(UserTerminals).Register(Projects).Register(SourceControl).Register(Lsp).Register(TrustedFolders).Register(Migration).Register(Roaming)
+        BridgeModules = new Flyknit.Core.Hosting.BridgeModuleRegistry().Register(Teams).Register(Notices).Register(Outcomes).Register(Demonstrations).Register(HomeScenes).Register(Insights).Register(Assets).Register(Code).Register(UserTerminals).Register(Projects).Register(Snapshots).Register(SourceControl).Register(Lsp).Register(TrustedFolders).Register(Migration).Register(Roaming)
             .Register(new Flyknit.Core.Credentials.CredentialVaultFeature(() => VaultEnabled, Vault))
             .Register(AutoReview = new Flyknit.Core.Security.AutoReviewFeature(
                 () => Security.On(SecuritySettings.AutoReview, fallback: false),

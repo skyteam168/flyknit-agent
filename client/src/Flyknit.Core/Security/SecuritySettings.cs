@@ -130,6 +130,9 @@ public sealed class SecuritySettings
     /// <summary>子代理（spawn_agent，主助手按任务开分身去调研、干活）。默认关闭。</summary>
     public const string SubAgents = "subagents";
 
+    /// <summary>工作区快照（开发者工具的任务每轮开始前给整个工作区拍一张，员工能一键回去，见审计 S-04）。默认关闭。</summary>
+    public const string WorkspaceSnapshots = "workspace_snapshots";
+
     /// <summary>语音对话（服务端按它放行转写；客户端只用来决定唤醒词能不能开）。默认关闭。</summary>
     public const string VoiceChat = "voice_chat";
 

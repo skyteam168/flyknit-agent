@@ -2979,6 +2979,17 @@ const mockMigrationHistory: Record<string, unknown>[] = []
         return { ok: true, name: p.name, error: null }
       case 'demo.saveShortcut':
         return { ok: true, error: null }
+      case 'snapshot.status':
+        return { enabled: new URLSearchParams(location.search).has('snapshots') }
+      case 'snapshot.list':
+        return [
+          { id: 'b'.repeat(40), at: new Date().toISOString(), label: '这一轮开始前：把登录页改成新样式', conversationId: '' },
+          { id: 'a'.repeat(40), at: new Date(Date.now() - 3600_000).toISOString(), label: '这一轮开始前：加单元测试', conversationId: '' },
+        ]
+      case 'snapshot.restore':
+        return { ok: true, message: '已恢复', restored: 3, keptNewFiles: ['src/new.ts'], beforeRestore: 'c'.repeat(40) }
+      case 'snapshot.clear':
+        return { ok: true }
       case 'outcomes.status':
         return { enabled: true, reasons: ['wrong', 'incomplete', 'misunderstood', 'slow', 'unsafe', 'other'] }
       case 'outcomes.rate':

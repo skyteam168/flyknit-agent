@@ -168,6 +168,8 @@ def test_a_setting_only_exists_if_something_enforces_it():
         "developer_tools",
         # 客户端 SubAgentRunner.Enabled 读它：主助手有没有 spawn_agent
         "subagents",
+        # 客户端 WorkspaceSnapshotRunExtension 读它：开发者工具的任务每轮开始前拍工作区快照（审计 S-04）
+        "workspace_snapshots",
         # 命令行 flyknit.exe（HeadlessAccess.Problem）读它：关着时 flyknit -p 和 flyknit acp 都不执行任务
         "cli_access",
         # 服务端 runner_service.may_dispatch 读它：派题、节点领题时按发起设备核对（执行池，docs/server-runner-design.md）

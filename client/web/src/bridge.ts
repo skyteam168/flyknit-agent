@@ -515,6 +515,13 @@ class Bridge {
   demoSaveShortcut = (name: string, title: string, template: string) =>
     this.call<{ ok: boolean; error?: string | null }>('demo.saveShortcut', { name, title, template })
   /** 效果排行（docs/run-outcomes.md）：IT 开没开、点踩原因有哪些 */
+  // 工作区快照（features/snapshots，审计 S-04）
+  snapshotStatus = () => this.call<{ enabled: boolean }>('snapshot.status')
+  snapshotList = (workspace: string) =>
+    this.call<{ id: string; at: string; label: string; conversationId: string }[]>('snapshot.list', { workspace })
+  snapshotRestore = (workspace: string, id: string) =>
+    this.call<{ ok: boolean; message: string; restored: number; keptNewFiles: string[]; beforeRestore: string | null }>('snapshot.restore', { workspace, id }, undefined, 120000)
+  snapshotClear = (workspace: string) => this.call<{ ok: boolean }>('snapshot.clear', { workspace })
   outcomesStatus = () => this.call<{ enabled: boolean; reasons: string[] }>('outcomes.status')
   /** 点踩时选的原因和一句话（👍 / 取消评价由 message.feedback 记） */
   outcomesRate = (messageId: string, rating: number, reason: string, comment: string) =>
