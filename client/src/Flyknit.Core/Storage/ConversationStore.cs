@@ -94,7 +94,7 @@ public sealed class SecurityEvent
 /// <summary>一轮办事任务的结果（只有数字）。</summary>
 public sealed record RunStatsRecord(string MessageId, string ConversationId, string StopReason, int Steps, int ToolCalls,
     int OutputProblems, int OutputProblemsAtEnd, bool PlanGuidance, bool VerifyOutputs, bool PlanNudged, DateTimeOffset? At = null,
-    long PromptTokens = 0, long CompletionTokens = 0, int Replans = 0, int GuardNudges = 0);
+    long PromptTokens = 0, long CompletionTokens = 0, int Replans = 0, int GuardNudges = 0, bool BudgetByTokens = false);
 
 /// <summary>一组办事任务的效果（「用了记忆」或「没用」的那一组），见 <see cref="ConversationStore.MemoryEffect"/>。</summary>
 public sealed record RunGroupStats(int Runs, int Completed, int Disliked, double AvgSteps, long AvgTokens)
@@ -109,8 +109,10 @@ public sealed record MemoryEffectStats(int Days, RunGroupStats WithMemory, RunGr
 /// <summary>任务效果统计，见 <see cref="ConversationStore.RunStats"/>。</summary>
 public sealed record RunStatsSummary(int Days, int Runs, int Completed, int Paused, int Cancelled, int Errors, double AvgSteps,
     int Disliked, int Liked, int RunsWithOutputProblems, int RunsWithProblemsAtEnd, int PlanNudges,
-    long AvgTokens = 0, long MaxTokens = 0, int BudgetStops = 0, int StuckStops = 0, int RunsWithGuardNudges = 0)
+    long AvgTokens = 0, long MaxTokens = 0, int BudgetStops = 0, int StuckStops = 0, int RunsWithGuardNudges = 0,
+    int BudgetTokenStops = 0, int BudgetStalledStops = 0)
 {
+    // BudgetStops = BudgetTokenStops + BudgetStalledStops + 老版本记下的（分不清是哪种）
     public double CompletionRate => Runs == 0 ? 0 : Math.Round((double)Completed / Runs, 2);
 }
 
@@ -308,6 +310,8 @@ public sealed partial class ConversationStore : Experts.Delegation.ISubtaskStore
         runs.ExecuteNonQuery();
         // v0.9：每轮用了多少 token、改了几次计划、空转/预算提醒了几次——优化 token 用量前后对比用
         AddColumn(c, "run_stats", "prompt_tokens", "INTEGER NOT NULL DEFAULT 0");
+        // 「预算」停下的是 token 用完（1）还是连续几轮没进展（0）；-1 = 加这一列之前记的，分不清（审计 R-06）
+        AddColumn(c, "run_stats", "budget_by_tokens", "INTEGER NOT NULL DEFAULT -1");
         AddColumn(c, "run_stats", "completion_tokens", "INTEGER NOT NULL DEFAULT 0");
         AddColumn(c, "run_stats", "replans", "INTEGER NOT NULL DEFAULT 0");
         AddColumn(c, "run_stats", "guard_nudges", "INTEGER NOT NULL DEFAULT 0");
@@ -454,9 +458,10 @@ public sealed partial class ConversationStore : Experts.Delegation.ISubtaskStore
         cmd.CommandText = """
             INSERT OR REPLACE INTO run_stats(message_id, conversation_id, stop_reason, steps, tool_calls, output_problems,
                 output_problems_at_end, plan_guidance, verify_outputs, plan_nudged, created_at,
-                prompt_tokens, completion_tokens, replans, guard_nudges)
-            VALUES ($m, $c, $r, $s, $t, $p, $pe, $pg, $vo, $pn, $at, $ptk, $ctk, $rp, $gn)
+                prompt_tokens, completion_tokens, replans, guard_nudges, budget_by_tokens)
+            VALUES ($m, $c, $r, $s, $t, $p, $pe, $pg, $vo, $pn, $at, $ptk, $ctk, $rp, $gn, $bt)
             """;
+        cmd.Parameters.AddWithValue("$bt", r.BudgetByTokens ? 1 : 0);
         cmd.Parameters.AddWithValue("$ptk", r.PromptTokens);
         cmd.Parameters.AddWithValue("$ctk", r.CompletionTokens);
         cmd.Parameters.AddWithValue("$rp", r.Replans);
@@ -499,7 +504,9 @@ public sealed partial class ConversationStore : Experts.Delegation.ISubtaskStore
                    COALESCE(MAX(r.prompt_tokens + r.completion_tokens), 0),
                    COALESCE(SUM(CASE WHEN r.stop_reason = 'Budget' THEN 1 ELSE 0 END), 0),
                    COALESCE(SUM(CASE WHEN r.stop_reason = 'Stuck' THEN 1 ELSE 0 END), 0),
-                   COALESCE(SUM(CASE WHEN r.guard_nudges > 0 THEN 1 ELSE 0 END), 0)
+                   COALESCE(SUM(CASE WHEN r.guard_nudges > 0 THEN 1 ELSE 0 END), 0),
+                   COALESCE(SUM(CASE WHEN r.stop_reason = 'Budget' AND r.budget_by_tokens = 1 THEN 1 ELSE 0 END), 0),
+                   COALESCE(SUM(CASE WHEN r.stop_reason = 'Budget' AND r.budget_by_tokens = 0 THEN 1 ELSE 0 END), 0)
             FROM run_stats r LEFT JOIN messages m ON m.id = r.message_id
             WHERE r.created_at >= $since
             """;
@@ -508,7 +515,8 @@ public sealed partial class ConversationStore : Experts.Delegation.ISubtaskStore
         x.Read();
         return new RunStatsSummary(days, x.GetInt32(0), x.GetInt32(1), x.GetInt32(2), x.GetInt32(3), x.GetInt32(4),
             Math.Round(x.GetDouble(5), 1), x.GetInt32(6), x.GetInt32(7), x.GetInt32(8), x.GetInt32(9), x.GetInt32(10),
-            (long)Math.Round(x.GetDouble(11)), x.GetInt64(12), x.GetInt32(13), x.GetInt32(14), x.GetInt32(15));
+            (long)Math.Round(x.GetDouble(11)), x.GetInt64(12), x.GetInt32(13), x.GetInt32(14), x.GetInt32(15),
+            x.GetInt32(16), x.GetInt32(17));
     }
 
     /// <summary>

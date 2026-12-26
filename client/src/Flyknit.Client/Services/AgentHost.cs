@@ -1669,7 +1669,8 @@ public sealed partial class AgentHost : IDisposable
                 Security.On(Flyknit.Core.Security.SecuritySettings.PlanGuidance),
                 Security.On(Flyknit.Core.Security.SecuritySettings.VerifyOutputs),
                 result.PlanNudged, null,
-                result.Usage?.PromptTokens ?? 0, result.Usage?.CompletionTokens ?? 0, result.Replans, result.GuardNudges));
+                result.Usage?.PromptTokens ?? 0, result.Usage?.CompletionTokens ?? 0, result.Replans, result.GuardNudges,
+                result.StopReason == AgentStopReason.Budget && result.BudgetByTokens));
         }
         catch (Exception ex)
         {

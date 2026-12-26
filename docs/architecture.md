@@ -10,8 +10,8 @@
 - SMB 服务账号在管理后台配置，加密存储。
 - 有害命令（rm -rf、format、diskpart 等）直接阻止；一般命令经用户确认后执行。
 - 界面语言：简体中文、越南语、英语。
-- 服务端**只能单进程运行**（不加 `--workers`、不开多副本）：配置推送（`config_events`）、登录失败计数（`login_guard`）、
-  钉钉 / 企业微信通道（`channel_hub`）、手机中枢（`mobile_hub`）、执行池调度都在进程内存里。启动时检测到多个 worker 会在日志里报错
+- 服务端**只能单进程运行**（不加 `--workers`、不开多副本）：配置推送（`config_events`）、
+  钉钉 / 企业微信通道（`channel_hub`）、手机中枢（`mobile_hub`）、执行池调度都在进程内存里（登录失败计数 `login_guard` 已经挪到数据库 `login_failures` 表）。启动时检测到多个 worker 会在日志里报错
   （`main.worker_count`）。真要多实例，要先把这些状态挪到数据库（PostgreSQL LISTEN/NOTIFY），见架构审计 P1-04。
 
 ## 分工

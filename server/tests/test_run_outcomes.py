@@ -140,3 +140,22 @@ async def test_board_ranks_by_skill_expert_team(client, device_headers):
     teams = (await client.get("/api/v1/admin/outcomes/board?kind=team", headers=ADMIN)).json()["items"]
     assert [(t["name"], t["success_rate"]) for t in teams] == [("月度经营分析团", 1.0)]
     assert (await client.get("/api/v1/admin/outcomes/board?kind=bad", headers=ADMIN)).status_code == 400
+
+
+async def test_budget_stops_are_split_into_tokens_and_no_progress(client, device_headers):
+    """审计 R-06：停在预算的分开记 token 用完 / 连续几轮没进展；老员工端不带字段，记 Budget（分不清，不猜）。"""
+    await _seed()
+    await _on(client)
+    for mid, kw in (("m1", {"budget_by_tokens": True}), ("m2", {"budget_by_tokens": False}), ("m3", {}),
+                    ("m4", {"budget_by_tokens": True})):
+        r = await client.post("/api/v1/client/outcomes", headers=device_headers, json=_run(mid, stop="Budget", skills=["weekly-report"], **kw))
+        assert r.json() == {"recorded": True}
+    # 别的停止原因带了这个字段也不影响
+    await client.post("/api/v1/client/outcomes", headers=device_headers, json=_run("m5", stop="Completed", budget_by_tokens=True))
+    assert [r.stop_reason for r in await _rows()] == ["BudgetTokens", "BudgetStalled", "Budget", "BudgetTokens", "Completed"]
+
+    board = (await client.get("/api/v1/admin/outcomes/board?kind=skill", headers=ADMIN)).json()
+    base = board["baseline"]
+    assert (base["budget_tokens"], base["budget_stalled"], base["budget_unknown"], base["unfinished"]) == (2, 1, 1, 4)
+    item = next(i for i in board["items"] if i["id"] == "weekly-report")
+    assert (item["budget_tokens"], item["budget_stalled"], item["budget_unknown"]) == (2, 1, 1)
