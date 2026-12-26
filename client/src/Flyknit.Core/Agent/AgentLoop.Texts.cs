@@ -17,6 +17,12 @@ public sealed partial class AgentLoop
 
     public const string LeakRetryNotice = "模型返回的格式不对，正在重新生成回答…";
 
+    /// <summary>回答读到一半断了、自动重新要一次时给员工的提示（审计 G-03）。</summary>
+    public const string StreamRetryNotice = "和模型服务的连接中途断了，正在重新生成这一步的回答…";
+
+    /// <summary>一轮任务里回答中途断了最多自动重来几次（每步最多一次）。</summary>
+    internal const int MaxStreamRetries = 3;
+
     /// <summary>读到疑似提示词注入的内容时给员工的提示。</summary>
     public const string InjectionNotice = "读到的内容里有像是在给 AI 下指令的文字（可能是提示词注入），这一轮接下来除了查看，每一步都会先请你确认。";
 

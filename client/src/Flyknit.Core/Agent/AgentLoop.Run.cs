@@ -56,6 +56,7 @@ public sealed partial class AgentLoop
         private readonly LoopGuard guard = new();
         private bool markupRetried;      // 正文里的调用标记认不出来时，只提醒重答一次
         private bool deliveryChecked;    // 交付前核对只提醒一次
+        private int streamRetries;       // 回答读到一半断了重新要的次数（每步最多一次，整轮最多 MaxStreamRetries 次）
         private int producedBeforeRound; // 上一轮结束时有几个产出文件：这一轮有没有新产出
         private int steps;
         private int toolCalls;
@@ -345,20 +346,31 @@ public sealed partial class AgentLoop
                     }
                 }
                 breakdown = Context.PromptBreakdown.Of(history, toolTokens);
-                turn = await _gateway.CompleteAsync(
-                    new ChatRequest
-                    {
-                        Scene = scene,
-                        Messages = history,
-                        Tools = tools,
-                        Stream = true,
-                        ModelId = modelId,
-                        ConversationId = ctx.ConversationId,
-                        ExtraBody = extraBody,
-                        InlineToolImages = _options.InlineToolImages,
-                    },
-                    observer,
-                    ct);
+                var request = new ChatRequest
+                {
+                    Scene = scene,
+                    Messages = history,
+                    Tools = tools,
+                    Stream = true,
+                    ModelId = modelId,
+                    ConversationId = ctx.ConversationId,
+                    ExtraBody = extraBody,
+                    InlineToolImages = _options.InlineToolImages,
+                };
+                try
+                {
+                    turn = await _gateway.CompleteAsync(request, observer, ct);
+                }
+                catch (GatewayException ex) when (ex.MidStream && streamRetries < MaxStreamRetries && !ct.IsCancellationRequested)
+                {
+                    // 回答读到一半断了（审计 G-03）：这一步还没执行任何工具，重新要一次是安全的，
+                    // 不然长任务会因为一次网络抖动整轮停下。不往界面流式输出（半段已经显示了），新回答出来后整条替换；
+                    // 再断就照常按失败结束
+                    streamRetries++;
+                    modelStep.Summary = $"回答中途断了（{ex.Message}），重新生成";
+                    observer.OnNotice(StreamRetryNotice);
+                    turn = await _gateway.CompleteAsync(request, null, ct);
+                }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {

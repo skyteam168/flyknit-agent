@@ -1844,11 +1844,11 @@ public sealed class FlyknitServerClient : IChatGateway, IEmbeddingGateway, Flykn
                 }
                 catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
                 {
-                    throw new GatewayException(TimeoutMessage, null, ex) { IsNetworkError = true };
+                    throw new GatewayException(TimeoutMessage, null, ex) { IsNetworkError = true, MidStream = true };
                 }
                 catch (Exception ex) when (ex is IOException or HttpRequestException)
                 {
-                    throw new GatewayException(BrokenMessage, null, ex) { IsNetworkError = true };
+                    throw new GatewayException(BrokenMessage, null, ex) { IsNetworkError = true, MidStream = true };
                 }
                 try
                 {
@@ -1856,7 +1856,7 @@ public sealed class FlyknitServerClient : IChatGateway, IEmbeddingGateway, Flykn
                 }
                 catch (JsonException ex)
                 {
-                    throw new GatewayException(BrokenMessage, null, ex) { IsNetworkError = true };
+                    throw new GatewayException(BrokenMessage, null, ex) { IsNetworkError = true, MidStream = true };
                 }
                 return acc.Build(model, context, sources, masked);
             }
@@ -1879,17 +1879,17 @@ public sealed class FlyknitServerClient : IChatGateway, IEmbeddingGateway, Flykn
             }
             catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
             {
-                throw new GatewayException(TimeoutMessage, null, ex) { IsNetworkError = true };
+                throw new GatewayException(TimeoutMessage, null, ex) { IsNetworkError = true, MidStream = true };
             }
             catch (Exception ex) when (ex is IOException or HttpRequestException or JsonException)
             {
                 // HttpIOException 也是 IOException。包成 GatewayException，AgentLoop 才会保存已做完的步骤、按失败结束
-                throw new GatewayException(BrokenMessage, null, ex) { IsNetworkError = true };
+                throw new GatewayException(BrokenMessage, null, ex) { IsNetworkError = true, MidStream = true };
             }
             // 既没有 [DONE] 也没有 finish_reason：流被截断了，不能把半截当成完整回答
             if (!acc.Done && acc.FinishReason is null)
             {
-                throw new GatewayException(TruncatedMessage);
+                throw new GatewayException(TruncatedMessage) { MidStream = true };
             }
             return acc.Build(model, context, sources, masked);
         }

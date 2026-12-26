@@ -125,6 +125,31 @@ public class ServerClientTimeoutTests
     }
 
     [Fact]
+    public async Task OnlyFailuresAfterTheAnswerStartedAreMarkedMidStream()
+    {
+        // 回答开始返回后断的：交给办事循环决定要不要重来（G-03）
+        foreach (var (end, chunks) in new[]
+        {
+            (ScriptedStream.End.Hang, new[] { Hello }),
+            (ScriptedStream.End.Break, new[] { Hello }),
+            (ScriptedStream.End.Close, new[] { Hello }),
+            (ScriptedStream.End.Close, new[] { Hello, "data: {\"choices\":[{\"delta\n\n" }),
+        })
+        {
+            var ex = await Assert.ThrowsAsync<GatewayException>(() => Streaming(end, chunks).CompleteAsync(Request(), null, CancellationToken.None));
+            Assert.True(ex.MidStream, ex.Message);
+        }
+        // 还没收到回答就失败的：不算（网关自己会重试）
+        var refused = Client(_ => throw new HttpRequestException("No connection could be made"));
+        Assert.False((await Assert.ThrowsAsync<GatewayException>(() => refused.CompleteAsync(Request(), null, CancellationToken.None))).MidStream);
+        var quota = Client(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.TooManyRequests)
+        {
+            Content = new StringContent("{\"detail\":\"今日额度已用完\"}", Encoding.UTF8, "application/json"),
+        }));
+        Assert.False((await Assert.ThrowsAsync<GatewayException>(() => quota.CompleteAsync(Request(), null, CancellationToken.None))).MidStream);
+    }
+
+    [Fact]
     public async Task UserCancelStaysCancellation()
     {
         using var cts = new CancellationTokenSource();
