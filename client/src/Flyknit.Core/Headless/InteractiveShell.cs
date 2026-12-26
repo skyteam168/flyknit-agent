@@ -375,7 +375,7 @@ public sealed class InteractiveShell
             parts.Add(result.StopReason switch
             {
                 AgentStopReason.MaxSteps => "步数到上限，没做完",
-                AgentStopReason.Budget => "这次任务的额度用完了，没做完",
+                AgentStopReason.Budget => AgentRunResult.BudgetText(result.BudgetByTokens) + "，没做完",
                 AgentStopReason.TooManyFailures => "失败太多次，停下了",
                 AgentStopReason.Stuck => "一直在重复同一件事，停下了",
                 AgentStopReason.Failed => "模型服务出错",

@@ -289,6 +289,10 @@ public class RunBudgetTests : IDisposable
         Assert.Equal(8, result.MaxNoProgressStreak);
         // 是原地打转停的，不是 token 用完：长任务不会自动续跑
         Assert.False(result.BudgetByTokens);
+        // 给人看的原因也说清楚是「没有进展」，不说「预算用完了」（审计 R-06）
+        Assert.Equal("连续几轮没有新的进展", AgentRunResult.BudgetText(result.BudgetByTokens));
+        Assert.Equal("连续几轮没有新的进展", Flyknit.Core.Experts.Delegation.ExpertDispatcher.StopText(result.StopReason, result.BudgetByTokens));
+        Assert.Equal("用完了预算", Flyknit.Core.Experts.Delegation.ExpertDispatcher.StopText(result.StopReason, budgetByTokens: true));
     }
 
     [Fact]

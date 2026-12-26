@@ -238,6 +238,12 @@ public sealed class AgentRunResult
     /// <summary>因预算停下时：是 token 用到上限（true），还是连续没有进展（false）。</summary>
     public bool BudgetByTokens { get; init; }
 
+    /// <summary>
+    /// 因预算停下时给人看的原因（审计 R-06）：Budget 这一个停止原因其实是两件事——token 用到上限，或者连续几轮没有进展。
+    /// 以前一律说「预算用完了」，员工以为调大额度就行，其实是 AI 在原地打转。停止原因的值（协议、统计）不变，只是说清楚。
+    /// </summary>
+    public static string BudgetText(bool byTokens) => byTokens ? "这次任务的 token 预算用完了" : "连续几轮没有新的进展";
+
     /// <summary>这次运行的 token 上限（0 表示不限）。</summary>
     public long BudgetLimit { get; init; }
 

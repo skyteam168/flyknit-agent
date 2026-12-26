@@ -78,7 +78,7 @@ public static class RunnerExec
             {
                 AgentStopReason.Cancelled => "超时，已停止",
                 AgentStopReason.Failed => "模型服务出错" + ((gateway as RecordingGateway)?.LastError is { } e ? "：" + e.Message : ""),
-                AgentStopReason.Budget => "这次任务的 token 预算用完了",
+                AgentStopReason.Budget => AgentRunResult.BudgetText(result.BudgetByTokens),
                 AgentStopReason.MaxSteps => "步数到上限",
                 AgentStopReason.Stuck => "反复做同一个操作没有进展",
                 AgentStopReason.TooManyFailures => "连续失败太多次",

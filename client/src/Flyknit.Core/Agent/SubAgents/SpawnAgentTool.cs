@@ -416,13 +416,13 @@ public sealed class SubAgentRunner
             var finished = run.StopReason == AgentStopReason.Completed;
             state.TryMove(finished ? SubtaskStatus.Completed : SubtaskStatus.Partial);
             record.ErrorCode = finished ? "" : $"stopped:{run.StopReason.ToString().ToLowerInvariant()}";
-            record.Error = finished ? "" : ExpertDispatcher.StopText(run.StopReason) + "，下面是它停下前交代的进展";
+            record.Error = finished ? "" : ExpertDispatcher.StopText(run.StopReason, run.BudgetByTokens) + "，下面是它停下前交代的进展";
         }
         else
         {
             state.TryMove(SubtaskStatus.Failed);
             record.ErrorCode = run is null ? "no_run" : $"no_answer:{run.StopReason.ToString().ToLowerInvariant()}";
-            record.Error = run is null ? "子代理没有跑起来" : ExpertDispatcher.StopText(run.StopReason) + "，没有给出结果";
+            record.Error = run is null ? "子代理没有跑起来" : ExpertDispatcher.StopText(run.StopReason, run.BudgetByTokens) + "，没有给出结果";
         }
         record.Status = state.Status.Wire();
         record.Report = Clip(text, Limits.MaxResultChars);
