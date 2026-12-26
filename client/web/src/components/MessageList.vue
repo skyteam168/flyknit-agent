@@ -1356,6 +1356,16 @@ const isImage = (mime: string) => mime.startsWith('image/')
   font-family: var(--font-code);
   font-size: 0.88em;
 }
+/* 提到的文件：点一下在右侧面板打开（features/follow） */
+.md :deep(code.file-ref) {
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+.md :deep(code.file-ref:hover) {
+  color: var(--thread);
+  background: var(--thread-wash);
+}
 /* 耗时芯片：和模型用量那颗长得一样，但它是可以点开看每一步的 */
 .trace-chip {
   border: 1px solid transparent;

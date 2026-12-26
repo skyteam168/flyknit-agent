@@ -30,7 +30,7 @@ import RightPaneBody from './RightPaneBody.vue'
 import Popover from './Popover.vue'
 import { backgroundCount } from '../background'
 import { displayKeys, keysFor } from '../shortcuts'
-import { changeCount, closeTab, OpenableTabs, openPanel, panels, panelTabs, setBottomHeight, setDock, tabAvailable, tabLabelKey, panelTabDef, type BuiltinPanelTab, type PanelDock, type PanelTab } from '../panels'
+import { changeCount, closeTab, OpenableTabs, openPanel, panelActions, panels, panelTabs, setBottomHeight, setDock, tabAvailable, tabLabelKey, panelTabDef, type BuiltinPanelTab, type PanelDock, type PanelTab } from '../panels'
 
 /**
  * 侧面板（参照 Claude Code 的面板）：文档、计划、预览、更改、浏览器、终端、文件、产出、侧边对话、后台任务、活动放在同一块地方，用标签切换。
@@ -252,6 +252,8 @@ const size = computed(() => {
         </div>
       </Popover>
       <span class="spacer" />
+      <!-- 功能模块登记的顶栏按钮（跟随 AI、活动、分享……，panels.ts registerPanelAction） -->
+      <component :is="a.component" v-for="a in panelActions" :key="a.id" />
       <button
         v-if="tabs.length > 1"
         type="button"

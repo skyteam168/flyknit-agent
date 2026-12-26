@@ -56,6 +56,23 @@ export function registerPanelTab(def: PanelTabDef) {
   extraTabs.push({ ...def, icon: markRaw(def.icon), component: markRaw(def.component) })
 }
 
+/**
+ * 面板顶栏右边的按钮（跟随 AI、活动、分享……），由功能模块登记，不改 RightPanel。
+ * order 小的在左边。
+ */
+export interface PanelActionDef {
+  id: string
+  component: Component
+  order?: number
+}
+const actions = reactive<PanelActionDef[]>([])
+export function registerPanelAction(def: PanelActionDef) {
+  if (actions.some((x) => x.id === def.id)) return
+  actions.push({ ...def, component: markRaw(def.component) })
+  actions.sort((a, b) => (a.order ?? 100) - (b.order ?? 100))
+}
+export const panelActions = computed(() => actions)
+
 export function panelTabDef(tab: string): PanelTabDef | undefined {
   return extraTabs.find((x) => x.id === tab)
 }

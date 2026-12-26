@@ -93,6 +93,19 @@ function finishRun(s: ConversationState, conversationId: string) {
 }
 
 export function onHostEvent(e: HostEvent) {
+  handleHostEvent(e)
+  // 旁听的模块：底座处理完再看（拿到的是更新后的状态）
+  for (const f of features) {
+    if (!f.observe) continue
+    try {
+      f.observe(e)
+    } catch (err) {
+      console.error(`功能模块 ${f.id} 旁听事件出错`, err)
+    }
+  }
+}
+
+function handleHostEvent(e: HostEvent) {
   // 功能模块订阅的事件（按类型前缀）交给模块自己处理
   for (const f of features) {
     if (f.eventPrefix && f.onEvent && e.type.startsWith(f.eventPrefix)) {

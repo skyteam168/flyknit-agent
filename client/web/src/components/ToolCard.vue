@@ -7,6 +7,7 @@ import { mcpToolInfo, mcpToolLabel } from '../store'
 import VendorIcon from './VendorIcon.vue'
 import EditDiff from '../features/code/EditDiff.vue'
 import { blockedOutputReason } from '../blockReasons'
+import { openInPanel, toolPath } from '../features/follow/store'
 
 const props = defineProps<{ tool: ToolActivity; conversationId?: string }>()
 const { t, te } = useI18n()
@@ -38,6 +39,13 @@ const args = computed<[string, string, boolean][]>(() => {
     return [['', props.tool.args, true]]
   }
 })
+// 读写文件的工具：点摘要在右侧面板打开这个文件（features/follow）
+const filePath = computed(() => (props.tool.state === 'done' ? toolPath(props.tool.name, props.tool.args) : null))
+function openFile(e: MouseEvent) {
+  if (!filePath.value) return
+  e.stopPropagation() // 不展开卡片，在面板里打开文件
+  openInPanel(filePath.value)
+}
 const expandable = computed(() => !quiet.value && (!!props.tool.output || (!!mcp.value && args.value.length > 0)))
 </script>
 
@@ -51,7 +59,7 @@ const expandable = computed(() => !quiet.value && (!!props.tool.output || (!!mcp
         <span class="mcp-tool">{{ mcp.tool }}</span>
       </template>
       <span v-else class="name">{{ isSkill ? t('ui.skills.usingSkill') : label }}</span>
-      <span class="summary" :class="{ strong: isSkill }">{{ tool.summary }}</span>
+      <span class="summary" :class="{ strong: isSkill, 'file-ref': !!filePath }" :title="filePath ? t('ui.follow.openFile') : undefined" @click="openFile">{{ tool.summary }}</span>
       <span class="state-text">{{ tool.remembered && tool.state === 'done' ? t('tool.remembered') : tool.reviewed && tool.state === 'done' ? t('tool.reviewed') : tool.ask ? t('tool.askWaiting') : t(`tool.${tool.state}`) }}</span>
       <ChevronDown v-if="expandable" :size="15" class="chev" :class="{ up: open }" />
     </button>
@@ -234,6 +242,15 @@ const expandable = computed(() => !quiet.value && (!!props.tool.output || (!!mcp
   text-overflow: ellipsis;
   font-family: var(--font-code);
   font-size: var(--t-xs);
+}
+.summary.file-ref {
+  flex: 0 1 auto;
+  margin-right: auto;
+  cursor: pointer;
+}
+.summary.file-ref:hover {
+  color: var(--thread);
+  text-decoration: underline;
 }
 .state-text {
   flex: none;

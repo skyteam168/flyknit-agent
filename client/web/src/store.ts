@@ -2068,6 +2068,11 @@ export interface Feature {
   /** 订阅的事件类型前缀（如 'team.'），匹配上的事件只交给这个模块 */
   eventPrefix?: string
   onEvent?: (e: HostEvent) => void
+  /**
+   * 旁听所有宿主事件（不拦截，底座照常处理；在底座处理完之后调用）。
+   * 用来「跟着 AI 走」这类只看不改的功能，不要在这里改底座的对话状态。
+   */
+  observe?: (e: HostEvent) => void
   /** 一轮结束（正常结束、出错、停止） */
   onRunFinished?: (conversationId: string) => void
   /** 宿主推来的应用设置（安全中心开关等）变了 */
