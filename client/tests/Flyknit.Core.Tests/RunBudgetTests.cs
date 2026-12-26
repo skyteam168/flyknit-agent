@@ -414,10 +414,10 @@ public class RunBudgetTests : IDisposable
         manager.Observe(new ChatTurn { Usage = new TokenUsage((bare + 30_000) * 2, 10) });
         Assert.InRange(manager.Measure(history), (bare + 30_000) * 2 - 1, (bare + 30_000) * 2 + 1);
 
-        // 估多了不往回调：顶多早一点裁剪
+        // 估多了往回调，但每次只走一半、最低 0.7（审计 C-06）：2.0 → (2.0 + 0.7) / 2 = 1.35
         manager.PrepareAsync(history, CancellationToken.None).GetAwaiter().GetResult();
         manager.Observe(new ChatTurn { Usage = new TokenUsage(10, 10) });
-        Assert.Equal(bare + 30_000, manager.Measure(history));
+        Assert.InRange(manager.Measure(history), (int)((bare + 30_000) * 1.35) - 1, (int)((bare + 30_000) * 1.35) + 2);
     }
 
     [Fact]

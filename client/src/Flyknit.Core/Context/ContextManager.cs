@@ -227,6 +227,20 @@ public sealed class ContextManager
                + summary.Trim() + "\n</较早对话的摘要>";
     }
 
+    /// <summary>校准系数的范围：最多把估算放大 3 倍，最多缩到 0.7。</summary>
+    internal const double MinCalibration = 0.7, MaxCalibration = 3.0;
+
+    /// <summary>
+    /// 按真实用量更新校准系数（审计 C-06）。以前只往大了校、最低 1.0：估算器按字数粗算，碰上分词更省的模型
+    /// （DeepSeek 一个汉字常常不到 0.75 token）一直估多，压缩线没到就压缩，白白丢了上下文、多花压缩的钱。
+    /// 现在两个方向都校，但不对称：往大立刻跟上（估少了会超窗口），往小每次只走一半、最低 0.7（宁可早一点压缩）。
+    /// </summary>
+    internal static double Calibrate(double current, int realTokens, int estimatedTokens)
+    {
+        var ratio = Math.Clamp((double)realTokens / estimatedTokens, MinCalibration, MaxCalibration);
+        return ratio >= current ? ratio : current + (ratio - current) * 0.5;
+    }
+
     /// <summary>记录模型返回的真实用量与上下文长度。</summary>
     public void Observe(ChatTurn turn)
     {
@@ -239,8 +253,7 @@ public sealed class ContextManager
             LastPromptTokens = usage.PromptTokens;
             if (_lastEstimate > 0)
             {
-                // 只往大了校：估少了会让压缩迟迟不触发；估多了顶多早一点裁剪，不往回调
-                _calibration = Math.Clamp((double)usage.PromptTokens / _lastEstimate, 1.0, 3.0);
+                _calibration = Calibrate(_calibration, usage.PromptTokens, _lastEstimate);
             }
         }
     }
