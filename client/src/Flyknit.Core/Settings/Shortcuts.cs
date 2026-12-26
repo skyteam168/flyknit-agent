@@ -64,6 +64,8 @@ public static class Shortcuts
         // 浏览器用 Ctrl+Shift+O，因为 Ctrl+Shift+B 早给了「预览」
         new ShortcutCommand("panel.toggle", "panel", "Ctrl+."),
         new ShortcutCommand("panel.activity", "panel", "Ctrl+Shift+A"),
+        // 活动浮层：环境、连接器、输出内容、更改一眼看全（task.md B6）
+        new ShortcutCommand("panel.overview", "panel", "Ctrl+Shift+E"),
         new ShortcutCommand("panel.changes", "panel", "Ctrl+Shift+D"),
         new ShortcutCommand("panel.browser", "panel", "Ctrl+Shift+O"),
         new ShortcutCommand("panel.files", "panel", "Ctrl+Shift+F"),
