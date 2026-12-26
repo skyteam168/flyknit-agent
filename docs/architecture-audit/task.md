@@ -41,7 +41,7 @@
 | # | 编号 | 剩下的部分 | 状态 |
 | --- | --- | --- | --- |
 | C1 | P1-03 | 路由之间互相 import：`mobile.require_mobile` 挪到 deps、`tool_rules.current` 挪到 services；`landing` ↔ `releases`、`plugins` 用别的路由的请求结构，评估后能小步挪的就挪 | ✅ 只挪位置、不改行为：手机令牌认证（`require_mobile`）挪到 `deps`；「电脑在不在」挪到 `services/channel_hub.computer_online`；工具规则读取挪到 `services/tool_rules_store`；员工端安装包的存放 / 最新版本挪到 `services/release_store`，拼安装包挪到 `services/client_package`；手机 App 安装包的存放 / 最新版本挪到 `services/mobile_release_store`。落地页、运维代理、手机、执行池、员工端配置不再 import 别的路由，原路由里保留原来的名字。**没挪的两处**：`plugins` 用 tool_rules / hooks / commands 路由里的请求结构校验插件包、`user_connectors` 用 mcp 路由的输出结构——都是单向引用、没有循环，挪过去要搬带校验器的数据结构，收益小，先不动。服务端测试 995 个全过 |
-| C2 | P1-02 | 开发者工具 / 沙箱 / 计划模式：运行扩展只能「加、收紧」，要迁就得给约定加「换场景」「换工具表」的口子。先写方案给你看，你同意再做 | ⏸ |
+| C2 | P1-02 | 开发者工具 / 沙箱 / 计划模式：运行扩展只能「加、收紧」，要迁就得给约定加「换场景」「换工具表」的口子。先写方案给你看，你同意再做 | ✅ 做法 A（不改「只能加、只能收紧」的约定）：开发者工具（工具 + 开发说明）迁成 `DeveloperToolsRunExtension`，计划模式 / 预演的说明迁成 `PlanModeRunExtension`；这一轮走不走 code 场景、只读一轮的权限封顶和只留只读工具仍在宿主（场景要在扩展准备前定；权限要在写「当前权限」前封顶，也不能因为少注册一个扩展就失效）；沙箱要替换工具，不迁，三处分支收成 `AgentHost.Sandbox.cs` 里的方法。命令行和桌面端共用 `DeveloperToolsRunExtension.ToolsFor` 判断（命令行没有扩展管道，开发说明仍走 PromptBuilder 的开关）。唯一行为差异：开发说明、计划模式说明从系统提示词中间挪到末尾 |
 | C3 | R-06 | 本机统计和服务端看板区分「token 用完」和「没进展」：要改上报字段（协议） | ⏸ |
 | C4 | C-03 / C-04 / M-01 | 没接上的组件：接上（默认关）还是删 | ⏸ |
 | C5 | M-05 | 量记忆的效果：命令行加评测用记忆开关，还是另写评测宿主 | ⏸ |

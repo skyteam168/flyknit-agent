@@ -108,6 +108,19 @@ public sealed partial class AgentHost
     /// 沙箱任务这一轮的工具表：本机的文件、命令、git、终端、浏览器、连接器换掉（连接器连的是公司系统，第一期不进沙箱），
     /// 换成在容器里执行的同名工具，再加上出口 create_pull_request。计划、记忆检索、技能、提问、子代理照旧。
     /// </summary>
+    /// <summary>这一轮的沙箱：办事对话、这个对话开了沙箱、IT 打开了「沙箱任务」时起 / 复用容器；否则为 null。</summary>
+    private async Task<SandboxSession?> SandboxForRunAsync(Conversation conv, IHostEvents events, CancellationToken ct) =>
+        conv.Mode == ConversationMode.Agent && conv.Sandbox && SandboxSwitchOn
+            ? await EnsureSandboxAsync(conv, events, ct)
+            : null;
+
+    /// <summary>沙箱的用法说明（追加到系统提示词）；没有沙箱为空。</summary>
+    private static string SandboxGuide(SandboxSession? session) => session is null ? "" : SandboxSettings.Guide(session);
+
+    /// <summary>有沙箱时把同名的文件 / 命令 / git 工具换成容器里执行的版本；没有沙箱原样返回。</summary>
+    private ToolRegistry SandboxTools(ToolRegistry tools, SandboxSession? session) =>
+        session is null ? tools : SandboxRegistry(tools, session);
+
     private ToolRegistry SandboxRegistry(ToolRegistry tools, SandboxSession session)
     {
         var registry = new ToolRegistry();

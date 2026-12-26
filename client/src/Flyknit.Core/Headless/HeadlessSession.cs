@@ -197,7 +197,8 @@ public sealed class HeadlessSession
         registry.Add(new EditDocumentTool());
         if (DeveloperToolsOn)
         {
-            foreach (var tool in DeveloperToolSet.For(_env.Security, agentMode: true))
+            // 和桌面端的 DeveloperToolsRunExtension 同一个判断（命令行没有 PR 工具，专家限制在最后统一筛）
+            foreach (var tool in DeveloperToolsRunExtension.ToolsFor(_env.Security, ConversationMode.Agent, expert: null))
             {
                 registry.Add(tool);
             }
