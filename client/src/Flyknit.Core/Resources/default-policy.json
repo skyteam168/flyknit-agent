@@ -108,5 +108,6 @@
     "shenzhougroup.com"
   ],
   "allow_private_network": true,
-  "desktop_apps": []
+  "desktop_apps": [],
+  "browser_confirm_hosts": []
 }

@@ -71,6 +71,13 @@ public sealed class PolicyConfig
     /// <summary>电脑操作（computer use）允许 AI 操作的程序（进程名，如 erp.exe）。空 = 一个都不能操作。</summary>
     [JsonPropertyName("desktop_apps")] public List<string> DesktopApps { get; set; } = new();
 
+    /// <summary>
+    /// AI 浏览器打开这些地址每次都要员工确认（内网也一样，审计 S-05）：被注入的页面可能诱导 AI 打开内网管理页、
+    /// 借员工已登录的会话读数据。写法：完整主机名（erp.corp）、后缀（*.hr.corp 或 .hr.corp）、IPv4 或网段（10.8.0.0/16）。
+    /// 空 = 和以前一样。只会收紧：预先授权的网站、完全权限、「以后不再问」规则都放行不了。
+    /// </summary>
+    [JsonPropertyName("browser_confirm_hosts")] public List<string> BrowserConfirmHosts { get; set; } = new();
+
     /// <summary>内网地址和不带点的内网主机名是否一律放行。</summary>
     [JsonPropertyName("allow_private_network")] public bool AllowPrivateNetwork { get; set; } = true;
 
