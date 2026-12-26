@@ -96,6 +96,16 @@ public sealed record RunStatsRecord(string MessageId, string ConversationId, str
     int OutputProblems, int OutputProblemsAtEnd, bool PlanGuidance, bool VerifyOutputs, bool PlanNudged, DateTimeOffset? At = null,
     long PromptTokens = 0, long CompletionTokens = 0, int Replans = 0, int GuardNudges = 0);
 
+/// <summary>一组办事任务的效果（「用了记忆」或「没用」的那一组），见 <see cref="ConversationStore.MemoryEffect"/>。</summary>
+public sealed record RunGroupStats(int Runs, int Completed, int Disliked, double AvgSteps, long AvgTokens)
+{
+    public double CompletionRate => Runs == 0 ? 0 : Math.Round((double)Completed / Runs, 2);
+    public double DislikeRate => Runs == 0 ? 0 : Math.Round((double)Disliked / Runs, 2);
+}
+
+/// <summary>用了长期记忆的任务和没用的比一比。是观察数据、不是随机对照：两组的任务本身可能就不一样。</summary>
+public sealed record MemoryEffectStats(int Days, RunGroupStats WithMemory, RunGroupStats WithoutMemory);
+
 /// <summary>任务效果统计，见 <see cref="ConversationStore.RunStats"/>。</summary>
 public sealed record RunStatsSummary(int Days, int Runs, int Completed, int Paused, int Cancelled, int Errors, double AvgSteps,
     int Disliked, int Liked, int RunsWithOutputProblems, int RunsWithProblemsAtEnd, int PlanNudges,
@@ -499,6 +509,36 @@ public sealed partial class ConversationStore : Experts.Delegation.ISubtaskStore
         return new RunStatsSummary(days, x.GetInt32(0), x.GetInt32(1), x.GetInt32(2), x.GetInt32(3), x.GetInt32(4),
             Math.Round(x.GetDouble(5), 1), x.GetInt32(6), x.GetInt32(7), x.GetInt32(8), x.GetInt32(9), x.GetInt32(10),
             (long)Math.Round(x.GetDouble(11)), x.GetInt64(12), x.GetInt32(13), x.GetInt32(14), x.GetInt32(15));
+    }
+
+    /// <summary>
+    /// 最近 <paramref name="days"/> 天的办事任务按「这一轮放没放记忆」分两组比：完成率、点踩率、平均步数和 token（审计 M-05）。
+    /// <paramref name="withMemory"/> 来自 <see cref="Memory.MemoryStore.AnswersWithMemory"/>（记忆库是另一个文件，没法在 SQL 里联查）。
+    /// </summary>
+    public MemoryEffectStats MemoryEffect(IReadOnlySet<string> withMemory, int days = 30)
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = """
+            SELECT r.message_id, r.stop_reason, r.steps, r.prompt_tokens + r.completion_tokens, COALESCE(m.feedback, 0)
+            FROM run_stats r LEFT JOIN messages m ON m.id = r.message_id
+            WHERE r.created_at >= $since
+            """;
+        cmd.Parameters.AddWithValue("$since", DateTimeOffset.Now.AddDays(-days).ToString("O"));
+        var groups = new[] { new List<(bool Done, bool Down, int Steps, long Tokens)>(), new List<(bool, bool, int, long)>() };
+        using (var x = cmd.ExecuteReader())
+        {
+            while (x.Read())
+            {
+                groups[withMemory.Contains(x.GetString(0)) ? 0 : 1].Add(
+                    (x.GetString(1) == "Completed", x.GetInt32(4) < 0, x.GetInt32(2), x.GetInt64(3)));
+            }
+        }
+        static RunGroupStats Of(List<(bool Done, bool Down, int Steps, long Tokens)> g) => g.Count == 0
+            ? new RunGroupStats(0, 0, 0, 0, 0)
+            : new RunGroupStats(g.Count, g.Count(r => r.Done), g.Count(r => r.Down),
+                Math.Round(g.Average(r => r.Steps), 1), (long)Math.Round(g.Average(r => r.Tokens)));
+        return new MemoryEffectStats(days, Of(groups[0]), Of(groups[1]));
     }
 
     private static void AddColumn(SqliteConnection c, string table, string column, string definition)
