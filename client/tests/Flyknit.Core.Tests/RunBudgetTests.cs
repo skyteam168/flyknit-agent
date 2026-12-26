@@ -296,6 +296,37 @@ public class RunBudgetTests : IDisposable
     }
 
     [Fact]
+    public async Task RereadingFilesAfterCompactionIsNotCountedAsNoProgress()
+    {
+        // 压缩后回头复核之前读过的文件是正常工作，不算「没进展」。评测 C 题里压缩后复核，
+        // 被「连续 8 轮没进展」误停、要员工回复「继续」。没压缩时同样的打转第 16 次请求就停（见上一个测试）
+        for (var i = 0; i < 7; i++)
+        {
+            File.WriteAllText(Path.Combine(_dir, $"m{i}.md"), string.Join('\n', Enumerable.Range(0, 120).Select(k => $"m{i} 第 {k} 行 记录")));
+        }
+        var compacted = 0;
+        var gateway = new Gateway((n, req) =>
+        {
+            if (req.Purpose == Flyknit.Core.Gateway.Purposes.Compact)
+            {
+                compacted++;
+                return new ChatTurn { Content = "前面读过 m0–m6，正在复核。" };
+            }
+            return req.Tools is null
+                ? new ChatTurn { Content = "复核到一半。" }
+                : Turn("read_file", JsonSerializer.Serialize(new { path = Path.Combine(_dir, $"m{(n - 1 - compacted) % 7}.md") }));
+        });
+        var manager = new ContextManager(gateway, "系统提示", contextLength: 16_000, enableSessionMemory: false);
+
+        var result = await new AgentLoop(gateway, ToolRegistry.CreateDefault(), new Reject(), options: new AgentOptions { MaxSteps = 40 })
+            .RunAsync(new List<ChatMessage> { ChatMessage.User("复核每份日志") }, Scenes.Agent, Context(), new Observer(), true, CancellationToken.None,
+                context: manager);
+
+        Assert.True(compacted >= 1, "应该压缩过");
+        Assert.True(gateway.Requests.Count - compacted > 16, $"压缩后复核不该在第 16 次请求就被判停（实际 {gateway.Requests.Count - compacted} 次，停止原因 {result.StopReason}）");
+    }
+
+    [Fact]
     public async Task RealProgressIsNeverStoppedByTheProgressCheck()
     {
         for (var i = 0; i < 30; i++) Directory.CreateDirectory(Path.Combine(_dir, $"d{i}"));

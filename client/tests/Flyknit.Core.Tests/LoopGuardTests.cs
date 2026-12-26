@@ -84,6 +84,30 @@ public class LoopGuardTests : IDisposable
     }
 
     [Fact]
+    public void RereadAfterCompactionCountsAsNewButSpinningStillCaught()
+    {
+        // 压缩后回头重读之前读过的文件：算新进展（评测里因此被「连续 8 轮没进展」误停）
+        var guard = new LoopGuard();
+        guard.Observe(Call("read_file", "{\"path\":\"m01.md\"}"), "内容 1");
+        guard.Observe(Call("read_file", "{\"path\":\"m02.md\"}"), "内容 2");
+        guard.Observe(Call("read_file", "{\"path\":\"m01.md\"}"), "内容 1");
+        Assert.False(guard.LastWasNew);
+        guard.ForgetSeen();
+        guard.Observe(Call("read_file", "{\"path\":\"m02.md\"}"), "内容 2");
+        Assert.True(guard.LastWasNew);
+        // 同一次压缩之后再读第二遍就不算了
+        guard.Observe(Call("read_file", "{\"path\":\"m02.md\"}"), "内容 2");
+        Assert.False(guard.LastWasNew);
+
+        // 最近几次调用的打转检测不受影响：同一个调用、同样的结果连着来，压缩过也照样提醒 / 停下
+        var spin = new LoopGuard();
+        spin.Observe(Call("run_shell", "{\"command\":\"Test-Path a.txt\"}"), "False");
+        spin.Observe(Call("run_shell", "{\"command\":\"Test-Path a.txt\"}"), "False");
+        spin.ForgetSeen();
+        Assert.Equal(LoopVerdict.Nudge, spin.Observe(Call("run_shell", "{\"command\":\"Test-Path a.txt\"}"), "False"));
+    }
+
+    [Fact]
     public void PollingWithChangingResultsGetsMoreRoom()
     {
         var guard = new LoopGuard();

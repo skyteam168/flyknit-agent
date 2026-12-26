@@ -347,6 +347,8 @@ public sealed partial class AgentLoop
                     if (info is not null)
                     {
                         compaction = info;
+                        // 压缩后回头重读之前的文件不算原地打转（LoopGuard.ForgetSeen）
+                        guard.ForgetSeen();
                         compactStep.Summary = $"压缩 {info.MessagesCompacted} 条，{info.TokensBefore} → {info.TokensAfter} tokens";
                         observer.OnContextCompacted(info);
                     }

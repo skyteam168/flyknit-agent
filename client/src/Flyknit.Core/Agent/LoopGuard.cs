@@ -94,6 +94,14 @@ public sealed class LoopGuard
     /// <summary>本轮提醒过几次。</summary>
     public int Nudges { get; private set; }
 
+    /// <summary>
+    /// 上下文压缩过：之前读到的内容模型已经看不到了，回头重读原文件复核是正常工作，不是空转。
+    /// 只清「这一轮做过哪些操作」这份记录（判断有没有新进展用），压缩后第一次重读某个文件算新进展；
+    /// 最近几次调用的打转检测、重写同一个文件的计数照旧——压缩后接着原地打转照样会被拦下。
+    /// 评测里强制压缩时，模型压缩后回头复核，连续 8 轮都在读之前读过的文件，被判「没有进展」停下，要员工回复「继续」。
+    /// </summary>
+    public void ForgetSeen() => _seen.Clear();
+
     public LoopVerdict Observe(ToolCall call, string result)
     {
         LastWasRewrite = false;
