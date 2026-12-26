@@ -2293,6 +2293,10 @@ const mockMigrationHistory: Record<string, unknown>[] = []
           fresh30: 4, fresh90: 1, stale: 1, medianAgeDays: 21,
           episodes: memory.episodes.length, episodesReused: 1, episodesRecent: 2,
           skillsActive: 1, skillsCandidate: 1, skillsRetired: 1,
+          memoryEffect: {
+            with: { runs: 21, completionRate: 0.9, dislikeRate: 0.05, avgSteps: 6.8, avgTokens: 41000 },
+            without: { runs: 16, completionRate: 0.81, dislikeRate: 0.06, avgSteps: 8.1, avgTokens: 52000 },
+          },
           expired: memory.items.filter((i) => (i as { expired?: boolean }).expired).length, semantic: true,
           runs: { total: 37, completed: 32, paused: 2, cancelled: 3, errors: 0, completionRate: 0.86, avgSteps: 7.4, disliked: 2, liked: 9, outputProblems: 4, outputProblemsAtEnd: 1, planNudges: 6, avgTokens: 412300, maxTokens: 2280231, budgetStops: 1, budgetTokenStops: 1, budgetStalledStops: 0, stuckStops: 1, guardNudgeRuns: 5 },
         }

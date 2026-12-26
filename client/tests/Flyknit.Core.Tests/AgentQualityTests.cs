@@ -505,6 +505,40 @@ public class AgentQualityTests : IDisposable
     }
 
     [Fact]
+    public void MemoryEffectComparesRunsWithAndWithoutMemory()
+    {
+        // 审计 M-05：按「这一轮放没放记忆」分两组比完成率、点踩率。记忆库和会话库是两个文件，用消息编号对上
+        var memory = new Flyknit.Core.Memory.MemoryStore(PathOf("memory"));
+        var store = new ConversationStore(PathOf("effect.db"));
+        var conv = store.Create(ConversationMode.Agent);
+        var liked = ChatMessage.Assistant("好了");
+        var disliked = ChatMessage.Assistant("错了");
+        store.AddMessages(conv.Id, new[] { ChatMessage.User("做周报"), liked, ChatMessage.User("再来"), disliked });
+        store.SetFeedback(disliked.Id, -1);
+
+        memory.RecordUsage(conv.Id, liked.Id, new[] { "m1" }, tokens: 300);
+        memory.RecordUsage(conv.Id, "m3", Array.Empty<string>(), episodes: 1);    // 只放了历史任务也算用了
+        memory.RecordUsage(conv.Id, disliked.Id, Array.Empty<string>());         // 记了一笔但什么都没放：算没用
+        store.AddRunStats(new RunStatsRecord(liked.Id, conv.Id, "Completed", 4, 3, 0, 0, true, true, false, PromptTokens: 1000, CompletionTokens: 200));
+        store.AddRunStats(new RunStatsRecord("m3", conv.Id, "Stuck", 10, 9, 0, 0, true, true, false, PromptTokens: 3000));
+        store.AddRunStats(new RunStatsRecord(disliked.Id, conv.Id, "Completed", 6, 5, 0, 0, true, true, false));
+        store.AddRunStats(new RunStatsRecord("m4", conv.Id, "MaxSteps", 30, 29, 0, 0, true, true, false));
+        store.AddRunStats(new RunStatsRecord("old", conv.Id, "Completed", 3, 2, 0, 0, true, true, false, DateTimeOffset.Now.AddDays(-60)));
+
+        var withMemory = memory.AnswersWithMemory();
+        Assert.Equal(new[] { liked.Id, "m3" }.OrderBy(x => x), withMemory.OrderBy(x => x));
+        var e = store.MemoryEffect(withMemory);
+        Assert.Equal((2, 1, 0, 7.0, 2100L), (e.WithMemory.Runs, e.WithMemory.Completed, e.WithMemory.Disliked, e.WithMemory.AvgSteps, e.WithMemory.AvgTokens));
+        Assert.Equal((2, 1, 1, 18.0), (e.WithoutMemory.Runs, e.WithoutMemory.Completed, e.WithoutMemory.Disliked, e.WithoutMemory.AvgSteps));
+        Assert.Equal(0.5, e.WithMemory.CompletionRate);
+        Assert.Equal(0.5, e.WithoutMemory.DislikeRate);
+
+        // 没有任务时两组都是 0，不会除以 0
+        var empty = new ConversationStore(PathOf("empty.db")).MemoryEffect(withMemory);
+        Assert.Equal((0, 0.0, 0.0), (empty.WithMemory.Runs, empty.WithMemory.CompletionRate, empty.WithoutMemory.DislikeRate));
+    }
+
+    [Fact]
     public void RunStatsKeepTokenUseForBeforeAndAfterComparisons()
     {
         var store = new ConversationStore(Path.Combine(_dir, "tokens.db"));

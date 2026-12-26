@@ -758,6 +758,28 @@ public sealed partial class MemoryStore
     }
 
     /// <summary>
+    /// 最近 <paramref name="days"/> 天里放了记忆或历史任务的回答（消息编号）。
+    /// 和任务效果（会话库的 run_stats，另一个数据库文件）对一下，就能比「用了记忆」和「没用」的任务做得怎么样（审计 M-05）。
+    /// </summary>
+    public IReadOnlySet<string> AnswersWithMemory(int days = 30)
+    {
+        lock (_lock)
+        {
+            using var c = Open();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = "SELECT message_id FROM memory_injections WHERE created_at >= $since AND (items > 0 OR episodes > 0)";
+            cmd.Parameters.AddWithValue("$since", Clock().AddDays(-days).ToString("O"));
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                ids.Add(r.GetString(0));
+            }
+            return ids;
+        }
+    }
+
+    /// <summary>
     /// 记忆指标（最近 <paramref name="days"/> 天）：
     /// 注入量——每次回答平均放进去几条、多少 token；
     /// 利用率——有效记忆里被用到过的比例、用了记忆的回答被赞/踩的次数；
