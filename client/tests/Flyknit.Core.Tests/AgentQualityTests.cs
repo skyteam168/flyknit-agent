@@ -118,8 +118,9 @@ public class AgentQualityTests : IDisposable
         public void OnPlanUpdated(IReadOnlyList<PlanItem> plan) { }
     }
 
-    private ToolContext Context() => new()
+    private ToolContext Context(string userRequest = "") => new()
     {
+        UserRequest = userRequest,
         Policy = CommandPolicy.Default(),
         ConversationId = "c1",
         Workspace = _dir,
@@ -280,6 +281,41 @@ public class AgentQualityTests : IDisposable
 
         var (zero, _) = await Run(ReadThenWrite(6, "汇总.csv"), new AgentOptions { DeliveryCheckAfterCalls = 0 });
         Assert.DoesNotContain(ToolTexts(zero), t => t.Contains("交付前核对"));
+    }
+
+    [Fact]
+    public async Task WhenTheRequestNamesTheResultFileNotesCreatedHalfwayDoNotUseUpTheReminder()
+    {
+        for (var i = 0; i < 8; i++)
+        {
+            File.WriteAllText(PathOf($"r{i}.txt"), $"第 {i} 份");
+        }
+        var gateway = new Gateway((n, _) => n switch
+        {
+            <= 6 => Tools(("read_file", new { path = PathOf($"r{n - 1}.txt") })),
+            7 => Tools(("write_file", new { path = PathOf("notes.md"), content = "r0~r5 看过\n" })),   // 读够了才建笔记
+            8 => Tools(("read_file", new { path = PathOf("r6.txt") })),
+            9 => Tools(("write_file", new { path = PathOf("汇总.csv"), content = "a,b\n" })),
+            _ => Answer("好了"),
+        });
+        var ctx = Context("把 r0~r7 汇总，结果写到工作区的 汇总.csv，表头 a,b");
+
+        var (result, _) = await Run(gateway, new AgentOptions { DeliveryCheckAfterCalls = 5 }, ctx);
+
+        var tools = ToolTexts(result);
+        Assert.DoesNotContain("交付前核对", tools[6]);   // 笔记不是要交的结果
+        Assert.Contains("交付前核对", tools[8]);         // 点名的结果文件出来时才提醒
+    }
+
+    [Fact]
+    public void DeliverableNamesAreFileNamesWithCommonExtensions()
+    {
+        Assert.Equal(new[] { "report.csv" }, AgentLoop.DeliverableNames("把结果写到工作区根目录的 report.csv，表头固定为：机器,总产量"));
+        Assert.Equal(new[] { "三月质检汇总.xlsx", "alarms.md" }.OrderBy(x => x),
+            AgentLoop.DeliverableNames("做一份 三月质检汇总.xlsx，报警另存 ALARMS.md 和 alarms.md").OrderBy(x => x), StringComparer.OrdinalIgnoreCase);
+        Assert.Empty(AgentLoop.DeliverableNames("帮我做一份质检汇总"));
+        Assert.Empty(AgentLoop.DeliverableNames("看看 v1.2 版本和 example.com 网站"));
+        Assert.Empty(AgentLoop.DeliverableNames(null));
     }
 
     [Fact]

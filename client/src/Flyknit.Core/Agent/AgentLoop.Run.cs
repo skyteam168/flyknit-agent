@@ -242,11 +242,18 @@ public sealed partial class AgentLoop
         /// </summary>
         private void AddDeliveryCheck()
         {
-            var fresh = _produced.Count > producedBeforeRound;
+            var fresh = _produced.Skip(producedBeforeRound).ToList();
             producedBeforeRound = _produced.Count;
-            if (deliveryChecked || !fresh || !_options.VerifyOutputs || _options.DeliveryCheckAfterCalls <= 0
+            if (deliveryChecked || fresh.Count == 0 || !_options.VerifyOutputs || _options.DeliveryCheckAfterCalls <= 0
                 || (toolCalls < _options.DeliveryCheckAfterCalls && compaction is null)
                 || newMessages.LastOrDefault(m => m.Role == ChatRole.Tool) is not { } lastTool)
+            {
+                return;
+            }
+            // 员工的要求里点了结果文件名（「写到 report.csv」）：等那个文件出来再提醒，
+            // 中途新建的笔记文件不算——评测里提醒常被半路建的笔记用掉，真正交结果时反而没有
+            var named = DeliverableNames(ctx.UserRequest);
+            if (named.Count > 0 && !fresh.Any(p => named.Contains(Path.GetFileName(p))))
             {
                 return;
             }
