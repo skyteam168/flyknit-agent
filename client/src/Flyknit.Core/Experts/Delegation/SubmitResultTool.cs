@@ -26,12 +26,21 @@ public sealed class SubmitResultTool : ITool
     private static readonly Regex EvidenceId = new(@"^E\d+$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
     private readonly SubtaskState _state;
+    private readonly Func<IReadOnlyList<SubtaskFinding>, IReadOnlyList<string>>? _badSources;
     private readonly object _gate = new();
 
-    public SubmitResultTool(SubtaskState state)
+    /// <param name="badSources">
+    /// 收卷前核对来源：返回引用不上的来源（证据编号不存在、那次调用失败、文件不在）。有的话退回一次让专家改（审计 A-02）；
+    /// 第二次照收，交给主助手时标「核验未通过」。为什么只退一次：退多了专家会为了过关乱改引用，不如如实标出来。
+    /// </param>
+    public SubmitResultTool(SubtaskState state, Func<IReadOnlyList<SubtaskFinding>, IReadOnlyList<string>>? badSources = null)
     {
         _state = state;
+        _badSources = badSources;
     }
+
+    /// <summary>因为来源对不上退回过几次（最多一次）。</summary>
+    public int SourceBounces { get; private set; }
 
     /// <summary>第一份有效的卷。没交过是 null。</summary>
     public SubtaskSubmission? Submission { get; private set; }
@@ -118,6 +127,16 @@ public sealed class SubmitResultTool : ITool
                 return Task.FromResult(ToolResult.Fail(left > 0
                     ? $"交卷格式不对：{error}。请改好后重新调用 submit_result（还能改 {left} 次）。"
                     : $"交卷格式不对：{error}。已经改了 {MaxInvalidAttempts} 次，不再接受。"));
+            }
+            // 只退「完成 / 部分完成」的卷：做不了、缺信息时引用那次失败的调用（没权限、查不到）本身就是如实交代
+            if (SourceBounces == 0 && submission.Status is "completed" or "partial"
+                && _badSources?.Invoke(submission.Findings) is { Count: > 0 } bad)
+            {
+                SourceBounces++;
+                return Task.FromResult(ToolResult.Fail(
+                    $"交卷被退回：这些来源核对不上——{string.Join("、", bad.Take(10))}。" +
+                    "证据只能写这次任务里成功的工具调用编号（工具结果开头的「证据 E3」）或你产出 / 拿到的文件的完整路径。" +
+                    "请改正引用；查不到依据的结论删掉或写进 open_questions，然后重新调用 submit_result（只退回这一次）。"));
             }
             Submission = submission;
             return Task.FromResult(ToolResult.Success("已交卷。") with { EndRun = true });

@@ -251,6 +251,14 @@ public class DelegationTests : IDisposable
         next_suggestions = new[] { "查询设备维修记录" },
     };
 
+    /// <summary>没调工具就交卷（写作、凭交给它的资料作答）：不引用证据编号，否则来源核对不上会被退回。</summary>
+    private static object SubmitWithoutTools(string statement = "包装工序延误 6.5h") => new
+    {
+        status = "completed",
+        summary = "订单延期主要集中在包装工序",
+        findings = new[] { new { statement, evidence = Array.Empty<string>() } },
+    };
+
     private static readonly object Brief = new { expert = "mes", task = "查询 A 车间 10 月订单延期的主要工序，给出依据" };
 
     private static Task<ToolResult> Dispatch(Harness h, ToolContext ctx, CancellationToken ct = default, object? args = null) =>
@@ -400,7 +408,9 @@ public class DelegationTests : IDisposable
     {
         var h = new Harness();
         h.Host.AllTools.Add(new FakeTool("mes_query", "订单 1001：包装工序延误 6.5h"));
-        h.Gateway.Children(Call("mes_query", new { }), Call(SubmitResultTool.ToolName, Submit(evidence: "E9")));
+        // 第一次交卷被退回（A-02），专家照旧交：第二次收下，标「核验未通过」
+        h.Gateway.Children(Call("mes_query", new { }), Call(SubmitResultTool.ToolName, Submit(evidence: "E9")),
+            Call(SubmitResultTool.ToolName, Submit(evidence: "E9")));
 
         await Dispatch(h, Ctx());
 
@@ -410,11 +420,41 @@ public class DelegationTests : IDisposable
     }
 
     [Fact]
+    public async Task ASubmissionCitingMissingSourcesIsSentBackOnceAndCanBeFixed()
+    {
+        var h = new Harness();
+        h.Host.AllTools.Add(new FakeTool("mes_query", "订单 1001：包装工序延误 6.5h"));
+        h.Gateway.Children(Call("mes_query", new { }), Call(SubmitResultTool.ToolName, Submit(evidence: "E9")),
+            Call(SubmitResultTool.ToolName, Submit(evidence: "E1")));
+
+        await Dispatch(h, Ctx());
+
+        Assert.Equal("completed", h.Only.Status);
+        Assert.Equal("supported", h.Only.Findings.Single().Verification);
+        // 退回的那次专家看到了是哪条来源对不上
+        Assert.Contains(h.Gateway.ChildRequests, r => r.Messages.Any(m =>
+            m.Role == ChatRole.Tool && m.Content.Contains("退回") && m.Content.Contains("E9")));
+    }
+
+    [Fact]
+    public async Task ACorrectSubmissionIsNotSentBack()
+    {
+        var state = new SubtaskState();
+        state.TryMove(SubtaskStatus.Running);
+        var calls = 0;
+        var tool = new SubmitResultTool(state, _ => { calls++; return Array.Empty<string>(); });
+        var result = await tool.ExecuteAsync(JsonSerializer.SerializeToElement(Submit()), Ctx(), default);
+        Assert.True(result.EndRun);
+        Assert.Equal(1, calls);
+        Assert.Equal(0, tool.SourceBounces);
+    }
+
+    [Fact]
     public async Task CitingAFailedCallFailsVerification()
     {
         var h = new Harness();
         h.Host.AllTools.Add(new FakeTool("mes_query", "没有权限：包装 6.5h", ok: false));
-        h.Gateway.Children(Call("mes_query", new { }), Call(SubmitResultTool.ToolName, Submit()));
+        h.Gateway.Children(Call("mes_query", new { }), Call(SubmitResultTool.ToolName, Submit()), Call(SubmitResultTool.ToolName, Submit()));
 
         await Dispatch(h, Ctx());
 
@@ -1035,7 +1075,7 @@ public class DelegationTests : IDisposable
             await Task.Delay(300, ct);
             Interlocked.Decrement(ref active);
             var who = request.Messages[0].Content!.Contains("甲") ? "甲" : "乙";
-            return Call(SubmitResultTool.ToolName, Submit(statement: who + "查完了"));
+            return Call(SubmitResultTool.ToolName, SubmitWithoutTools(statement: who + "查完了"));
         };
         h.Gateway.Parents(
             new ChatTurn
@@ -1438,7 +1478,7 @@ public class DelegationTests : IDisposable
     {
         var h = new Harness();
         h.Experts["qc"] = new Expert { Id = "qc", Version = 1, Name = "质检专家", Description = "负责：质检", AllowDelegate = true, ReadOnly = true };
-        h.Gateway.Children(Call(SubmitResultTool.ToolName, Submit()), Call(SubmitResultTool.ToolName, Submit(statement: "返工 11 单")));
+        h.Gateway.Children(Call(SubmitResultTool.ToolName, SubmitWithoutTools()), Call(SubmitResultTool.ToolName, SubmitWithoutTools(statement: "返工 11 单")));
         var (session, host) = TeamSessionFor(h, "mes", "qc", "gone");
         var tool = new Flyknit.Core.Teams.TeamPlanTool(session);
         var ctx = Ctx();

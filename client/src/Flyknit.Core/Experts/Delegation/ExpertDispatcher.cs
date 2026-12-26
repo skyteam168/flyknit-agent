@@ -194,7 +194,8 @@ public sealed class ExpertDispatcher
         using var watcher = WatchSwitch(state, cts, enabled);
 
         var ledger = new EvidenceLedger();
-        var submit = new SubmitResultTool(state);
+        var submit = new SubmitResultTool(state, findings =>
+            EvidenceVerifier.BadSources(findings, ledger, record.Files.Concat(ledger.ProducedFiles).ToList()));
         var observer = new SubtaskObserver(record, _events, () => ++seq);
         AgentRunResult? run = null;
         Exception? crash = null;
