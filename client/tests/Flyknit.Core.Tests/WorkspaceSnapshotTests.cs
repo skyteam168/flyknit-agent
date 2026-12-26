@@ -14,7 +14,9 @@ namespace Flyknit.Core.Tests;
 /// <summary>工作区快照（审计 S-04）：用真的 git 拍、列、恢复；不碰工作区自己的 .git；开关默认关；只在开发者工具的任务里拍。</summary>
 public sealed class WorkspaceSnapshotTests : IDisposable
 {
-    private readonly string _root = Directory.CreateTempSubdirectory("fk-snap-").FullName;
+    // 不放系统临时目录：Windows 上它在 AppData\Local\Temp 下，按 TrustedFolders.Ineligible 本来就不拍。
+    // 放在测试程序自己的目录下（CI 上是仓库检出目录，不在用户目录里）
+    private readonly string _root = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, "snap-tests", Guid.NewGuid().ToString("N")[..8])).FullName;
     private readonly string _ws;
     private readonly WorkspaceSnapshots _snapshots;
     private readonly List<string> _log = new();
